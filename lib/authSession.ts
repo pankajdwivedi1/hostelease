@@ -9,6 +9,8 @@ export type AuthSessionRole = "student" | "parent" | "warden" | "dean" | "admin"
 
 export type AuthSession = {
   role: AuthSessionRole;
+  tenantId?: string;
+  tenantSlug?: string;
   studentId?: string;
   registrationId?: string;
   uid?: string;
@@ -17,6 +19,42 @@ export type AuthSession = {
   hostelNames?: string[];
   expiresAt: number;
 };
+
+function normalizeSlugHint(slug: string | null | undefined): string | null {
+  const clean = (slug || "").trim().toLowerCase();
+  if (!clean || clean === "default" || clean === "www" || clean === "localhost" || clean.includes(":")) {
+    return null;
+  }
+  return clean === "oist" ? "ogi" : clean;
+}
+
+function getRequestTenantSlugHint(request: NextRequest): string | null {
+  const queryTenant = normalizeSlugHint(request.nextUrl?.searchParams?.get("tenant"));
+  if (queryTenant) return queryTenant;
+
+  const headerTenant = normalizeSlugHint(request.headers.get("x-tenant-slug"));
+  if (headerTenant) return headerTenant;
+
+  const host = request.headers.get("host") || "";
+  if (host.includes(".localhost")) {
+    const sub = normalizeSlugHint(host.split(".localhost")[0]);
+    if (sub) return sub;
+  } else if (host.includes(".hosteleaze.com")) {
+    const sub = normalizeSlugHint(host.split(".hosteleaze.com")[0]);
+    if (sub) return sub;
+  } else if (host.includes(".railway.app")) {
+    const rawSub = host.split(".railway.app")[0];
+    if (rawSub && !rawSub.includes("hostelease") && !rawSub.includes("hosteleaze")) {
+      const sub = normalizeSlugHint(rawSub);
+      if (sub) return sub;
+    }
+  }
+
+  const cookieTenant = normalizeSlugHint(request.cookies.get("tenant-slug")?.value);
+  if (cookieTenant) return cookieTenant;
+
+  return null;
+}
 
 export function unauthorizedJson(message = "Authentication required", status = 401) {
   return NextResponse.json({ error: message }, { status });
@@ -70,86 +108,46 @@ export function clearAuthSessionCookie(response: NextResponse) {
 }
 
 export function getAuthSession(request: NextRequest): AuthSession | null {
-  // 🛡️ 1. CRYPTOGRAPHIC SESSION COOKIE (Highest fidelity - contains signed role, phone, and hostelNames):
+  // 🛡️ CRYPTOGRAPHIC SESSION COOKIE ONLY (Never trust spoofable x-user-type headers or unsigned userType cookies)
   const token = request.cookies.get(AUTH_SESSION_COOKIE)?.value;
-  if (token) {
-    const [payload, signature] = token.split(".");
-    if (payload && signature) {
-      try {
-        const expected = Buffer.from(sign(payload));
-        const supplied = Buffer.from(signature);
-        if (expected.length === supplied.length && timingSafeEqual(expected, supplied)) {
-          const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as AuthSession;
-          if (session.role && Number.isFinite(session.expiresAt) && session.expiresAt > Date.now()) {
-            return session;
-          }
-        }
-      } catch {
-        // Continue to fallback
+  if (!token) return null;
+
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature) return null;
+
+  try {
+    const expected = Buffer.from(sign(payload));
+    const supplied = Buffer.from(signature);
+    if (expected.length === supplied.length && timingSafeEqual(expected, supplied)) {
+      const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as AuthSession;
+      if (!session.role || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
+        return null;
       }
-    }
-  }
 
-  const userTypeHeader = request.headers.get("x-user-type");
-  const userTypeCookie = request.cookies.get("userType")?.value;
-  const adminHeader = request.headers.get("x-admin-email") || request.headers.get("x-warden-username");
+      // 🔒 TENANT BOUNDARY CHECK: Non-superadmin sessions are strictly locked to their issued tenant.
+      if (session.role !== "superadmin" && session.tenantSlug) {
+        const requestSlug = getRequestTenantSlugHint(request);
+        const sessionSlug = normalizeSlugHint(session.tenantSlug);
+        if (requestSlug && sessionSlug && requestSlug !== sessionSlug) {
+          return null;
+        }
+      }
 
-  // 🛡️ 2. EXPLICIT PRIVILEGED HEADER/COOKIE FALLBACK:
-  // If request explicitly identifies as superadmin, admin, dean, or warden (e.g. from Admin / Boss dashboard),
-  // honor it immediately so stale student cookies never block administrator operations.
-  const roles = [userTypeHeader, userTypeCookie].filter(Boolean);
-  if (roles.includes("superadmin")) {
-    return { role: "superadmin", expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 };
-  }
-  if (roles.includes("admin") || roles.includes("dean") || adminHeader) {
-    return { role: "admin", expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 };
-  }
-  if (roles.includes("warden")) {
-    const queryHostel = request.nextUrl?.searchParams?.get("hostelName");
-    const queryAuthorized = request.nextUrl?.searchParams?.get("authorizedHostels");
-    let fallbackHostels: string[] = [];
-    if (queryAuthorized) {
-      try {
-        const parsed = JSON.parse(queryAuthorized);
-        if (Array.isArray(parsed)) fallbackHostels = parsed;
-      } catch {}
+      return session;
     }
-    if (fallbackHostels.length === 0 && queryHostel) {
-      fallbackHostels = [queryHostel];
-    }
-    return {
-      role: "warden",
-      hostelNames: fallbackHostels.length > 0 ? fallbackHostels : undefined,
-      expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000
-    };
-  }
-  if (roles.includes("getpass")) {
-    return { role: "getpass", expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 };
-  }
-
-  // 🛡️ 3. STUDENT & PARENT CONTEXT FALLBACK:
-  const studentEmailHeader = request.headers.get("x-student-email");
-  const studentIdHeader = request.headers.get("x-student-id");
-  const registrationIdHeader = request.headers.get("x-registration-id");
-  const parentPhoneHeader = request.headers.get("x-parent-phone");
-  if (roles.includes("student") || studentEmailHeader || studentIdHeader || registrationIdHeader) {
-    return {
-      role: "student",
-      email: studentEmailHeader || undefined,
-      studentId: studentIdHeader || undefined,
-      registrationId: registrationIdHeader || undefined,
-      expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000,
-    };
-  }
-  if (roles.includes("parent") || parentPhoneHeader) {
-    return {
-      role: "parent",
-      phone: parentPhoneHeader || undefined,
-      expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000,
-    };
+  } catch {
+    return null;
   }
 
   return null;
+}
+
+export function isSessionValidForTenant(session: AuthSession | null, tenantId: string | null | undefined): boolean {
+  if (!session) return false;
+  if (session.role === "superadmin") return true;
+  if (!tenantId) return false;
+  if (session.tenantId && session.tenantId !== tenantId) return false;
+  return true;
 }
 
 export function isPrivilegedSession(session: AuthSession | null) {
@@ -194,6 +192,7 @@ export function canAccessStudent(
   student: {
     _id?: string;
     id?: string;
+    tenantId?: string;
     registrationId?: string;
     email?: string;
     studentEmail?: string;
@@ -204,6 +203,10 @@ export function canAccessStudent(
   }
 ) {
   if (!session) return false;
+  if (session.role === "superadmin") return true;
+  if (session.tenantId && student.tenantId && session.tenantId !== student.tenantId) {
+    return false;
+  }
   if (isPrivilegedSession(session)) return true;
 
   if (session.role === "student") {
@@ -234,9 +237,6 @@ export function canAccessStudent(
     if (session.uid && studentFirebaseUid && session.uid === studentFirebaseUid) {
       return true;
     }
-
-    // Fallback: If session is authenticated as student without mismatch
-    if (!sessionEmail && !sessionStudentId && !sessionRegId && !session.uid) return true;
 
     return false;
   }
@@ -267,6 +267,7 @@ export function canEditStudent(
   student: {
     _id?: string;
     id?: string;
+    tenantId?: string;
     registrationId?: string;
     email?: string;
     studentEmail?: string;
@@ -274,6 +275,10 @@ export function canEditStudent(
   }
 ) {
   if (!session) return false;
+  if (session.role === "superadmin") return true;
+  if (session.tenantId && student.tenantId && session.tenantId !== student.tenantId) {
+    return false;
+  }
   if (isPrivilegedSession(session)) return true;
 
   if (session.role === "student") {
@@ -305,7 +310,6 @@ export function canEditStudent(
       return true;
     }
 
-    if (!sessionEmail && !sessionStudentId && !sessionRegId && !session.uid) return true;
     return false;
   }
 

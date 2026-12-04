@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { saveGalleryToIndexedDB } from "@/lib/localFaceGallery";
+import { saveGalleryToIndexedDB, withClientTenantParam } from "@/lib/localFaceGallery";
 import { loadFaceApiModels } from "@/lib/faceMatching";
 import { initClientMiniFASNet } from "@/lib/clientMiniFASNet";
 
@@ -135,7 +135,7 @@ export default function AiModelSyncModal({ isOpen, onClose, onSyncComplete }: Ai
       setCurrentAction("Syncing student biometric face descriptors from server...");
       setProgressPercent(85);
 
-      const galleryRes = await fetch("/api/students/identifier-gallery", {
+      const galleryRes = await fetch(withClientTenantParam("/api/students/identifier-gallery"), {
         signal: abortController.signal,
         cache: "no-store",
       });
@@ -148,8 +148,8 @@ export default function AiModelSyncModal({ isOpen, onClose, onSyncComplete }: Ai
       const students = Array.isArray(galleryData?.students) ? galleryData.students : [];
       setStudentCount(students.length);
 
-      // Save to IndexedDB & sessionStorage
-      await saveGalleryToIndexedDB(students);
+      // Save to IndexedDB & sessionStorage (scoped by tenant)
+      await saveGalleryToIndexedDB(students, galleryData?.tenantSlug || galleryData?.tenantId);
 
       // Broadcast event so active camera scanners update instantly in memory
       if (typeof window !== "undefined") {

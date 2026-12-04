@@ -6,6 +6,7 @@ import { assertTenantActive } from "@/lib/tenant";
 import { parseAsIST } from "@/lib/dateFormat";
 import { jsonWithEtag } from "@/lib/etag";
 import { canAccessStudent, getAuthSession, isPrivilegedSession } from "@/lib/authSession";
+import { validateShortLeaveDuration } from "@/lib/leaveRules";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,14 @@ export async function POST(request: NextRequest) {
     if (toDate <= fromDate) {
       return NextResponse.json(
         { error: "End date and time must be after start date and time" },
+        { status: 400 }
+      );
+    }
+
+    const shortLeaveCheck = validateShortLeaveDuration(fromDate, toDate, requestType);
+    if (!shortLeaveCheck.valid) {
+      return NextResponse.json(
+        { error: shortLeaveCheck.error },
         { status: 400 }
       );
     }
@@ -336,24 +345,28 @@ export async function GET(request: NextRequest) {
     }
 
     const nowMs = Date.now();
-    // 🧹 Auto-delete cancelled or expired permissions older than 10 days (throttled to at most once per 6 hours)
+    // 🧹 Auto-delete cancelled or expired permissions older than 10 days (strictly scoped to current tenant)
     if (nowMs - lastPermCleanupTime > 6 * 60 * 60 * 1000) {
       lastPermCleanupTime = nowMs;
       const tenDaysAgo = new Date(nowMs - 10 * 24 * 60 * 60 * 1000);
-      prisma.permission.deleteMany({
-        where: {
-          toDateTime: { lte: tenDaysAgo },
-          OR: [
-            { status: { in: ['cancelled', 'expired'] } },
-            { wardenStatus: { in: ['cancelled', 'expired'] } },
-            { deanStatus: { in: ['cancelled', 'expired'] } },
-            {
-              status: 'pending',
-              deanStatus: { notIn: ['allowed', 'approved'] }
-            }
-          ]
-        }
-      }).catch((err) => console.error("Auto-delete 10-day old leaves failed:", err));
+      const cleanupTenantId = await db.getTenantIdOrThrow().catch(() => null);
+      if (cleanupTenantId) {
+        prisma.permission.deleteMany({
+          where: {
+            student: { tenantId: cleanupTenantId },
+            toDateTime: { lte: tenDaysAgo },
+            OR: [
+              { status: { in: ['cancelled', 'expired'] } },
+              { wardenStatus: { in: ['cancelled', 'expired'] } },
+              { deanStatus: { in: ['cancelled', 'expired'] } },
+              {
+                status: 'pending',
+                deanStatus: { notIn: ['allowed', 'approved'] }
+              }
+            ]
+          }
+        }).catch((err) => console.error("Auto-delete 10-day old leaves failed:", err));
+      }
     }
 
     const { records: permissions, total } = await db.permissions.list(filters, options);
@@ -543,6 +556,20 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
+      if (checkFrom && checkTo) {
+        const shortLeaveCheck = validateShortLeaveDuration(
+          checkFrom,
+          checkTo,
+          currentPermission.requestType
+        );
+        if (!shortLeaveCheck.valid) {
+          return NextResponse.json(
+            { error: shortLeaveCheck.error },
+            { status: 400 }
+          );
+        }
+      }
+
       // Also update linked student record's leaveTo/leaveFrom/leaveReason if student is out
       try {
         const studentId =
@@ -591,6 +618,7 @@ export async function PATCH(request: NextRequest) {
     try {
       const { broadcastPermissionUpdate } = await import("@/lib/eventEmitter");
       broadcastPermissionUpdate({
+        tenantId: (linkedStudent as any)?.tenantId || (await db.getTenantIdOrThrow().catch(() => undefined)),
         permissionId: permissionId.toString(),
         studentId: (linkedStudentId || currentPermission.studentId || "").toString(),
         status: update.status !== undefined ? update.status : currentPermission.status,
@@ -643,6 +671,7 @@ export async function PATCH(request: NextRequest) {
               try {
                 const { broadcastGateEvent } = await import("@/lib/eventEmitter");
                 broadcastGateEvent({
+                  tenantId: (linkedStudent as any)?.tenantId || (await db.getTenantIdOrThrow().catch(() => undefined)),
                   studentId: sId,
                   studentStatus: "out",
                   outingType: "leave",

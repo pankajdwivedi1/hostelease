@@ -2,23 +2,21 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getAuthSession, isPrivilegedSession, isSessionValidForTenant, unauthorizedJson } from "@/lib/authSession";
 import {
     getBillingLedgerFromR2,
     saveBillingLedgerToR2,
     saveInvoiceDocumentToR2
 } from "@/lib/billingR2Storage";
-
-const DEFAULT_SETTINGS = {
-    pricePerStudentPerMonth: 30,
-    discount1Month: 0,
-    discount3Month: 20,
-    discount6Month: 30,
-    discount12Month: 40,
-    bankTransferDiscount: 3,
-};
+import { calculateSubscriptionPlanAmount, resolveTenantPaymentConfig } from "@/lib/subscriptionPricing";
 
 export async function POST(request: NextRequest) {
     try {
+        const session = getAuthSession(request);
+        if (!isPrivilegedSession(session)) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const body = await request.json();
         const { tenantId, utrNumber, months, amount, screenshotUrl, remarks } = body;
 
@@ -26,22 +24,24 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ success: false, error: "Missing tenantId or UTR reference number" }, { status: 400 });
         }
 
+        if (!isSessionValidForTenant(session, tenantId)) {
+            return unauthorizedJson("You are not authorized to manage billing for this tenant", 403);
+        }
+
         const durationMonths = Number(months) || 12;
 
-        const [tenant, studentCountRow, settingsRow] = await Promise.all([
+        const [tenant, studentCountRow, paymentConfig] = await Promise.all([
             prisma.tenant.findUnique({
                 where: { id: tenantId },
                 select: { id: true, name: true, adminEmail: true, subscriptionEndDate: true, subscriptionStatus: true }
             }),
             prisma.student.count({ where: { tenantId } }),
-            prisma.platformSetting.findUnique({ where: { id: 'boss_payment_config' } })
+            resolveTenantPaymentConfig(tenantId),
         ]);
 
         if (!tenant) {
             return NextResponse.json({ success: false, error: "Tenant not found" }, { status: 404 });
         }
-
-        const paymentConfig = settingsRow?.settings ? { ...DEFAULT_SETTINGS, ...(settingsRow.settings as any) } : DEFAULT_SETTINGS;
 
         const currentEndDate = tenant.subscriptionEndDate ? new Date(tenant.subscriptionEndDate) : new Date();
         const startDate = (currentEndDate > new Date()) ? currentEndDate : new Date();
@@ -60,19 +60,18 @@ export async function POST(request: NextRequest) {
 
         // ⚡ Create Immutable Snapshot for Cloudflare R2
         const studentCount = studentCountRow > 0 ? studentCountRow : 500;
-        const ratePerStudentMonth = Number(paymentConfig.pricePerStudentPerMonth) || 30;
-        const grossBase = studentCount * ratePerStudentMonth * durationMonths;
-
-        let baseDiscount = 0;
-        if (durationMonths === 1) baseDiscount = Number(paymentConfig.discount1Month ?? 0);
-        else if (durationMonths === 3) baseDiscount = Number(paymentConfig.discount3Month ?? 20);
-        else if (durationMonths === 6) baseDiscount = Number(paymentConfig.discount6Month ?? 30);
-        else baseDiscount = Number(paymentConfig.discount12Month ?? 40);
-
-        const bankIncentive = Number(paymentConfig.bankTransferDiscount ?? 3);
-        const standardDiscountPercent = baseDiscount + bankIncentive;
-        const standardDiscountAmount = Math.round(grossBase * (standardDiscountPercent / 100));
-        const netCalculated = Math.max(0, grossBase - standardDiscountAmount);
+        const {
+            pricePerMonth: ratePerStudentMonth,
+            grossBase,
+            discountPercent: standardDiscountPercent,
+            discountAmount: standardDiscountAmount,
+            finalAmount: netCalculated,
+        } = calculateSubscriptionPlanAmount({
+            billableStudents: studentCount,
+            months: durationMonths,
+            paymentSettings: paymentConfig,
+            includeBankDiscount: true,
+        });
         const finalPaid = (amount && Number(amount) > 0) ? Number(amount) : netCalculated;
 
         const invoiceId = `tx_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;

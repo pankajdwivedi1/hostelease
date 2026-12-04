@@ -1,6 +1,7 @@
 import webpush from "web-push";
 import { db } from "@/lib/dbAdapter";
 import { prisma } from "@/lib/prisma";
+import { getCurrentTenantId } from "@/lib/tenant";
 
 // Initialize VAPID Keys
 const publicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "").replace(/^["']|["']$/g, "");
@@ -88,7 +89,8 @@ export async function sendPushNotification(
   userId: string,
   userType: "student" | "parent" | "warden" | "dean",
   notificationType: string,
-  payload: PushPayload
+  payload: PushPayload,
+  options?: { tenantId?: string }
 ) {
   try {
     // 0. Super Admin global overrides check
@@ -98,8 +100,12 @@ export async function sendPushNotification(
       return { success: false, reason: "disabled_globally_by_super_admin" };
     }
 
-    // 1. Fetch system settings and check if this role and notification rule are enabled
-    const settings = await db.settings.get();
+    const effectiveTenantId = options?.tenantId || (await getCurrentTenantId().catch(() => null)) || undefined;
+
+    // 1. Fetch system settings scoped to the target tenant
+    const settings: any = effectiveTenantId && options?.tenantId
+      ? await prisma.adminSettings.findFirst({ where: { tenantId: effectiveTenantId } }).catch(() => null)
+      : await db.settings.get();
     const notifSettings = settings?.notificationSettings || {};
     
     // Check Role-Level Master Switches:
@@ -119,9 +125,13 @@ export async function sendPushNotification(
         return { success: false, reason: "student_notifications_disabled" };
       }
       try {
-        const student = await db.students.getById(userId);
+        const student: any = effectiveTenantId && options?.tenantId
+          ? await prisma.student.findFirst({ where: { id: userId, tenantId: effectiveTenantId }, select: { hostelName: true } })
+          : await db.students.getById(userId);
         if (student?.hostelName) {
-          const hostels = await db.hostels.getAll();
+          const hostels: any[] = effectiveTenantId && options?.tenantId
+            ? await prisma.hostel.findMany({ where: { tenantId: effectiveTenantId }, select: { name: true, allowStudentNotification: true } })
+            : await db.hostels.getAll();
           const matchedHostel = (hostels || []).find((h: any) => h.name?.toUpperCase() === student.hostelName?.toUpperCase());
           if (matchedHostel && matchedHostel.allowStudentNotification === false) {
             console.log(`Push Notification for student [${userId}] blocked: allowStudentNotification is disabled for hostel ${matchedHostel.name}.`);
@@ -136,7 +146,9 @@ export async function sendPushNotification(
     // Check Hostel-Level Warden Notification Switches:
     if (userType === "warden") {
       try {
-        const hostels = await db.hostels.getAll();
+        const hostels: any[] = effectiveTenantId && options?.tenantId
+          ? await prisma.hostel.findMany({ where: { tenantId: effectiveTenantId }, select: { wardenUsername: true, name: true, allowWardenNotification: true } })
+          : await db.hostels.getAll();
         const matchedHostel = (hostels || []).find((h: any) => h.wardenUsername === userId);
         if (matchedHostel && matchedHostel.allowWardenNotification === false) {
           console.log(`Push Notification for warden [${userId}] blocked: allowWardenNotification is disabled for hostel ${matchedHostel.name}.`);
@@ -165,7 +177,9 @@ export async function sendPushNotification(
 
     if (userType === "student" && userId) {
       try {
-        const student = await db.students.getById(userId);
+        const student: any = effectiveTenantId && options?.tenantId
+          ? await prisma.student.findFirst({ where: { id: userId, tenantId: effectiveTenantId }, select: { id: true, phoneNumber: true, registrationId: true } })
+          : await db.students.getById(userId);
         if (student) {
           if (student.phoneNumber) {
             const clean = String(student.phoneNumber).replace(/\D/g, "");
@@ -190,7 +204,9 @@ export async function sendPushNotification(
       extractedPhones.forEach((p: string) => candidateUserIds.add(p));
 
       try {
-        const hostels = await db.hostels.getAll();
+        const hostels: any[] = effectiveTenantId && options?.tenantId
+          ? await prisma.hostel.findMany({ where: { tenantId: effectiveTenantId }, select: { wardenUsername: true, name: true } })
+          : await db.hostels.getAll();
         for (const h of (hostels || [])) {
           const wUsername = h.wardenUsername || "";
           const hNameSlug = h.name ? `${h.name.toLowerCase().replace(/ /g, "_")}_warden` : "";
@@ -207,11 +223,15 @@ export async function sendPushNotification(
       }
     }
 
-    // Query all subscriptions for any of the candidate user IDs
+    // Query all subscriptions for any of the candidate user IDs (strictly scoped by tenantId)
     let allFoundSubs: any[] = [];
     for (const cId of Array.from(candidateUserIds)) {
       try {
-        const found = await db.pushSubscription.findMany({ userId: cId, userType });
+        const found = await db.pushSubscription.findMany({
+          userId: cId,
+          userType,
+          ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+        });
         if (found && found.length > 0) {
           allFoundSubs = [...allFoundSubs, ...found];
         }

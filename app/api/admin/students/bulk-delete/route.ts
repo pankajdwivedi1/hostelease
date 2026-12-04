@@ -7,19 +7,15 @@ import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/aut
 
 export async function POST(request: NextRequest) {
     try {
-        let session = getAuthSession(request);
-        const cookieUserType = request.cookies.get("userType")?.value;
-        const headerUserType = request.headers.get("x-user-type");
-        const adminHeader = request.headers.get("x-admin-email") || request.headers.get("x-warden-username");
-        const effectiveRole = session?.role || cookieUserType || headerUserType;
-
-        const isPrivileged = isPrivilegedSession(session) || effectiveRole === "admin" || effectiveRole === "dean" || effectiveRole === "superadmin";
-        const isWarden = !isPrivileged && (effectiveRole === "warden" || session?.role === "warden" || (adminHeader && (adminHeader.toLowerCase().includes("warden") || adminHeader.includes("_"))));
+        const session = getAuthSession(request);
+        const isPrivileged = isPrivilegedSession(session);
+        const isWarden = !isPrivileged && session?.role === "warden";
 
         if (!isPrivileged && !isWarden) {
             return unauthorizedJson("Administrator or authorized warden access required", 403);
         }
 
+        const currentTenantId = await db.getTenantIdOrThrow();
         const { studentIds } = await request.json();
 
         if (!Array.isArray(studentIds) || studentIds.length === 0) {
@@ -47,9 +43,11 @@ export async function POST(request: NextRequest) {
 
                         const { prisma } = await import("@/lib/prisma");
                         const hostelRecord = await prisma.hostel.findFirst({
-                            where: { name: { equals: student.hostelName, mode: 'insensitive' } }
+                            where: { tenantId: currentTenantId, name: { equals: student.hostelName, mode: 'insensitive' } }
                         });
-                        const adminSettings = await prisma.adminSettings.findFirst();
+                        const adminSettings = await prisma.adminSettings.findFirst({
+                            where: { tenantId: currentTenantId }
+                        });
                         const allowRemoval = hostelRecord ? Boolean(hostelRecord.allowWardenRemoveStudent) : Boolean(adminSettings?.allowWardenRemoveStudent);
                         if (!allowRemoval) {
                             continue; // Skip if removal disabled for this hostel

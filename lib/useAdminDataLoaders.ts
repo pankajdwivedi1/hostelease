@@ -1,0 +1,1101 @@
+"use client";
+
+import React, { useEffect, useRef } from "react";
+import { auth } from "@/lib/firebase";
+import { showToast, showConfirm, showPrompt } from "@/lib/toast";
+import { CACHE_KEYS, CACHE_DURATION, isOgiTenantSession } from "@/lib/adminConstants";
+
+interface UseAdminDataLoadersProps {
+  [key: string]: any;
+}
+
+export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
+  const {
+    currentTab,
+    filter,
+    setFilter = () => {},
+    students = [],
+    setStudents = () => {},
+    permissions = [],
+    setPermissions = () => {},
+    attendanceLogs = [],
+    setAttendanceLogs = () => {},
+    adminNotifications = [],
+    setAdminNotifications = () => {},
+    anomalyAlerts = [],
+    setAnomalyAlerts = () => {},
+    newMessage = {},
+    setNewMessage = () => {},
+    isWarden = false,
+    wardenHostelName = "",
+    title = "",
+    authorizedHostels = [],
+    isAttendanceWindowActive = false,
+    showAllEntryLogs = false,
+    setShowAllEntryLogs = () => {},
+    showAllAbsentees = false,
+    setShowAllAbsentees = () => {},
+    attendanceHistoryStudentId = null,
+    attendanceHistoryStartDate = "",
+    attendanceHistoryEndDate = "",
+    attendanceHistorySelectedHostel = "all",
+    showGatepassOverlay = false,
+    setShowGatepassOverlay = () => {},
+    paymentStatusFilter = "all",
+    paymentSearch = "",
+    selectedDate = "",
+    editingNotificationId = null,
+    setEditingNotificationId = () => {},
+    entryLogsRef = { current: null },
+    absenteesRef = { current: null },
+    setHostels = () => {},
+    setHostelsConfig = () => {},
+    setStudentsLoading = () => {},
+    setIsPermissionsLoading = () => {},
+    setIsLoadingAllPermissions = () => {},
+    setIsShowingAllPermissions = () => {},
+    setTotalPermissionsCount = () => {},
+    setAttendanceSummary = () => {},
+    setAttendanceLogsLoading = () => {},
+    setAnomalyAlertsLoading = () => {},
+    setAttendanceHistoryLogs = () => {},
+    setAttendanceHistoryLoading = () => {},
+    setSendingMessage = () => {},
+    setDashboardStats = () => {},
+    setHostelStats = () => {},
+    setPresentStudentIds = () => {},
+    setSelectedRoomStudents = () => {},
+    setSelectedStudent = () => {},
+    setLastUpdated = () => {},
+    setShowSetupWizard = () => {},
+    setIsListExpanded = () => {},
+    setEnableGateCameraScan = () => {},
+    setEnableManualAttendance = () => {},
+    setEnableVideoVoiceCall = () => {},
+    setQrScanCooldownMinutes = () => {},
+    superAdminNotifications = true,
+    deanNotifications = true,
+    wardenNotifications = true,
+    isListExpanded = false,
+    showSetupWizard = false,
+    hostelFilter = "all",
+    attendanceHostelFilter = "all",
+    fetchBankSettings = async () => {},
+    fetchAttendanceTimeSettings = async () => {},
+    fetchHostelLocations = async () => {},
+    fetchSystemSettings = async () => {},
+    allowBulkPermissionManagement = false,
+    showAllStudents = false,
+    studentsLoading = false,
+    payments = [],
+    fetchAdminPayments = async () => {},
+  } = props;
+  const fetchHostels = async (forceRefresh = false) => {
+    try {
+      // 1. Initial fast display from cache (prevents blank/stutter on load) - OGI only
+
+      if (isOgiTenantSession()) {
+        const cached = localStorage.getItem(CACHE_KEYS.HOSTELS);
+
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setHostels(parsed);
+              setHostelsConfig(parsed);
+            }
+          } catch (e) {
+            localStorage.removeItem(CACHE_KEYS.HOSTELS);
+          }
+        }
+      }
+
+      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
+
+      // 2. Query admin hostels first; only hit /api/hostels as fallback if primary request fails
+      let freshHostels: any[] = [];
+      let foundFresh = false;
+
+      try {
+        const adminRes = await fetch(`/api/admin/hostels?tenant=${targetSlug}`, {
+          cache: "no-store",
+          headers: { "x-user-type": userTypeHeader }
+        });
+        if (adminRes.ok) {
+          const aData = await adminRes.json();
+          if (aData.success && Array.isArray(aData.hostels)) {
+            freshHostels = aData.hostels;
+            foundFresh = true;
+          }
+        }
+      } catch (_) {}
+
+      if (!foundFresh) {
+        try {
+          const publicRes = await fetch(`/api/hostels?tenant=${targetSlug}`, {
+            cache: "no-store",
+            headers: { "x-user-type": userTypeHeader }
+          });
+          if (publicRes.ok) {
+            const pData = await publicRes.json();
+            if (Array.isArray(pData.hostels)) {
+              freshHostels = pData.hostels;
+              foundFresh = true;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (foundFresh) {
+        setHostels(freshHostels);
+        setHostelsConfig(freshHostels);
+
+        if (isOgiTenantSession() && freshHostels.length > 0) {
+          try {
+            localStorage.setItem(CACHE_KEYS.HOSTELS, JSON.stringify(freshHostels));
+          } catch (e) {
+            console.warn("Failed to cache hostels");
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("Silent fallback: Error fetching hostels:", error);
+    }
+  };
+
+  useEffect(() => {
+    const handleGlobalClick = () => {
+      if (isListExpanded) setIsListExpanded(false);
+      if (showSetupWizard) setShowSetupWizard(false);
+    };
+    window.addEventListener("click", handleGlobalClick);
+    return () => window.removeEventListener("click", handleGlobalClick);
+  }, [isListExpanded, showSetupWizard]);
+
+  const fetchStudents = async (forceRefresh = false) => {
+    try {
+      let hasCache = false;
+
+      // 1. Immediately read from cache first for instant display (OGI only)
+
+      if (isOgiTenantSession()) {
+        const cached = localStorage.getItem(CACHE_KEYS.STUDENTS);
+        const timestamp = localStorage.getItem(CACHE_KEYS.TIMESTAMP);
+
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setStudents(parsed);
+              hasCache = true;
+            }
+          } catch (e) {
+            console.warn("Error parsing student cache", e);
+          }
+        }
+
+        // ⚡ STALE-WHILE-REVALIDATE: Display from cache instantly in 0ms, but ALWAYS fetch live server database in background
+      }
+
+      // If we don't have cache, show loading spinner. Otherwise, fetch in the background silently.
+
+      if (!hasCache) {
+        setStudentsLoading(true);
+      }
+
+      // ⚡ OPTIMIZED: Fetch lightweight data (no big images) to save bandwidth
+
+      const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
+      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const url = new URL("/api/students?light=true", window.location.origin);
+      url.searchParams.set("tenant", targetSlug);
+
+      const response = await fetch(url.href, {
+        cache: "no-store",
+        headers: { "x-user-type": userTypeHeader },
+      });
+      if (!response.ok) throw new Error(`Failed to fetch students: ${response.status}`);
+      const data = await response.json();
+
+      if (data.students) {
+        const formattedStudents = data.students.map((s: any) => ({
+          id: s._id,
+          name: s.name,
+          email: s.email,
+          phoneNumber: s.phoneNumber,
+          hostelName: s.hostelName,
+          roomNumber: s.room_number || s.roomNumber,
+          profilePicture: s.profilePicture || null,
+          dob: s.dob,
+          category: s.category,
+          fatherName: s.fatherName,
+          fatherNumber: s.fatherNumber,
+          motherName: s.motherName,
+          motherNumber: s.motherNumber,
+          permanentAddress: s.permanentAddress || s.homePinCode,
+          homePinCode: s.permanentAddress || s.homePinCode,
+          erpInformation: s.erpInformation,
+          joiningDate: s.joiningDate,
+          branch: s.branch,
+          collegeName: s.collegeName,
+          year: s.year,
+          semester: s.semester,
+          section: s.section,
+          floorNumber: s.floorNumber,
+          localGuardianAddress: s.localGuardianAddress,
+          localGuardianPhoneNumber: s.localGuardianPhoneNumber,
+          homeState: s.homeState,
+          studentStatus: s.studentStatus || "in",
+          registrationId: s.registrationId,
+          isProfileLocked: s.isProfileLocked || false,
+          deviceId: s.deviceId,
+          webAuthnCredentials: s.webAuthnCredentials || [],
+          deviceResetCount: s.deviceResetCount || 0,
+          deviceHistory: s.deviceHistory || [],
+          attendanceMode: s.attendanceMode || "default",
+          outingType: s.outingType,
+          activeGatePass: s.activeGatePass || null,
+          leaveFrom: s.leaveFrom || null,
+          leaveTo: s.leaveTo || null,
+          leaveReason: s.leaveReason || null,
+          checkOutIstDate: s.checkOutIstDate || null,
+          checkOutIstTime: s.checkOutIstTime || null,
+          permissions: [],
+          gender: s.gender || "",
+          dynamicFields: s.dynamicFields || {}
+        }));
+        setStudents(formattedStudents);
+        setLastUpdated(new Date());
+
+        if (isOgiTenantSession()) {
+          try {
+            localStorage.setItem(CACHE_KEYS.STUDENTS, JSON.stringify(formattedStudents));
+            localStorage.setItem(CACHE_KEYS.TIMESTAMP, Date.now().toString());
+          } catch (e) {
+            console.warn("Failed to cache students", e);
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("Silent fallback: Error fetching students:", error);
+    } finally {
+      setStudentsLoading(false);
+    }
+  };
+
+  const fetchPermissions = async (statusArg?: string, forceRefresh = false, fetchAll = false, targetHostel?: string, targetOffset = 0): Promise<boolean> => {
+    const status = statusArg || filter;
+    const activeHostelFilter = targetHostel !== undefined ? targetHostel : hostelFilter;
+    let hydratedCache = false;
+
+    // ⚡ STALE-WHILE-REVALIDATE: Show cached initial 5 rows at 0ms while ALWAYS fetching live DB below
+    if (
+      !fetchAll &&
+      targetOffset === 0 &&
+      status === "all" &&
+      activeHostelFilter === "all" &&
+      !isWarden &&
+      permissions.length === 0 &&
+      isOgiTenantSession() &&
+      typeof window !== "undefined"
+    ) {
+      try {
+        const cached = sessionStorage.getItem("hosteleaze_permissions_cache") || localStorage.getItem("hosteleaze_permissions_cache");
+        const cachedTotal = localStorage.getItem("hosteleaze_permissions_total");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setPermissions(parsed.slice(0, 5));
+            if (cachedTotal) setTotalPermissionsCount(Number(cachedTotal) || parsed.length);
+            hydratedCache = true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (fetchAll) {
+      setIsLoadingAllPermissions(true);
+    } else if (!hydratedCache) {
+      setIsPermissionsLoading(true);
+    }
+
+    try {
+      const limitQuery = fetchAll ? '' : '&limit=5';
+      const offsetQuery = !fetchAll && targetOffset > 0 ? `&offset=${targetOffset}` : '';
+      const url = new URL(`/api/permissions?light=true&status=${status}${limitQuery}${offsetQuery}`, window.location.origin);
+      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      url.searchParams.set("tenant", targetSlug);
+
+      // ⚡ WARDEN FILTER: Automatically scope permissions to warden's assigned hostels
+
+      if (isWarden) {
+          if (wardenHostelName) url.searchParams.set("hostelName", wardenHostelName);
+
+          if (authorizedHostels && authorizedHostels.length > 0) {
+              url.searchParams.set("authorizedHostels", JSON.stringify(authorizedHostels));
+          }
+      } else if (activeHostelFilter !== "all") {
+          // If Dean selects a specific hostel, fetch permissions for that hostel
+
+          url.searchParams.set("hostelName", activeHostelFilter);
+      }
+
+      const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || (title === "Super Admin Dashboard" ? "superadmin" : "admin");
+      const response = await fetch(url.toString(), {
+        cache: "no-store",
+        credentials: "include",
+        headers: { "x-user-type": userTypeHeader },
+      });
+      const data = await response.json();
+
+      // Handle both success and error responses
+
+      if (data.permissions !== undefined && response.ok) {
+        const list = Array.isArray(data.permissions) ? data.permissions : [];
+        setPermissions(list);
+        setTotalPermissionsCount(data.total || list.length);
+        setIsShowingAllPermissions(fetchAll);
+
+        if (isOgiTenantSession() && list.length > 0) {
+          try {
+            sessionStorage.setItem("hosteleaze_permissions_cache", JSON.stringify(list));
+            localStorage.setItem("hosteleaze_permissions_cache", JSON.stringify(list));
+
+            if (data.total) {
+              localStorage.setItem("hosteleaze_permissions_total", String(data.total));
+            }
+          } catch (e) {}
+        }
+
+        return true;
+      } else if (!response.ok) {
+        console.warn(`Permissions API returned status ${response.status}`, data);
+
+        // 🛡️ PRESERVE EXISTING CACHE ON NETWORK/AUTH ERROR: Do not wipe UI to empty
+
+        if (permissions.length === 0 && typeof window !== "undefined") {
+          const cached = sessionStorage.getItem("hosteleaze_permissions_cache") || localStorage.getItem("hosteleaze_permissions_cache");
+
+          if (cached) {
+            try {
+              const parsed = JSON.parse(cached);
+
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setPermissions(parsed);
+              }
+            } catch (e) {}
+          }
+        }
+
+        return false;
+      }
+
+      return false;
+    } catch (error) {
+      console.warn("Silent fallback: Error fetching permissions:", error);
+      return false;
+    } finally {
+      setIsPermissionsLoading(false);
+
+      if (fetchAll) {
+        setIsLoadingAllPermissions(false);
+      }
+    }
+  };
+
+  const fetchAttendanceSummary = async () => {
+    try {
+      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
+      const url = new URL(`/api/admin/attendance-summary?date=${selectedDate}`, window.location.origin);
+      url.searchParams.set("tenant", targetSlug);
+
+      // ⚡ WARDEN FILTER: Automatically scope summary stats to warden's assigned hostels
+
+      if (isWarden) {
+          if (wardenHostelName) url.searchParams.set("hostelName", wardenHostelName);
+
+          if (authorizedHostels && authorizedHostels.length > 0) {
+              url.searchParams.set("authorizedHostels", JSON.stringify(authorizedHostels));
+          }
+      }
+
+      const response = await fetch(url.href, {
+        headers: { "x-user-type": userTypeHeader }
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+
+      if (data.success) {
+        setAttendanceSummary(data.summary);
+        setPresentStudentIds(data.presentStudentIds);
+
+        // ⚡ BANDWIDTH OPTIMIZATION: Populate global and hostel-specific stats
+
+        if (data.stats) {
+          setDashboardStats(data.stats);
+        }
+
+        if (data.hostelStats) {
+          setHostelStats(data.hostelStats);
+        }
+
+        // ⚡ Sync Global Toggle across all dashboards (Wardens & Admins)
+
+        if (data.enableManualAttendance !== undefined) {
+          setEnableManualAttendance(data.enableManualAttendance);
+        }
+
+        setLastUpdated(new Date());
+      }
+    } catch (error: any) {
+      console.warn("Silent fallback: Error fetching attendance summary:", error?.message || error);
+    }
+  };
+
+  const fetchAttendanceLogs = async () => {
+    try {
+      setAttendanceLogsLoading(true);
+      const activeFilter = (currentTab === "rooms" || currentTab === "alerts") ? "all" : attendanceHostelFilter;
+
+      // Fetch default attendance logs and render instantly
+
+      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
+      const logsUrl = new URL(`/api/admin/attendance?date=${selectedDate}&hostelName=${activeFilter}`, window.location.origin);
+      logsUrl.searchParams.set("tenant", targetSlug);
+
+      const logsRes = await fetch(logsUrl.href, {
+        headers: { "x-user-type": userTypeHeader }
+      });
+
+      if (logsRes.ok) {
+        const logsData = await logsRes.json();
+
+        if (logsData.success) {
+          setAttendanceLogs(logsData.attendance || []);
+        }
+      }
+    } catch (error: any) {
+      console.error("Error fetching detailed attendance logs:", error.message);
+    } finally {
+      setAttendanceLogsLoading(false);
+    }
+
+    // Fetch anomaly alerts in the background asynchronously
+
+    fetchAnomalyAlertsInBackground();
+  };
+
+  const fetchAnomalyAlertsInBackground = async () => {
+    try {
+      const activeFilter = (currentTab === "rooms" || currentTab === "alerts") ? "all" : attendanceHostelFilter;
+      const url = new URL('/api/admin/anomaly-alerts', window.location.origin);
+
+      if (isWarden) {
+        if (wardenHostelName) url.searchParams.set("hostelName", wardenHostelName);
+
+        if (authorizedHostels && authorizedHostels.length > 0) {
+          url.searchParams.set("authorizedHostels", JSON.stringify(authorizedHostels));
+        }
+      } else if (activeFilter && activeFilter !== "all") {
+        url.searchParams.set("hostelName", activeFilter);
+      }
+
+      const anomalyRes = await fetch(url.href);
+
+      if (anomalyRes.ok) {
+        const anomalyData = await anomalyRes.json();
+
+        if (anomalyData.success) {
+          setAnomalyAlerts(anomalyData.alerts || []);
+        }
+      }
+    } catch (e: any) {
+      console.error("Error fetching anomaly alerts in background:", e.message);
+    }
+  };
+
+  const fetchAnomalyAlerts = async () => {
+    try {
+      setAnomalyAlertsLoading(true);
+      const activeFilter = (currentTab === "rooms" || currentTab === "alerts") ? "all" : attendanceHostelFilter;
+      const url = new URL('/api/admin/anomaly-alerts', window.location.origin);
+
+      if (isWarden) {
+        if (wardenHostelName) url.searchParams.set("hostelName", wardenHostelName);
+
+        if (authorizedHostels && authorizedHostels.length > 0) {
+          url.searchParams.set("authorizedHostels", JSON.stringify(authorizedHostels));
+        }
+      } else if (activeFilter && activeFilter !== "all") {
+        url.searchParams.set("hostelName", activeFilter);
+      }
+
+      const res = await fetch(url.href);
+
+      if (res.ok) {
+        const data = await res.json();
+
+        if (data.success) {
+          setAnomalyAlerts(data.alerts || []);
+        }
+      }
+    } catch (e: any) {
+      console.error("Error fetching anomaly alerts:", e.message);
+    } finally {
+      setAnomalyAlertsLoading(false);
+    }
+  };
+
+  const fetchStudentHistory = async () => {
+    if (!attendanceHistoryStudentId) return;
+
+    try {
+      setAttendanceHistoryLoading(true);
+      const queryParams = new URLSearchParams();
+      queryParams.append("studentId", attendanceHistoryStudentId);
+      if (attendanceHistoryStartDate) queryParams.append("startDate", attendanceHistoryStartDate);
+      if (attendanceHistoryEndDate) queryParams.append("endDate", attendanceHistoryEndDate);
+      const response = await fetch(`/api/admin/attendance?${queryParams.toString()}`);
+      if (!response.ok) throw new Error("Failed to fetch history");
+      const data = await response.json();
+
+      if (data.success) {
+        setAttendanceHistoryLogs(data.attendance);
+      }
+    } catch (error) {
+      console.error(error);
+      showToast("Failed to fetch student history.", "error");
+    } finally {
+      setAttendanceHistoryLoading(false);
+    }
+  };
+
+  const fetchAdminNotifications = async () => {
+    try {
+      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
+      const response = await fetch(`/api/admin/notifications?tenant=${targetSlug}`, {
+        cache: "no-store",
+        headers: { "x-user-type": userTypeHeader }
+      });
+      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+      const data = await response.json();
+
+      if (data.success) {
+        setAdminNotifications(data.notifications);
+      }
+    } catch (error: any) {
+      console.warn("Silent fallback: Error fetching notifications:", error?.message || error);
+    }
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+
+    if (file) {
+      const reader = new FileReader();
+
+      reader.onloadend = () => {
+        setNewMessage((prev: any) => ({ ...prev, image: reader.result as string }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSendMessage = async () => {
+    if (!newMessage.message) return;
+
+    try {
+      setSendingMessage(true);
+      const senderId = localStorage.getItem("firebaseUID") || localStorage.getItem("userType");
+
+      // Calculate expiry date
+
+      let expiresAt = null;
+
+      if (newMessage.expiryHours !== "never") {
+        expiresAt = new Date();
+        expiresAt.setHours(expiresAt.getHours() + parseInt(newMessage.expiryHours));
+      }
+
+      const senderRole = isWarden ? "warden" : (title === "Super Admin Dashboard" ? "superadmin" : "dean");
+      const url = "/api/admin/notifications";
+      const method = editingNotificationId ? "PATCH" : "POST";
+      const body = editingNotificationId
+
+        ? { id: editingNotificationId, message: newMessage.message, priority: newMessage.priority, expiryHours: newMessage.expiryHours, senderRole }
+
+        : { ...newMessage, senderId, senderRole, senderHostel: wardenHostelName || "", expiresAt };
+
+      const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`Failed to ${editingNotificationId ? 'update' : 'send'} message: ${response.status}`);
+      const data = await response.json();
+
+      if (data.success) {
+        alert(editingNotificationId ? "Notification updated successfully!" : "Notification broadcasted successfully!");
+
+        setNewMessage({
+          message: "",
+          targetType: "all",
+          targetHostel: "",
+          targetStudentId: "",
+          priority: "normal",
+          image: "",
+          expiryHours: "24"
+        });
+        setEditingNotificationId(null);
+        fetchAdminNotifications();
+      } else {
+        alert(data.error || `Failed to ${editingNotificationId ? 'update' : 'broadcast'} notification`);
+      }
+    } catch (error) {
+      console.error("Error sending message:", error);
+    } finally {
+      setSendingMessage(false);
+    }
+  };
+
+  const handleDeleteNotification = async (id: string) => {
+    if (!id || id === 'undefined') {
+      showToast("Error: Missing broadcast ID", "error");
+      return;
+    }
+
+    if (!await showConfirm("Are you sure you want to delete this broadcast? This action cannot be undone.")) return;
+
+    try {
+      const roleQuery = isWarden ? "&role=warden" : "&role=admin";
+      const res = await fetch(`/api/admin/notifications?id=${id}${roleQuery}`, { method: "DELETE" });
+      const data = await res.json();
+
+      if (data.success) {
+        showToast("✅ Broadcast message deleted successfully!", "success");
+        fetchAdminNotifications();
+      } else {
+        showToast(data.error || "Failed to delete notification", "error");
+      }
+    } catch (e: any) {
+      console.error("Error deleting notification:", e);
+      showToast("Error deleting notification: " + e.message, "error");
+    }
+  };
+
+  const handleCleanup = async (type: "attendance" | "notifications") => {
+    if (!await showConfirm(`Are you sure you want to clean up old ${type}? Note: "Clear History (30+ Days)" will only remove records created more than 30 days ago.`)) return;
+
+    try {
+      const endpoint = type === "attendance" ? "/api/admin/attendance-cleanup" : "/api/admin/notifications?action=cleanup";
+      const response = await fetch(endpoint, { method: "DELETE" });
+      if (!response.ok) throw new Error(`Cleanup failed: ${response.status}`);
+      const data = await response.json();
+
+      if (data.success) {
+        if (data.deletedCount === 0) {
+          showToast(`Cleanup finished: 0 records older than 30 days were found. To delete a recent broadcast, click its red DELETE button below.`, "warning");
+        } else {
+          showToast(`✅ ${type} cleanup successful! ${data.deletedCount} old records removed.`, "success");
+        }
+
+        if (type === "attendance") fetchAttendanceLogs();
+        else fetchAdminNotifications();
+      }
+    } catch (error: any) {
+      console.error(`Error cleaning up ${type}:`, error);
+      showToast(`Error cleaning up ${type}: ` + error.message, "error");
+    }
+  };
+
+
+
+  useEffect(() => {
+    const loadData = () => {
+      if (typeof window !== "undefined") {
+        const urlTenant = new URLSearchParams(window.location.search).get("tenant");
+
+        if (!urlTenant || urlTenant.toLowerCase() === "ogi") {
+          const cookieMatch = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
+
+          if (!cookieMatch || cookieMatch[1].toLowerCase() !== "ogi") {
+            document.cookie = "tenant-slug=ogi; path=/; max-age=15552000; SameSite=Lax";
+            document.cookie = "tenant-expired=false; path=/; max-age=15552000; SameSite=Lax";
+
+            try {
+              sessionStorage.removeItem("bossProxySession");
+              localStorage.setItem("lastTenantSlug", "ogi");
+              localStorage.removeItem("bossImpersonatedTenant");
+            } catch (e) {}
+          }
+        }
+      }
+
+      // Fetch attendance summary asynchronously in the background so it never freezes the UI
+
+      fetchAttendanceSummary();
+
+      // Fetch students, hostels, notifications, and live settings (bank + attendance times + whitelist) in parallel without duplicate /api/admin/settings calls
+
+      fetchStudents();
+      fetchHostels();
+      fetchAdminNotifications();
+
+      // Always fetch permissions fresh from the server on load
+
+      fetchPermissions('all', true);
+    };
+    loadData();
+
+    if (title === "Super Admin Dashboard") {
+      fetchHostelLocations();
+    }
+
+    fetchSystemSettings(false);
+  }, [title]);
+
+  useEffect(() => {
+    if (!allowBulkPermissionManagement && filter === "hidden") {
+      setFilter("all");
+      fetchPermissions("all", true);
+    }
+  }, [allowBulkPermissionManagement]);
+
+  useEffect(() => {
+    if (showAllStudents && students.length === 0 && !studentsLoading) {
+      fetchStudents(true);
+    }
+  }, [showAllStudents, students.length, studentsLoading]);
+
+  useEffect(() => {
+    // ⚡ INSTANT TAB SWITCH: Fetch attendance summary and logs only when viewing attendance or rooms
+
+    if (currentTab === "attendance" || currentTab === "rooms") {
+      fetchAttendanceSummary();
+      fetchAttendanceLogs();
+    }
+  }, [selectedDate, attendanceHostelFilter, currentTab]);
+
+  useEffect(() => {
+    // ⚡ INSTANT TAB SWITCH: Use in-memory cached students list for 0ms tab switching
+
+    if (currentTab === "attendance" || currentTab === "rooms") {
+      if (students.length === 0) {
+        fetchStudents();
+      }
+
+      if (permissions.length === 0) {
+        fetchPermissions('all');
+      }
+    }
+
+    if (currentTab === 'permissions' && permissions.length === 0) {
+      fetchPermissions('all');
+    }
+
+    if (currentTab === 'payments' && (!payments || payments.length === 0)) {
+      fetchAdminPayments();
+      fetchBankSettings();
+    }
+  }, [currentTab, paymentStatusFilter, paymentSearch]);
+
+  // Load cached students list immediately on mount for zero-latency tab transitions (OGI only)
+
+  useEffect(() => {
+    if (isOgiTenantSession()) {
+      const cached = localStorage.getItem(CACHE_KEYS.STUDENTS);
+
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached);
+
+          if (parsed && parsed.length > 0) {
+            setStudents(parsed);
+          }
+        } catch (e) {
+          console.warn("Failed to load cached students on mount", e);
+        }
+      }
+    }
+  }, []);
+
+  // ⚡ UNIVERSAL NATIVE REAL-TIME EVENT STREAM (Works with MongoDB, Prisma, Supabase, Postgres)
+
+  // Automatically pushes live gatepass scan events (IN / OUT) to Warden & Dean dashboards instantly!
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let eventSource: EventSource | null = null;
+    let reconnectTimeout: any = null;
+    const connectSSE = () => {
+      try {
+        eventSource = new EventSource("/api/admin/events");
+
+        eventSource.addEventListener("gate_status", (event: MessageEvent) => {
+          try {
+            const data = JSON.parse(event.data);
+            console.log("⚡ [LIVE_GATE_EVENT] Received live scan:", data);
+            if (!data || !data.studentId) return;
+            const targetStudentId = String(data.studentId);
+            const newStatus: "in" | "out" = data.studentStatus || (data.action === "checkin" ? "in" : "out");
+
+            setStudents((prev: any[]) => {
+              const updated = prev.map((s: any) => {
+                const sId = (s.id || s._id)?.toString();
+
+                if (sId === targetStudentId) {
+                  return {
+                    ...s,
+                    studentStatus: newStatus,
+                    outingType: newStatus === "in" ? undefined : (data.outingType || s.outingType || "outing"),
+                    leaveFrom: newStatus === "in" ? undefined : s.leaveFrom,
+                    leaveTo: newStatus === "in" ? undefined : s.leaveTo,
+                    leaveReason: newStatus === "in" ? undefined : s.leaveReason,
+                    checkOutIstDate: newStatus === "in" ? undefined : s.checkOutIstDate,
+                    checkOutIstTime: newStatus === "in" ? undefined : s.checkOutIstTime,
+                  };
+                }
+
+                return s;
+              });
+
+              if (isOgiTenantSession()) {
+                try {
+                  localStorage.setItem(CACHE_KEYS.STUDENTS, JSON.stringify(updated));
+                } catch (e) {}
+              }
+
+              return updated;
+            });
+
+            // Also update selectedRoomStudents if a room modal is currently open
+
+            setSelectedRoomStudents((prev: any[]) => prev.map((s: any) => {
+              const sId = (s.id || s._id)?.toString();
+
+              if (sId === targetStudentId) {
+                return {
+                  ...s,
+                  studentStatus: newStatus,
+                  outingType: newStatus === "in" ? undefined : (data.outingType || s.outingType || "outing"),
+                  leaveFrom: newStatus === "in" ? undefined : s.leaveFrom,
+                  leaveTo: newStatus === "in" ? undefined : s.leaveTo,
+                  leaveReason: newStatus === "in" ? undefined : s.leaveReason,
+                };
+              }
+
+              return s;
+            }));
+
+            // If the selected student profile is currently open in modal
+
+            setSelectedStudent((prev: any) => {
+              if (prev && (prev.id?.toString() === targetStudentId || (prev as any)._id?.toString() === targetStudentId)) {
+                return {
+                  ...prev,
+                  studentStatus: newStatus,
+                  outingType: newStatus === "in" ? undefined : (data.outingType || prev.outingType || "outing")
+                };
+              }
+
+              return prev;
+            });
+
+            // Refresh attendance summary/counts in the background silently
+
+            fetchAttendanceSummary();
+          } catch (err) {
+            console.warn("⚠️ Failed to parse SSE gate status event:", err);
+          }
+        });
+
+        // ⚡ INSTANT CAMPUS-WIDE BROADCAST LISTENER: Realtime sync across all dashboards
+
+        eventSource.addEventListener("gate_settings", (event: MessageEvent) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (!data) return;
+
+            // Instant live toggle update across all open dashboards without refresh
+
+            if (data.enableVideoVoiceCall !== undefined) {
+              setEnableVideoVoiceCall(data.enableVideoVoiceCall !== false);
+            }
+
+            if (data.qrScanCooldownMinutes !== undefined) {
+              setQrScanCooldownMinutes(data.qrScanCooldownMinutes);
+            }
+
+            if (data.enableGateCameraScan !== undefined) {
+              setEnableGateCameraScan(Boolean(data.enableGateCameraScan));
+            }
+
+            // In-place update of 24h local cache so refresh also keeps latest
+
+            if (typeof window !== "undefined") {
+              try {
+                const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+                const cacheKey = `cached_admin_sys_settings_${targetSlug}`;
+                const cached = localStorage.getItem(cacheKey);
+
+                if (cached) {
+                  const parsed = JSON.parse(cached);
+
+                  if (parsed?.data) {
+                    Object.assign(parsed.data, data);
+                    localStorage.setItem(cacheKey, JSON.stringify(parsed));
+                  }
+                }
+              } catch (_) {}
+            }
+          } catch (err) {
+            console.warn("⚠️ Failed to parse SSE gate settings event:", err);
+          }
+        });
+
+        eventSource.onerror = () => {
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
+
+          // Only reconnect if the tab is currently visible
+
+          if (typeof document !== 'undefined' && document.visibilityState === "visible") {
+            clearTimeout(reconnectTimeout);
+            reconnectTimeout = setTimeout(connectSSE, 5000);
+          }
+        };
+      } catch (err) {
+        console.warn("⚠️ EventSource setup failed:", err);
+      }
+    };
+    connectSSE();
+
+    // ⚡ RESILIENT AUTO-SYNC & TAB SLEEP:
+    // When tab is hidden/minimized: disconnect SSE to avoid background connections.
+
+    // Fetch one snapshot after returning to catch up on events missed while disconnected.
+
+    let wasHidden = false;
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        if (!eventSource) {
+          connectSSE();
+        }
+
+        if (wasHidden) {
+          wasHidden = false;
+          fetchAttendanceSummary();
+        }
+      } else if (document.visibilityState === "hidden") {
+        wasHidden = true;
+
+        // Tab minimized or inactive: freeze connection to save requests, CPU and battery
+
+        if (eventSource) {
+          eventSource.close();
+          eventSource = null;
+        }
+
+        if (reconnectTimeout) {
+          clearTimeout(reconnectTimeout);
+          reconnectTimeout = null;
+        }
+      }
+    };
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    window.addEventListener("pageshow", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    return () => {
+      if (eventSource) {
+        eventSource.close();
+      }
+
+      clearTimeout(reconnectTimeout);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      window.removeEventListener("pageshow", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
+  }, []);
+
+  // Intercept Native Back Button for Gatepass Overlay
+
+  useEffect(() => {
+    const handlePopState = (e: PopStateEvent) => {
+      if (showGatepassOverlay) {
+        setShowGatepassOverlay(false);
+      }
+    };
+
+    if (showGatepassOverlay) {
+      window.history.pushState({ gatepassOpen: true }, "");
+      window.addEventListener("popstate", handlePopState);
+    }
+
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [showGatepassOverlay]);
+
+  useEffect(() => {
+    // ⚡ OPTIMIZATION: Periodic polling removed to save massive bandwidth.
+
+    // Data is now fetched only on initial load or manual refresh.
+
+    console.log("Dashboard loaded in bandwidth-optimized mode.");
+  }, [currentTab, selectedDate, paymentStatusFilter, paymentSearch]);
+
+  // Click outside to collapse expanded sections
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      // Collapse Entry Logs if expanded and clicked outside
+
+      if (showAllEntryLogs && entryLogsRef.current && !entryLogsRef.current.contains(event.target as Node)) {
+        setShowAllEntryLogs(false);
+      }
+
+      // Collapse Absentees if expanded and clicked outside
+
+      if (showAllAbsentees && absenteesRef.current && !absenteesRef.current.contains(event.target as Node)) {
+        setShowAllAbsentees(false);
+      }
+    };
+
+    // Add event listener when any section is expanded
+
+    if (showAllEntryLogs || showAllAbsentees) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+
+    // Cleanup
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showAllEntryLogs, showAllAbsentees]);
+
+  return {
+    fetchHostels,
+    fetchStudents,
+    fetchPermissions,
+    fetchAttendanceSummary,
+    fetchAttendanceLogs,
+    fetchAnomalyAlertsInBackground,
+    fetchAnomalyAlerts,
+    fetchStudentHistory,
+    fetchAdminNotifications,
+    handleImageUpload,
+    handleSendMessage,
+    handleDeleteNotification,
+    handleCleanup,
+  };
+}

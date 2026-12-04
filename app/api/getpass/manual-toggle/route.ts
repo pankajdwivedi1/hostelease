@@ -63,47 +63,37 @@ export async function POST(request: NextRequest) {
         if (action === 'find' && searchId) {
             const s = searchId.trim();
             const isEmail = s.includes('@');
-            const isNumeric = /^[0-9]+$/.test(s);
             const hasPhoneLength = /^\+?[0-9]{10,13}$/.test(s);
             const hasSpecialChars = /[^a-zA-Z0-9\s\-\/\.\']/.test(s);
 
-            if (isEmail || isNumeric || hasPhoneLength || hasSpecialChars) {
+            if (isEmail || hasPhoneLength || hasSpecialChars) {
                 return NextResponse.json({ error: "Enter only Name, Registration or ERP ID" }, { status: 400 });
             }
 
-            // 1. First priority: Exact match on Registration ID, ERP ID, ID, or Firebase UID
-            let student = await db.students.findOne({
-                registrationId: s,
-                erpId: s,
-                erpInformation: s,
-                _id: s,
-                id: s,
-                firebaseUID: s
-            });
-
-            // 2. Second priority: Exact Name match
-            if (!student) {
-                student = await db.students.findOne({ name: s });
-            }
-
-            // 3. Third priority: Case-insensitive / partial match
-            if (!student) {
-                const results = await db.students.list({ gatepassSearch: s }, { limit: 10, light: false });
-                if (results && results.length > 0) {
-                    const exactMatch = results.find((st: any) =>
-                        st.registrationId?.toLowerCase() === s.toLowerCase() ||
-                        st.erpInformation?.toLowerCase() === s.toLowerCase() ||
-                        st.erpId?.toLowerCase() === s.toLowerCase() ||
-                        st.name?.toLowerCase() === s.toLowerCase()
-                    );
-                    student = exactMatch || results[0];
-                }
+            // Single fast indexed/case-insensitive search across Reg ID, ERP ID, Name, and IDs
+            const results = await db.students.list({ gatepassSearch: s }, { limit: 15, light: true });
+            let student: any = null;
+            if (results && results.length > 0) {
+                const lower = s.toLowerCase();
+                const exactMatch = results.find((st: any) =>
+                    st.registrationId?.toLowerCase() === lower ||
+                    st.erpInformation?.toLowerCase() === lower ||
+                    st.erpId?.toLowerCase() === lower ||
+                    String(st.id || st._id || "").toLowerCase() === lower ||
+                    st.name?.toLowerCase() === lower
+                );
+                const prefixMatch = !exactMatch ? results.find((st: any) =>
+                    st.name?.toLowerCase().startsWith(lower) ||
+                    st.registrationId?.toLowerCase().endsWith(lower) ||
+                    st.erpInformation?.toLowerCase().startsWith(lower)
+                ) : null;
+                student = exactMatch || prefixMatch || results[0];
             }
 
             if (!student) {
                 return NextResponse.json({ error: "No student exists in the database for the entered details." }, { status: 404 });
             }
-            return NextResponse.json({ success: true, student });
+            return NextResponse.json({ success: true, student, matches: results });
         }
 
         if (targetIds.length === 0 && searchId) {
@@ -140,8 +130,15 @@ export async function POST(request: NextRequest) {
         const now = new Date();
         const { istTime, istDate } = getISTStrings(now);
         let processedCount = 0;
+        let lastNewStatus: "in" | "out" | undefined;
+        let lastStudentName: string | undefined;
+        let lastOutingType: string | undefined;
 
-        const { writeAdminAuditLog } = await import("@/lib/auditLog");
+        const queueAuditLog = (payload: any) => {
+            import("@/lib/auditLog")
+                .then(({ writeAdminAuditLog }) => writeAdminAuditLog(payload))
+                .catch((err) => console.warn("Background audit log error:", err));
+        };
 
         for (const id of targetIds) {
             const student = await db.students.getById(id.toString());
@@ -155,10 +152,13 @@ export async function POST(request: NextRequest) {
             if (source === "face_camera" || source === "camera") {
                 try {
                     const studentDbId = (student._id || student.id).toString();
-                    const recentPasses = await db.gatePasses.list(
-                        { studentId: studentDbId },
-                        { limit: 1, sortField: 'checkOutTime', sortOrder: 'desc' }
-                    );
+                    const [recentPasses, settings] = await Promise.all([
+                        db.gatePasses.list(
+                            { studentId: studentDbId },
+                            { limit: 1, sortField: 'checkOutTime', sortOrder: 'desc', skipCount: true }
+                        ),
+                        db.settings.get().catch(() => null)
+                    ]);
                     const last = recentPasses?.records?.[0] as any;
                     if (last) {
                         const nowMs = Date.now();
@@ -195,15 +195,12 @@ export async function POST(request: NextRequest) {
 
                         let cooldownMinutes = 5;
                         let allowEmergencyExit = true;
-                        try {
-                            const settings = await db.settings.get();
-                            if (settings?.qrScanCooldownMinutes !== undefined) {
-                                cooldownMinutes = Number(settings.qrScanCooldownMinutes);
-                            }
-                            if (settings?.allowEmergencyExitWithoutCooldown !== undefined) {
-                                allowEmergencyExit = Boolean(settings.allowEmergencyExitWithoutCooldown);
-                            }
-                        } catch (sErr) {}
+                        if (settings?.qrScanCooldownMinutes !== undefined) {
+                            cooldownMinutes = Number(settings.qrScanCooldownMinutes);
+                        }
+                        if (settings?.allowEmergencyExitWithoutCooldown !== undefined) {
+                            allowEmergencyExit = Boolean(settings.allowEmergencyExitWithoutCooldown);
+                        }
 
                         const isExitAction = currentStatus === "in";
                         const shouldBypassCooldown = isExitAction && allowEmergencyExit && timeDiff >= 3000;
@@ -242,10 +239,10 @@ export async function POST(request: NextRequest) {
                     studentId: id.toString(),
                     status: "out",
                 };
-                let { records: existingPasses } = await db.gatePasses.list(passOutFilters);
+                let { records: existingPasses } = await db.gatePasses.list(passOutFilters, { skipCount: true });
                 if ((!existingPasses || existingPasses.length === 0) && student.registrationId) {
                     try {
-                        const fallbackPasses = await db.gatePasses.list({ registrationId: student.registrationId, status: "out" });
+                        const fallbackPasses = await db.gatePasses.list({ registrationId: student.registrationId, status: "out" }, { skipCount: true });
                         if (fallbackPasses?.records?.length > 0) {
                             existingPasses = fallbackPasses.records;
                         }
@@ -287,7 +284,7 @@ export async function POST(request: NextRequest) {
                 const permsRes = await db.permissions.list({
                     studentId: id.toString(),
                     status: "allowed"
-                }, { limit: 10 });
+                }, { limit: 10, skipCount: true });
                 const activePerms = Array.isArray(permsRes) ? permsRes : (permsRes?.records || (permsRes as any)?.permissions || []);
                 const approvedHomeLeave = activePerms.find((p: any) => {
                     const rType = String(p.requestType || '').toLowerCase();
@@ -353,7 +350,7 @@ export async function POST(request: NextRequest) {
                     type: targetType,
                     reason: passReason,
                     permissionId: permIdToUse,
-                    gateName: "Management Override",
+                    gateName: body.gateName || "Management Override",
                     qrTokenUsedOut: "MANUAL_BY_" + userType.toUpperCase(),
                 });
 
@@ -370,11 +367,13 @@ export async function POST(request: NextRequest) {
                     dynamicFields: updatedDynamicFields
                 });
                 
-                // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean dashboards immediately
+                // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean/Gate terminals immediately
+                const resolvedOutingType = (targetType === 'HOME-LEAVE' || targetType === 'leave') ? 'leave' : 'outing';
                 broadcastGateEvent({
+                    tenantId: (student as any).tenantId || (await db.getTenantIdOrThrow().catch(() => undefined)),
                     studentId: id.toString(),
                     studentStatus: "out",
-                    outingType: (targetType === 'HOME-LEAVE' || targetType === 'leave') ? 'leave' : 'outing',
+                    outingType: resolvedOutingType,
                     action: "manual_out",
                     studentName: student.name,
                     hostelName: student.hostelName,
@@ -383,8 +382,14 @@ export async function POST(request: NextRequest) {
                     phoneNumber: student.phoneNumber || "",
                     profilePicture: student.profilePicture || (student as any).photo || "",
                     year: student.year,
-                    semester: student.semester
+                    semester: student.semester,
+                    istTime: istTime,
+                    checkOutISTTime: istTime,
+                    checkOutTime: now.toISOString()
                 });
+                lastNewStatus = "out";
+                lastStudentName = student.name;
+                lastOutingType = targetType;
 
                 // Send Web Push Notification to Parent (Fire & Forget)
                 const parentPhone = student.fatherNumber || student.motherNumber || student.localGuardianPhoneNumber;
@@ -402,7 +407,7 @@ export async function POST(request: NextRequest) {
                     }).catch(e => console.error("Failed to load pushNotification helper:", e));
                 }
 
-                await writeAdminAuditLog({
+                queueAuditLog({
                     action: "MANUAL_STATUS_OVERRIDE_OUT",
                     entityType: "student",
                     entityId: id.toString(),
@@ -417,12 +422,12 @@ export async function POST(request: NextRequest) {
                     status: "out",
                 };
 
-                const openPassesRes = await db.gatePasses.list(passInFilters);
+                const openPassesRes = await db.gatePasses.list(passInFilters, { skipCount: true });
                 let uniqueOpenPasses = openPassesRes.records || [];
 
                 if (uniqueOpenPasses.length === 0 && student.registrationId) {
                     try {
-                        const fallbackOpen = await db.gatePasses.list({ registrationId: student.registrationId, status: "out" });
+                        const fallbackOpen = await db.gatePasses.list({ registrationId: student.registrationId, status: "out" }, { skipCount: true });
                         if (fallbackOpen?.records?.length > 0) {
                             uniqueOpenPasses = fallbackOpen.records;
                         }
@@ -430,17 +435,19 @@ export async function POST(request: NextRequest) {
                 }
 
                 if (uniqueOpenPasses.length > 0) {
-                    for (const pass of uniqueOpenPasses) {
+                    for (let i = 0; i < uniqueOpenPasses.length; i++) {
+                        const pass = uniqueOpenPasses[i];
                         if (!pass) continue;
                         const passId = (pass._id || pass.id)?.toString();
                         if (!passId) continue;
                         const checkOutDateObj = pass.checkOutTime ? new Date(pass.checkOutTime) : now;
                         const diffMs = Math.max(0, now.getTime() - (isNaN(checkOutDateObj.getTime()) ? now.getTime() : checkOutDateObj.getTime()));
+                        const isMainRecord = i === 0;
                         await db.gatePasses.update(passId, {
                             checkInTime: now,
                             checkInISTTime: istTime,
                             checkInISTDate: istDate,
-                            status: "in",
+                            status: isMainRecord ? "in" : "auto-resolved",
                             qrTokenUsedIn: "MANUAL_BY_" + userType.toUpperCase(),
                             inGateName: body.gateName || pass.gateName || "Main Gate",
                             durationMinutes: Math.round(diffMs / 60000)
@@ -458,11 +465,11 @@ export async function POST(request: NextRequest) {
 
                 // Complete all remaining active permissions for this student upon return
                 try {
-                    const activePermsRes = await db.permissions.list({ studentId: id.toString(), status: "allowed" });
+                    const activePermsRes = await db.permissions.list({ studentId: id.toString(), status: "allowed" }, { skipCount: true });
                     let activePerms = Array.isArray(activePermsRes) ? activePermsRes : (activePermsRes?.records || (activePermsRes as any)?.permissions || []);
                     if (activePerms.length === 0 && student.registrationId) {
                         try {
-                            const fallbackPerms = await db.permissions.list({ registrationId: student.registrationId, status: "allowed" } as any);
+                            const fallbackPerms = await db.permissions.list({ registrationId: student.registrationId, status: "allowed" } as any, { skipCount: true });
                             activePerms = Array.isArray(fallbackPerms) ? fallbackPerms : (fallbackPerms?.records || (fallbackPerms as any)?.permissions || []);
                         } catch (e) {}
                     }
@@ -488,8 +495,9 @@ export async function POST(request: NextRequest) {
                     dynamicFields: updatedDynamicFields
                 });
 
-                // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean dashboards immediately
+                // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean/Gate terminals immediately
                 broadcastGateEvent({
+                    tenantId: (student as any).tenantId || (await db.getTenantIdOrThrow().catch(() => undefined)),
                     studentId: id.toString(),
                     studentStatus: "in",
                     action: "manual_in",
@@ -500,8 +508,14 @@ export async function POST(request: NextRequest) {
                     phoneNumber: student.phoneNumber || "",
                     profilePicture: student.profilePicture || (student as any).photo || "",
                     year: student.year,
-                    semester: student.semester
+                    semester: student.semester,
+                    istTime: istTime,
+                    checkInISTTime: istTime,
+                    checkInTime: now.toISOString()
                 });
+                lastNewStatus = "in";
+                lastStudentName = student.name;
+                lastOutingType = "GATE-PASS";
 
                 // Send Web Push Notification to Parent (Fire & Forget)
                 const parentPhone = student.fatherNumber || student.motherNumber || student.localGuardianPhoneNumber;
@@ -519,7 +533,7 @@ export async function POST(request: NextRequest) {
                     }).catch(e => console.error("Failed to load pushNotification helper:", e));
                 }
 
-                await writeAdminAuditLog({
+                queueAuditLog({
                     action: "MANUAL_STATUS_OVERRIDE_IN",
                     entityType: "student",
                     entityId: id.toString(),
@@ -534,7 +548,19 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({
             success: true,
             message: `Successfully updated status for ${processedCount} students.`,
-            count: processedCount
+            count: processedCount,
+            eventTimestamp: now.toISOString(),
+            istTime,
+            ...(lastNewStatus === "out" ? {
+                checkOutTime: now.toISOString(),
+                checkOutISTTime: istTime,
+            } : lastNewStatus === "in" ? {
+                checkInTime: now.toISOString(),
+                checkInISTTime: istTime,
+            } : {}),
+            ...(lastNewStatus ? { newStatus: lastNewStatus } : {}),
+            ...(lastStudentName ? { studentName: lastStudentName } : {}),
+            ...(lastOutingType ? { outingType: lastOutingType } : {})
         });
     } catch (error: any) {
         console.error("❌ Bulk toggle error:", error);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getTenantFromRequest } from "@/lib/tenant";
 import { db } from "@/lib/dbAdapter";
 import { prisma } from "@/lib/prisma";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
 export const dynamic = "force-dynamic";
 
@@ -22,21 +23,23 @@ export async function GET(request: NextRequest) {
         } catch (e) {}
 
         const instConfig = settings?.universityBankDetails || settings?.university_bank_details || {};
+        const isOgi = tenant.slug === "ogi";
 
         return NextResponse.json({
             success: true,
             tenant: {
-                name: tenant.name || "Oriental Group of Institutes (OGI)",
+                name: tenant.name || (isOgi ? "Oriental Group of Institutes (OGI)" : ""),
                 logo: tenant.logoUrl || tenant.logo || "",
                 primaryColor: tenant.primaryColor || tenant.primary_color || "#3b82f6",
                 secondaryColor: tenant.secondaryColor || tenant.secondary_color || "#1e40af",
-                slug: tenant.slug || "ogi",
-                address: instConfig.address || tenant.address || "Oriental Campus, Raisen Road, Bhopal, MP - 462021",
-                email: instConfig.email || tenant.email || tenant.adminEmail || tenant.admin_email || "info@oriental.ac.in",
-                phone: instConfig.phone || tenant.phone || "+91 9981414729 / 0755-2529015",
+                slug: tenant.slug,
+                campusCode: (tenant as any).campusCode || null,
+                address: instConfig.address || tenant.address || (isOgi ? "Oriental Campus, Raisen Road, Bhopal, MP - 462021" : ""),
+                email: instConfig.email || tenant.email || tenant.adminEmail || tenant.admin_email || (isOgi ? "info@oriental.ac.in" : ""),
+                phone: instConfig.phone || tenant.phone || (isOgi ? "+91 9981414729 / 0755-2529015" : ""),
                 gstin: instConfig.gstin || tenant.gstin || "",
-                contactName: instConfig.contactName || instConfig.coordinatorName || "Dr Pankaj Dwivedi",
-                contactPhone: instConfig.contactPhone || instConfig.coordinatorPhone || "7974704918"
+                contactName: instConfig.contactName || instConfig.coordinatorName || (isOgi ? "Dr Pankaj Dwivedi" : ""),
+                contactPhone: instConfig.contactPhone || instConfig.coordinatorPhone || (isOgi ? "7974704918" : "")
             }
         });
     } catch (error: any) {
@@ -50,6 +53,11 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
     try {
+        const session = getAuthSession(request);
+        if (!isPrivilegedSession(session)) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const tenant = await getTenantFromRequest();
         if (!tenant) {
             return NextResponse.json({ success: false, error: "Tenant not found" }, { status: 404 });

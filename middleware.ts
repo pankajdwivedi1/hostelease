@@ -72,8 +72,63 @@ export function middleware(request: NextRequest) {
         }
     }
 
+    const tenantParam = url.searchParams.get('tenant');
+    const headerTenant = request.headers.get('x-tenant-slug');
+    const tenantCookie = request.cookies.get('tenant-slug')?.value;
+
+    const resolveTenantSlug = () => {
+        let slug = '';
+        if (tenantParam) {
+            slug = tenantParam;
+        } else if (headerTenant && headerTenant !== 'default') {
+            slug = headerTenant;
+        } else if (hostname.includes('.localhost')) {
+            slug = hostname.split('.localhost')[0];
+        } else if (hostname.includes('.hosteleaze.com')) {
+            const sub = hostname.split('.hosteleaze.com')[0];
+            if (sub !== 'www') slug = sub;
+        } else if (hostname.includes('.railway.app')) {
+            const sub = hostname.split('.railway.app')[0];
+            if (sub && !sub.includes('hostelease') && !sub.includes('hosteleaze')) {
+                slug = sub;
+            }
+        }
+
+        if (!slug) {
+            const referer = request.headers.get('referer');
+            if (referer) {
+                try {
+                    const refTenant = new URL(referer).searchParams.get('tenant');
+                    if (refTenant) slug = refTenant;
+                } catch {}
+            }
+        }
+
+        if (!slug && tenantCookie) {
+            slug = tenantCookie;
+        }
+
+        slug = (slug || '').trim().toLowerCase();
+        if (
+            !slug ||
+            slug === 'www' ||
+            slug === 'localhost' ||
+            slug === 'default' ||
+            slug.includes(':')
+        ) {
+            slug = (process.env.NEXT_PUBLIC_TENANT_SLUG || 'ogi').toLowerCase();
+        }
+        return slug;
+    };
+
+    const resolvedTenantSlug = resolveTenantSlug();
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set('x-tenant-slug', resolvedTenantSlug);
+    requestHeaders.set('x-url', request.url);
+
     // ⚡ API ROUTE PASSTHROUGH & EXPIRY GUARD:
-    // API endpoints must never have tenant cookies set or be converted into HTML 404s
+    // API endpoints must never have tenant cookies set or be converted into HTML 404s,
+    // but MUST still receive resolved x-tenant-slug and x-url request headers.
     if (pathname.startsWith('/api/')) {
         const isExemptRoute =
             pathname.startsWith('/api/developer/auth') ||
@@ -101,11 +156,12 @@ export function middleware(request: NextRequest) {
                 { status: 403 }
             );
         }
-        return NextResponse.next();
+        return NextResponse.next({
+            request: {
+                headers: requestHeaders,
+            },
+        });
     }
-
-    const tenantParam = url.searchParams.get('tenant');
-    const tenantCookie = request.cookies.get('tenant-slug')?.value;
 
     const hostNameOnly = hostname.split(':')[0].toLowerCase();
     const isMainDomain = 
@@ -119,45 +175,14 @@ export function middleware(request: NextRequest) {
     // When visiting root '/' on main domain without explicit ?tenant= parameter or existing cookie,
     // do NOT set default tenant cookie so landing page loads for new visitors.
     if (isMainDomain && pathname === '/' && !tenantParam && !tenantCookie) {
-        return NextResponse.next();
+        return NextResponse.next({
+            request: {
+                headers: requestHeaders,
+            },
+        });
     }
 
-    let tenantSlug = 'default';
-
-    // 1. Query parameter: ?tenant=slug
-    if (tenantParam) {
-        tenantSlug = tenantParam;
-    }
-    // 2. Subdomain-based detection
-    else if (hostname.includes('.localhost')) {
-        tenantSlug = hostname.split('.localhost')[0];
-    } else if (hostname.includes('.hosteleaze.com')) {
-        const sub = hostname.split('.hosteleaze.com')[0];
-        if (sub !== 'www') tenantSlug = sub;
-    } else if (hostname.includes('.railway.app')) {
-        const sub = hostname.split('.railway.app')[0];
-        if (sub && !sub.includes('hostelease') && !sub.includes('hosteleaze')) {
-            tenantSlug = sub;
-        }
-    }
-    // 3. Cookie-based persistence
-    else if (tenantCookie) {
-        tenantSlug = tenantCookie;
-    }
-    // 4. Environment variable or default fallback for tenant routes
-    else {
-        tenantSlug = process.env.NEXT_PUBLIC_TENANT_SLUG || 'ogi';
-    }
-
-    // Sanitize invalid slugs and map root/www domain to default tenant
-    if (
-        tenantSlug === 'www' ||
-        tenantSlug === 'localhost' ||
-        tenantSlug === 'default' ||
-        tenantSlug.includes(':')
-    ) {
-        tenantSlug = process.env.NEXT_PUBLIC_TENANT_SLUG || 'ogi';
-    }
+    const tenantSlug = resolvedTenantSlug;
 
     // ⚡ 5. GLOBAL EXPIRY INTERCEPTOR:
     // If the tenant subscription is flagged as expired, immediately block operational APIs for regular users
@@ -194,7 +219,11 @@ export function middleware(request: NextRequest) {
         );
     }
 
-    const response = NextResponse.next();
+    const response = NextResponse.next({
+        request: {
+            headers: requestHeaders,
+        },
+    });
 
     // Persist valid slugs in a cookie only if not already set (prevents redundant Set-Cookie headers that break CDN caching)
     if (tenantSlug && tenantSlug !== 'default' && tenantCookie !== tenantSlug) {

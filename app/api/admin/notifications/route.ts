@@ -3,9 +3,13 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
 import prisma from "@/lib/prisma";
+import { requireStaff } from "@/lib/authSession";
 
 export async function POST(request: NextRequest) {
     try {
+        const authErr = requireStaff(request);
+        if (authErr) return authErr;
+
         const body = await request.json();
         const { senderId, targetType, targetHostel, message, priority, expiresAt, senderRole, senderHostel } = body;
         let { targetStudentId } = body;
@@ -106,13 +110,24 @@ export async function GET(request: NextRequest) {
         }
 
         try {
-            // Purge legacy automatic attendance time notifications from database
-            prisma.notification.deleteMany({
-                where: { message: { contains: "Attendance Time Updated" } }
-            }).catch(() => {});
+            const tenantId = await db.getTenantIdOrThrow();
+            const tenantHostels = await db.hostels.getAll().catch(() => []);
+            const tenantHostelNames = new Set((tenantHostels || []).map((h: any) => String(h.name || "").toLowerCase().trim()).filter(Boolean));
+            const tenantStudents = await prisma.student.findMany({ where: { tenantId }, select: { id: true } }).catch(() => []);
+            const tenantStudentIds = new Set(tenantStudents.map((s) => s.id));
 
             const rawNotifications = await db.notifications.list({}, { limit: 50 });
-            const notifications = (rawNotifications || []).filter((n) => !n.message?.includes("Attendance Time Updated"));
+            const notifications = (rawNotifications || []).filter((n: any) => {
+                if (n.message?.includes("Attendance Time Updated")) return false;
+                if (n.targetType === "individual") {
+                    const tid = typeof n.targetStudentId === "object" ? n.targetStudentId?.id : n.targetStudentId;
+                    return tid ? tenantStudentIds.has(String(tid)) : false;
+                }
+                if (n.targetType === "hostel" && n.targetHostel) {
+                    return tenantHostelNames.has(String(n.targetHostel).toLowerCase().trim());
+                }
+                return true;
+            });
             return NextResponse.json({ success: true, notifications: notifications || [] });
         } catch (err: any) {
             console.error("Warning fetching notifications, returning empty array fallback:", err?.message || err);
@@ -125,6 +140,9 @@ export async function GET(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
     try {
+        const authErr = requireStaff(request);
+        if (authErr) return authErr;
+
         const { searchParams } = new URL(request.url);
         const action = searchParams.get("action");
         const id = searchParams.get("id");
@@ -165,6 +183,9 @@ export async function DELETE(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
     try {
+        const authErr = requireStaff(request);
+        if (authErr) return authErr;
+
         const body = await request.json();
         const { id, message, priority, expiryHours } = body;
 

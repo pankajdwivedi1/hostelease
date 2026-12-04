@@ -65,9 +65,11 @@ export async function GET(request: NextRequest) {
                     limit: 5,
                     sortField: source === 'SUPABASE' ? 'check_in_time' : 'checkInTime',
                     sortOrder: 'desc',
-                    populate: true
+                    populate: true,
+                    skipCount: true,
+                    light: true
                 }),
-                db.gatePasses.list(filters, { limit: 1000 }),
+                db.gatePasses.list(filters, { limit: 1000, skipCount: true, light: true }),
                 db.students.count(countFilters)
             ]);
 
@@ -119,7 +121,7 @@ export async function GET(request: NextRequest) {
         // 2. Full Mode (Heavier Data - Runs Infrequently)
         // ⚡ SPEED FIX: Fetch all data elements in parallel including active permissions
         const [allOutPassesRes, totalStudents, recentActivityRes, activePermsRes] = await Promise.all([
-            db.gatePasses.list(filters, { limit: 1000, populate: true }),
+            db.gatePasses.list(filters, { limit: 1000, populate: true, skipCount: true, light: true }),
             db.students.count(countFilters),
             db.gatePasses.list({
                 status: "in",
@@ -129,11 +131,13 @@ export async function GET(request: NextRequest) {
                 limit: 20,
                 sortField: source === 'SUPABASE' ? 'check_in_time' : 'checkInTime',
                 sortOrder: 'desc',
-                populate: true
+                populate: true,
+                skipCount: true,
+                light: true
             }),
             db.permissions.list({
-                status: "all"
-            }, { limit: 500, populate: false })
+                status: "approved_any"
+            }, { limit: 200, populate: false, skipCount: true })
         ]);
 
         const openPasses = allOutPassesRes.records || [];
@@ -322,12 +326,20 @@ export async function GET(request: NextRequest) {
             }
         });
 
-        // ⚡ EXCLUDE CURRENTLY OUT STUDENTS FROM RETURNS TODAY:
+        // ⚡ EXCLUDE CURRENTLY OUT STUDENTS FROM RETURNS TODAY & DEDUPE DUPLICATE SAME-SECOND CHECK-INS:
         // A student who checked out again belongs strictly in the Outside column, not Returns Today.
+        const seenReturnKeys = new Set<string>();
         const filteredRecentActivity = recentActivity
             .filter((p: any) => {
                 const sId = (typeof p.studentId === 'object' ? (p.studentId?._id || p.studentId?.id) : p.studentId)?.toString();
-                return !sId || !uniqueOutRecords.has(sId);
+                if (sId && uniqueOutRecords.has(sId)) return false;
+                const tsKey = String(p.checkInTime || p.checkInISTTime || "");
+                if (sId && tsKey) {
+                    const key = `${sId}_${tsKey}`;
+                    if (seenReturnKeys.has(key)) return false;
+                    seenReturnKeys.add(key);
+                }
+                return true;
             })
             .map((p: any) => {
                 let mins = p.durationMinutes ?? p.duration_minutes;

@@ -164,12 +164,36 @@ function LoginForm() {
 
   const [tenantLogo, setTenantLogo] = useState("");
 
+  const getTenantQuery = () => {
+    if (typeof window === "undefined") return "";
+    const t = searchParams.get("tenant") || localStorage.getItem("lastTenantSlug");
+    const clean = (t || "").trim().toLowerCase();
+    if (!clean || clean === "default" || clean === "hosteleaze") return "";
+    return `?tenant=${encodeURIComponent(clean)}`;
+  };
+
   useEffect(() => {
-    // ⚡ FIRST PASS: Check URL and Storage instantly (Zero Flicker)
+    // ⚡ FIRST PASS: Check URL and Storage instantly (Zero Flicker & Zero Cross-Tenant Cache Bleed)
 
     if (typeof window !== "undefined") {
+      const urlTenant = searchParams.get("tenant");
+      const prevTenant = localStorage.getItem("lastTenantSlug");
+      if (urlTenant) {
+        const cleanUrlSlug = urlTenant.trim().toLowerCase();
+        if (prevTenant && prevTenant !== cleanUrlSlug) {
+          localStorage.removeItem("hosteleaze_students_cache_v4");
+          localStorage.removeItem("hosteleaze_hostels_cache_v4");
+          localStorage.removeItem("hosteleaze_cache_timestamp");
+          localStorage.removeItem("cached_gate_settings_v2");
+          localStorage.removeItem("lastTenantName");
+          localStorage.removeItem("lastTenantLogo");
+        }
+        localStorage.setItem("lastTenantSlug", cleanUrlSlug);
+        document.cookie = `tenant-slug=${cleanUrlSlug}; path=/; max-age=${60 * 60 * 24 * 180}; SameSite=Lax`;
+      }
+
       const tenantParam =
-        searchParams.get("tenant") || localStorage.getItem("lastTenantSlug");
+        urlTenant || localStorage.getItem("lastTenantSlug");
 
       if (tenantParam) {
         const cleanSlug = tenantParam.toLowerCase();
@@ -205,7 +229,18 @@ function LoginForm() {
 
     checkDeveloperSetup();
 
+    if (searchParams.get("role") === "getpass") {
+      setShowWardenPassword(true);
+    }
+
     if (searchParams.get("logout") === "success") {
+      if (
+        typeof window !== "undefined" &&
+        (localStorage.getItem("hosteleaze_native_hardware_id") ||
+          (window as any).__HOSTELEAZE_NATIVE_HARDWARE__)
+      ) {
+        setShowWardenPassword(true);
+      }
       fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
       document.cookie = "userType=; path=/; max-age=0; SameSite=Lax";
 
@@ -431,25 +466,17 @@ function LoginForm() {
                 const { data, ts } = JSON.parse(cachedGates);
                 if (Date.now() - ts < 86400000 && data?.success && Array.isArray(data.gatepassGates)) {
                   setGates(data.gatepassGates);
-                  return;
                 }
               } catch (_) {}
             }
-            const sRes = await fetch("/api/admin/settings");
-            if (sRes.status === 304) {
-              if (cachedGates) {
-                try {
-                  const parsed = JSON.parse(cachedGates);
-                  parsed.ts = Date.now();
-                  localStorage.setItem("cached_gate_settings_v2", JSON.stringify(parsed));
-                } catch (_) {}
-              }
-              return;
-            }
+            const sRes = await fetch(`/api/admin/settings${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`, { cache: "no-store" });
             if (!sRes.ok) return;
             const sData = await sRes.json();
             if (sData?.success && Array.isArray(sData.gatepassGates) && sData.gatepassGates.length > 0) {
               setGates(sData.gatepassGates);
+              try {
+                localStorage.setItem("cached_gate_settings_v2", JSON.stringify({ data: sData, ts: Date.now() }));
+              } catch (_) {}
             }
           } catch (_) {}
           }
@@ -535,7 +562,7 @@ function LoginForm() {
 
       const fullPhoneNumber = `${parentCountryCode}${cleanNumber}`;
 
-      const response = await fetch("/api/parent/send-otp", {
+      const response = await fetch(`/api/parent/send-otp${getTenantQuery()}`, {
         method: "POST",
 
         headers: { "Content-Type": "application/json" },
@@ -615,7 +642,7 @@ function LoginForm() {
 
       const fullPhoneNumber = `${parentCountryCode}${cleanNumber}`;
 
-      const response = await fetch("/api/parent/verify-otp", {
+      const response = await fetch(`/api/parent/verify-otp${getTenantQuery()}`, {
         method: "POST",
 
         headers: { "Content-Type": "application/json" },
@@ -1004,7 +1031,7 @@ function LoginForm() {
 
       setError("");
 
-      const response = await fetch("/api/admin/auth", {
+      const response = await fetch(`/api/admin/auth${getTenantQuery()}`, {
         method: "POST",
 
         headers: {
@@ -1120,7 +1147,21 @@ function LoginForm() {
 
         setError("");
 
-        const response = await fetch("/api/warden/auth", {
+        const nativeHw = typeof window !== "undefined" ? (window as any).__HOSTELEAZE_NATIVE_HARDWARE__ : null;
+        const loginDeviceId =
+          nativeHw?.hardwareId ||
+          (typeof window !== "undefined"
+            ? localStorage.getItem("hosteleaze_native_hardware_id") || localStorage.getItem("hosteleaze_terminal_device_id")
+            : null) ||
+          undefined;
+        const loginDeviceName =
+          nativeHw?.computerName ||
+          (typeof window !== "undefined"
+            ? localStorage.getItem("hosteleaze_native_computer_name") || localStorage.getItem("hosteleaze_terminal_device_name")
+            : null) ||
+          undefined;
+
+        const response = await fetch(`/api/warden/auth${getTenantQuery()}`, {
           method: "POST",
 
           headers: { "Content-Type": "application/json" },
@@ -1129,6 +1170,8 @@ function LoginForm() {
             password: wardenPassword.trim(),
 
             hostelId: selectedHostelId,
+            deviceId: loginDeviceId,
+            deviceName: loginDeviceName,
           }),
         });
 
@@ -1200,7 +1243,7 @@ router.push("/getpass");
 
       setError("");
 
-      const response = await fetch("/api/warden/auth", {
+      const response = await fetch(`/api/warden/auth${getTenantQuery()}`, {
         method: "POST",
 
         headers: {
@@ -1546,7 +1589,7 @@ router.push("/getpass");
       setError("");
 
       const response = await fetch(
-        "/api/auth/staff-reset-password/request-otp",
+        `/api/auth/staff-reset-password/request-otp${getTenantQuery()}`,
         {
           method: "POST",
 
@@ -1628,7 +1671,7 @@ router.push("/getpass");
       setError("");
 
       const response = await fetch(
-        "/api/auth/staff-reset-password/verify-otp",
+        `/api/auth/staff-reset-password/verify-otp${getTenantQuery()}`,
         {
           method: "POST",
 

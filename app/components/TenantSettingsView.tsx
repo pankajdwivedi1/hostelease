@@ -304,9 +304,19 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
                             <div className="bg-white p-3 sm:p-5 rounded-xl sm:rounded-2xl shadow-sm border border-slate-100 sm:border-indigo-100/50 relative overflow-hidden">
                                 <div className="absolute top-0 right-0 -mr-8 -mt-8 w-24 h-24 rounded-full bg-indigo-50 opacity-50 blur-xl"></div>
                                 
-                                <div className="flex items-center gap-1.5 sm:gap-2 mb-1">
-                                  <span className="text-xs sm:text-sm">🔗</span>
-                                  <h4 className="text-[10px] sm:text-sm font-black text-indigo-900 uppercase tracking-widest">Your Dedicated Portal Link</h4>
+                                <div className="flex items-center justify-between gap-2 mb-1 relative z-10">
+                                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                    <span className="text-xs sm:text-sm shrink-0">🔗</span>
+                                    <h4 className="text-[10px] sm:text-sm font-black text-indigo-900 uppercase tracking-widest truncate">Your Dedicated Portal Link</h4>
+                                  </div>
+                                  {settings?.campusCode && (
+                                    <span
+                                      className="text-[8.5px] sm:text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border border-emerald-100 bg-emerald-50 text-emerald-600 select-none leading-none shrink-0 whitespace-nowrap"
+                                      title={`Campus ID: ${settings.campusCode}`}
+                                    >
+                                      Campus ID: {settings.campusCode}
+                                    </span>
+                                  )}
                                 </div>
                                 
                                 <p className="text-[8px] sm:text-xs font-semibold text-slate-500 mb-2 sm:mb-3 leading-relaxed max-w-2xl relative z-10">

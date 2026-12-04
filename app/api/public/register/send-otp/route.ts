@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { sendMSG91_WidgetOTP, sendMSG91_OTP } from "@/lib/msg91";
-import { otpCache } from "@/lib/otpCache";
+import { saveOtpEntry } from "@/lib/otpCache";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +16,19 @@ export async function POST(request: NextRequest) {
     
     if (cleaned.length < 7 || cleaned.length > 15) {
       return NextResponse.json({ success: false, error: "Please enter a valid mobile number (7 to 15 digits)" }, { status: 400 });
+    }
+
+    const clientIp = (request.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+    const rl = checkRateLimit({
+      key: `pub_reg_otp_${cleaned}_${clientIp}`,
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: `Too many OTP requests. Please wait ${rl.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+      );
     }
 
     // Check if direct OTP template is configured
@@ -40,9 +54,9 @@ export async function POST(request: NextRequest) {
       reqId = smsResponse.reqId;
     }
     
-    // Store reqId/otp in global cache to verify later
+    // Store reqId/otp in memory + DB so verification survives container restarts/replicas
     const expires = Date.now() + 5 * 60 * 1000;
-    otpCache.set("register_" + cleaned, { reqId, otp: generatedOtp, expires } as any);
+    await saveOtpEntry("register_" + cleaned, { reqId, otp: generatedOtp, expires });
 
     return NextResponse.json({
       success: true,

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { db } from "@/lib/dbAdapter";
 import { sendPushNotification } from "@/lib/pushNotification";
 
 export const dynamic = "force-dynamic";
@@ -53,38 +52,70 @@ export async function GET(request: NextRequest) {
     // Let the user force run everything with a query param for testing: ?force=true
     const isForced = request.nextUrl.searchParams.get("force") === "true";
 
+    // Load active non-deleted tenants once for multi-campus scanning
+    const activeTenants = await prisma.tenant.findMany({
+      where: { isActive: true, isDeleted: false },
+      select: { id: true, name: true, slug: true }
+    });
+    const activeTenantIds = activeTenants.map((t) => t.id);
+
     // ----------------------------------------------------
-    // PHASE A: Outing Overdue Scanner (Runs on every cron execution)
+    // PHASE A: Outing Overdue Scanner (Multi-tenant, batched queries)
     // ----------------------------------------------------
     let outingsNotifiedCount = 0;
     const overdueDetails: any[] = [];
 
-    if (settings.outingOverdueEnabled !== false) {
+    if (settings.outingOverdueEnabled !== false && activeTenantIds.length > 0) {
       const outingGracePeriod = settings.outingGracePeriod ?? 30;
       const absoluteOutingCutoff = settings.absoluteOutingCutoff || "20:30";
 
-      // Fetch active gate passes (students who scanned OUT but haven't scanned IN)
-      const { records: activePasses } = await db.gatePasses.list({ status: "out" });
+      // Fetch active gate passes across ALL active colleges
+      const activePasses = await prisma.gatePass.findMany({
+        where: { status: "out", tenantId: { in: activeTenantIds } }
+      });
 
-      if (activePasses && activePasses.length > 0) {
+      if (activePasses.length > 0) {
+        const studentIds = Array.from(new Set(activePasses.map((p) => p.studentId).filter(Boolean)));
+        const permIds = Array.from(new Set(activePasses.map((p) => p.permissionId).filter((id): id is string => Boolean(id))));
+
+        const [studentsList, permsList] = await Promise.all([
+          studentIds.length > 0
+            ? prisma.student.findMany({
+                where: { id: { in: studentIds } },
+                select: {
+                  id: true,
+                  tenantId: true,
+                  name: true,
+                  hostelName: true,
+                  fatherNumber: true,
+                  dynamicFields: true
+                }
+              })
+            : Promise.resolve([]),
+          permIds.length > 0
+            ? prisma.permission.findMany({
+                where: { id: { in: permIds } },
+                select: { id: true, toDateTime: true }
+              })
+            : Promise.resolve([])
+        ]);
+
+        const studentMap = new Map(studentsList.map((s) => [s.id, s]));
+        const permMap = new Map(permsList.map((p) => [p.id, p]));
+
         // Parse absolute cutoff today in IST
         const [cutH, cutM] = absoluteOutingCutoff.split(":").map(Number);
         const absoluteCutoffDate = new Date();
         absoluteCutoffDate.setHours(cutH, cutM, 0, 0);
 
         for (const pass of activePasses) {
-          const studentIdStr = pass.studentId || pass.student_id;
-          if (!studentIdStr) continue;
-
-          // Fetch student details from Railway
-          const student = await db.students.getById(studentIdStr.toString());
+          const student = pass.studentId ? studentMap.get(pass.studentId) : undefined;
           if (!student) continue;
 
-          const permIdKey = pass.permissionId || pass.permission_id;
-          let perm = null;
-          if (permIdKey) {
-            perm = await db.permissions.getById(permIdKey.toString()).catch(() => null);
-          }
+          // Ensure pass and student share the same tenant
+          if (pass.tenantId && student.tenantId !== pass.tenantId) continue;
+
+          const perm = pass.permissionId ? permMap.get(pass.permissionId) : undefined;
 
           const rawType = String(pass.type || '').toLowerCase().trim();
           const isLeavePass = rawType.includes('leave') || rawType === 'hleave';
@@ -92,20 +123,18 @@ export async function GET(request: NextRequest) {
           // Get expected return date/time
           let expectedReturn: Date;
           if (isLeavePass) {
-            const leaveToVal = (perm as any)?.toDateTime || (perm as any)?.to_date_time || pass.expectedReturnDate || pass.toDateTime || student.dynamicFields?.leaveTo;
+            const dynFields: any = student.dynamicFields || {};
+            const leaveToVal = perm?.toDateTime || dynFields?.leaveTo;
             expectedReturn = leaveToVal ? new Date(leaveToVal) : new Date(now.getTime() + 24 * 60 * 60 * 1000);
           } else {
-            const outTime = new Date(pass.checkOutTime || pass.check_out_time || now);
-            const duration = pass.durationMinutes || pass.duration_minutes || 0;
+            const outTime = new Date(pass.checkOutTime || now);
+            const duration = pass.durationMinutes || 0;
             expectedReturn = new Date(outTime.getTime() + duration * 60 * 1000);
           }
 
           // Calculate grace return time
           const graceReturn = new Date(expectedReturn.getTime() + outingGracePeriod * 60 * 1000);
 
-          // Student is overdue:
-          // - For multi-day HOME-LEAVE: only overdue if current time is past the scheduled return date/time
-          // - For daily GATE-PASS: overdue if past grace time OR past today's absolute daily cutoff
           const isOverdue = isLeavePass ? (now > expectedReturn) : (now > graceReturn || now > absoluteCutoffDate);
 
           if (isOverdue) {
@@ -116,19 +145,19 @@ export async function GET(request: NextRequest) {
                 title: "Student Outing Overdue",
                 body: `Student ${student.name} is overdue from outing. Expected back: ${expectedReturn.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })}`,
                 url: "/"
-              }).catch(err => console.error("Warden outing overdue push failed:", err));
+              }, { tenantId: student.tenantId }).catch(err => console.error("Warden outing overdue push failed:", err));
             }
 
             // 2. Notify Parent
-            const parentUserId = student.fatherNumber || (student._id.toString() + "_parent");
+            const parentUserId = student.fatherNumber || (student.id + "_parent");
             sendPushNotification(parentUserId, "parent", "parentOutingOverdue", {
               title: "Outing Overdue Alert",
               body: `Your ward ${student.name} has not returned from their outing on time.`,
               url: "/"
-            }).catch(err => console.error("Parent outing overdue push failed:", err));
+            }, { tenantId: student.tenantId }).catch(err => console.error("Parent outing overdue push failed:", err));
 
             outingsNotifiedCount++;
-            overdueDetails.push({ student: student.name, expected: expectedReturn.toISOString() });
+            overdueDetails.push({ tenantId: student.tenantId, student: student.name, expected: expectedReturn.toISOString() });
           }
         }
       }
@@ -150,72 +179,66 @@ export async function GET(request: NextRequest) {
     const isCurfewTriggerTime = currentMinutes >= targetMinutes && currentMinutes < (targetMinutes + 30);
 
     if (isCurfewTriggerTime || isForced) {
-      if (settings.parentCurfewAbsentEnabled !== false) {
-        // Fetch all active tenants
-        const tenants = await prisma.tenant.findMany({ where: { isActive: true } });
+      if (settings.parentCurfewAbsentEnabled !== false && activeTenants.length > 0) {
+        for (const tenant of activeTenants) {
+          const [students, attendanceData, approvedLeaves] = await Promise.all([
+            prisma.student.findMany({
+              where: { tenantId: tenant.id },
+              select: { id: true, name: true, fatherNumber: true, motherNumber: true }
+            }),
+            prisma.attendance.findMany({
+              where: { tenantId: tenant.id, date: todayStr },
+              select: { studentId: true }
+            }),
+            prisma.permission.findMany({
+              where: {
+                student: { tenantId: tenant.id },
+                isHidden: false,
+                fromDateTime: { lte: now },
+                toDateTime: { gte: now },
+                OR: [
+                  { status: "allowed" },
+                  { status: "approved" },
+                  { deanStatus: "allowed" },
+                  { deanStatus: "approved" }
+                ]
+              },
+              select: { studentId: true }
+            })
+          ]);
 
-        if (tenants && tenants.length > 0) {
-          // Fetch approved leaves/permissions across all tenants
-          const rawLeaves = await db.permissions.list({ status: "allowed" });
-          const approvedLeaves = Array.isArray(rawLeaves) ? rawLeaves : ((rawLeaves as any)?.records || []);
+          if (students.length === 0) continue;
 
-          for (const tenant of tenants) {
-            // Fetch all students for this tenant
-            const rawStudents = await db.students.list({ tenantId: tenant.id });
-            const students = Array.isArray(rawStudents) ? rawStudents : ((rawStudents as any)?.records || []);
+          const presentIds = new Set(attendanceData.map((a) => String(a.studentId)));
+          const onLeaveIds = new Set(approvedLeaves.map((l) => String(l.studentId)));
 
-            if (!students || students.length === 0) continue;
+          // Filter out absentees
+          const absentees = students.filter((student) => {
+            if (presentIds.has(student.id)) return false;
+            if (onLeaveIds.has(student.id)) return false;
+            return true;
+          });
 
-            // Fetch present attendance for today
-            const rawAttendance = await db.attendance.list({
-              tenantId: tenant.id,
-              date: todayStr
-            });
-            const attendanceData = Array.isArray(rawAttendance) ? rawAttendance : ((rawAttendance as any)?.records || []);
+          // Send push notifications to parents of curfew absentees
+          const notifyPromises = absentees.map(async (student) => {
+            const parentPhone = student.fatherNumber || student.motherNumber;
+            if (!parentPhone) return;
 
-            const presentIds = new Set((attendanceData || []).map((a: any) => String(a.studentId || a.student_id)));
+            const parentUserId = student.fatherNumber || (student.id + "_parent");
 
-            // Filter out absentees
-            const absentees = students.filter((student: any) => {
-              const sId = String(student._id || student.id);
-              
-              // Exclude if present
-              if (presentIds.has(sId)) return false;
+            const res = await sendPushNotification(parentUserId, "parent", "parentNightAbsent", {
+              title: "Night Attendance Alert (Auto)",
+              body: `Your ward ${student.name} has NOT marked night curfew attendance for today ${todayStr}.`,
+              url: "/"
+            }, { tenantId: tenant.id });
 
-              // Exclude if on approved leave today
-              const isOnLeave = (approvedLeaves || []).some((leave: any) => {
-                const leaveStudentId = String(leave.studentId || leave.student_id);
-                if (leaveStudentId !== sId) return false;
-                const start = new Date(leave.fromDateTime || leave.start_date || now);
-                const end = new Date(leave.toDateTime || leave.end_date || now);
-                return now >= start && now <= end;
-              });
+            if (res.success) {
+              curfewNotifiedCount++;
+            }
+          });
 
-              if (isOnLeave) return false;
-              return true;
-            });
-
-            // Send push notifications to parents of curfew absentees
-            const notifyPromises = absentees.map(async (student: any) => {
-              const parentPhone = student.fatherNumber || student.motherNumber;
-              if (!parentPhone) return;
-
-              const parentUserId = student.fatherNumber || (student._id.toString() + "_parent");
-              
-              const res = await sendPushNotification(parentUserId, "parent", "parentNightAbsent", {
-                title: "Night Attendance Alert (Auto)",
-                body: `Your ward ${student.name} has NOT marked night curfew attendance for today ${todayStr}.`,
-                url: "/"
-              });
-
-              if (res.success) {
-                curfewNotifiedCount++;
-              }
-            });
-
-            await Promise.all(notifyPromises);
-            curfewDetails.push({ tenant: tenant.name, absenteesCount: absentees.length });
-          }
+          await Promise.all(notifyPromises);
+          curfewDetails.push({ tenant: tenant.name, absenteesCount: absentees.length });
         }
       }
     }
@@ -236,28 +259,28 @@ export async function GET(request: NextRequest) {
     const isReminderTriggerTime = currentMinutes >= reminderMinutes && currentMinutes < (endH * 60 + endM);
 
     if (reminderFeatureEnabled && (isReminderTriggerTime || (isForced && isReminderParam))) {
-      const tenants = await prisma.tenant.findMany({ where: { isActive: true } });
-      for (const tenant of tenants || []) {
-        const rawStudents = await db.students.list({ tenantId: tenant.id });
-        const students = Array.isArray(rawStudents) ? rawStudents : ((rawStudents as any)?.records || []);
-        if (!students || students.length === 0) continue;
+      for (const tenant of activeTenants) {
+        const [students, attendanceData] = await Promise.all([
+          prisma.student.findMany({
+            where: { tenantId: tenant.id },
+            select: { id: true }
+          }),
+          prisma.attendance.findMany({
+            where: { tenantId: tenant.id, date: todayStr },
+            select: { studentId: true }
+          })
+        ]);
+        if (students.length === 0) continue;
 
-        const rawAttendance = await db.attendance.list({
-          tenantId: tenant.id,
-          date: todayStr
-        });
-        const attendanceData = Array.isArray(rawAttendance) ? rawAttendance : ((rawAttendance as any)?.records || []);
-        const presentIds = new Set((attendanceData || []).map((a: any) => String(a.studentId || a.student_id)));
+        const presentIds = new Set(attendanceData.map((a) => String(a.studentId)));
+        const pendingStudents = students.filter((s) => !presentIds.has(s.id));
 
-        const pendingStudents = students.filter((s: any) => !presentIds.has(String(s._id || s.id)));
-
-        const notifyPromises = pendingStudents.map(async (student: any) => {
-          const sId = String(student._id || student.id);
-          const res = await sendPushNotification(sId, "student", "studentAttendanceReminder", {
+        const notifyPromises = pendingStudents.map(async (student) => {
+          const res = await sendPushNotification(student.id, "student", "studentAttendanceReminder", {
             title: "⏰ Curfew Attendance Reminder",
             body: `Night attendance closes at ${curfewEnd}. Please mark your attendance before cutoff!`,
             url: "/attendance"
-          }).catch(() => ({ success: false }));
+          }, { tenantId: tenant.id }).catch(() => ({ success: false }));
 
           if (res && (res as any).success) {
             reminderNotifiedCount++;

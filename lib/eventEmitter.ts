@@ -11,6 +11,7 @@ gateEventEmitter.setMaxListeners(200);
 global.__gateEventEmitter = gateEventEmitter;
 
 export interface GateStatusEvent {
+    tenantId?: string;
     studentId: string;
     studentStatus: "in" | "out";
     outingType?: "outing" | "leave" | "short_leave" | null;
@@ -32,6 +33,7 @@ export interface GateStatusEvent {
 }
 
 export interface HostelActivityEvent {
+    tenantId?: string;
     hostelName: string;
     actionType: "ADD" | "DELETE" | "UPDATE" | "ONBOARD";
     studentName: string;
@@ -65,7 +67,7 @@ export function broadcastHostelActivity(eventData: Omit<HostelActivityEvent, "ti
     }
 }
 
-export function broadcastGateSettingsUpdate(settingsData?: any) {
+export function broadcastGateSettingsUpdate(settingsData?: Record<string, any> & { tenantId?: string }) {
     try {
         gateEventEmitter.emit("gate_settings_update", settingsData || {});
     } catch (err) {
@@ -74,6 +76,7 @@ export function broadcastGateSettingsUpdate(settingsData?: any) {
 }
 
 export interface PermissionUpdateEvent {
+    tenantId?: string;
     permissionId: string;
     studentId: string;
     status: string;

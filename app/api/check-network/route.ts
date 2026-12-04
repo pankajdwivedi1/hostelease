@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/dbAdapter";
+import { resolveRequestTenantId } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -8,9 +8,8 @@ export const dynamic = "force-dynamic";
 let cachedServerPublicIp: string | null = null;
 let lastPublicIpFetch = 0;
 
-// In-memory cache for WiFi whitelist to prevent DB hammering under high traffic
-let cachedWhitelist: any[] | null = null;
-let lastWhitelistFetch = 0;
+// In-memory per-tenant cache for WiFi whitelist to prevent DB hammering without cross-tenant leakage
+const tenantWhitelistCache = new Map<string, { whitelist: any[]; expires: number }>();
 const WHITELIST_CACHE_TTL = 60 * 1000;
 
 async function getServerPublicIp(): Promise<string | null> {
@@ -78,34 +77,33 @@ export async function GET(request: NextRequest) {
             ""
         ).toUpperCase().trim();
 
-        // 3. Fetch settings for active tenant (Cached in memory for 60s to reduce DB queries)
+        // 3. Fetch WiFi whitelist strictly for the active tenant (Cached in memory per tenantId for 60s)
+        const tenantId = await resolveRequestTenantId(request);
         let combinedWhitelist: any[] = [];
         const now = Date.now();
-        if (cachedWhitelist && (now - lastWhitelistFetch < WHITELIST_CACHE_TTL)) {
-            combinedWhitelist = cachedWhitelist;
-        } else {
-            const settings = await db.settings.get();
-            let whitelist = settings?.wifiWhitelist || [];
-
-            const allAdminWhitelists: any[] = [];
-            try {
-                const allSettings = await prisma.adminSettings.findMany({
-                    select: { wifiWhitelist: true }
-                });
-                for (const s of allSettings) {
-                    if (Array.isArray(s.wifiWhitelist)) {
-                        allAdminWhitelists.push(...(s.wifiWhitelist as any[]));
+        if (tenantId) {
+            const cachedEntry = tenantWhitelistCache.get(tenantId);
+            if (cachedEntry && cachedEntry.expires > now) {
+                combinedWhitelist = cachedEntry.whitelist;
+            } else {
+                try {
+                    const tenantSettingsRows = await prisma.adminSettings.findMany({
+                        where: { tenantId },
+                        select: { wifiWhitelist: true }
+                    });
+                    for (const row of tenantSettingsRows) {
+                        if (Array.isArray(row.wifiWhitelist)) {
+                            combinedWhitelist.push(...(row.wifiWhitelist as any[]));
+                        }
                     }
-                }
-            } catch (err) {}
+                } catch (err) {}
 
-            combinedWhitelist = [
-                ...(Array.isArray(whitelist) ? whitelist : []),
-                ...allAdminWhitelists
-            ];
-            cachedWhitelist = combinedWhitelist;
-            lastWhitelistFetch = now;
-        };
+                tenantWhitelistCache.set(tenantId, {
+                    whitelist: combinedWhitelist,
+                    expires: now + WHITELIST_CACHE_TTL
+                });
+            }
+        }
 
         // 4. Verify match against IP whitelist and BSSID whitelist
         let isWhitelisted = false;

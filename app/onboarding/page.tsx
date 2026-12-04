@@ -63,7 +63,9 @@ Place: ________________               Date: ________________
 I certify that my ward will abide by the above undertaking.
 
 Name of the Parent: {parent}          Signature: ________________
-Place: ________________               Date: ________________
+Place: ________________               Date: ________________`;
+
+const OGI_UNDERTAKING_FOOTER = `
 
 For hostel related enquiry please contact:
 Dr Vijendra Singh (Dean Hostel) Mob no: 9981414729
@@ -72,6 +74,20 @@ email: vijendrasinghthakur@oriental.ac.in
 1. Rahul Yadav - Hostel Warden (Boys) Mob no: 9039761287
 2. Anita Khabse - Hostel Warden (Girls) Mob no: 8305493461
 3. Anjali Mishra - Hostel Warden (Girls) Mob no: 9131804631`;
+
+const getDefaultUndertakingText = () => {
+  if (typeof window !== "undefined") {
+    const slug = (
+      new URLSearchParams(window.location.search).get("tenant") ||
+      localStorage.getItem("lastTenantSlug") ||
+      ""
+    ).trim().toLowerCase();
+    if (!slug || slug === "ogi" || slug === "oist") {
+      return DEFAULT_UNDERTAKING_TEXT + OGI_UNDERTAKING_FOOTER;
+    }
+  }
+  return DEFAULT_UNDERTAKING_TEXT;
+};
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -1722,7 +1738,7 @@ export default function OnboardingPage() {
                         <div className="p-4 sm:p-5 rounded-2xl bg-indigo-50/50 border-2 border-indigo-100/80 space-y-3.5">
                           <div className="flex items-center gap-2"><span className="text-lg">📜</span><h3 className="text-xs font-black text-indigo-900 uppercase tracking-widest">Undertaking by Student</h3></div>
                           <div className="text-[11px] text-indigo-950 font-bold leading-relaxed max-h-[220px] overflow-y-auto pr-1 select-none">
-                            <p className="whitespace-pre-line text-left">{formatUndertakingText(formConfig.undertakingText || DEFAULT_UNDERTAKING_TEXT)}</p>
+                            <p className="whitespace-pre-line text-left">{formatUndertakingText(formConfig.undertakingText || getDefaultUndertakingText())}</p>
                           </div>
                           <div className="pt-2.5 border-t border-indigo-100 flex items-start gap-2.5">
                             <input type="checkbox" id="undertaking-agreement" checked={agreeUndertaking}

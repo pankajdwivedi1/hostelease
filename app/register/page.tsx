@@ -1,6 +1,6 @@
 "use client";
 
-import { Building, Globe, ShieldCheck, Mail, Phone, CheckCircle, Users } from "lucide-react";
+import { Building, Globe, ShieldCheck, Mail, Phone, CheckCircle, Users, Lock } from "lucide-react";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -27,6 +27,7 @@ export default function RegisterPage() {
         contactName: "",
         contactPhone: "",
         totalHostelars: "",
+        adminPassword: "",
     });
     const [successData, setSuccessData] = useState<any>(null);
     const [showTermsModal, setShowTermsModal] = useState(false);
@@ -34,6 +35,11 @@ export default function RegisterPage() {
     const handleSendOTP = async (e: React.FormEvent) => {
         e.preventDefault();
         setError(null);
+
+        if (!formData.adminPassword || formData.adminPassword.trim().length < 6) {
+            setError("Please set a Dean Admin password (minimum 6 characters).");
+            return;
+        }
 
         const cleanedPhone = formData.contactPhone.replace(/\D/g, "");
         if (!cleanedPhone || cleanedPhone.length < 7 || cleanedPhone.length > 15) {
@@ -88,6 +94,15 @@ export default function RegisterPage() {
             const data = await res.json();
 
             if (data.success) {
+                try {
+                    localStorage.setItem("lastTenantSlug", data.tenant.slug);
+                    localStorage.setItem("lastTenantName", data.tenant.name);
+                    localStorage.removeItem("lastTenantLogo");
+                    localStorage.removeItem("hosteleaze_students_cache_v4");
+                    localStorage.removeItem("hosteleaze_hostels_cache_v4");
+                    localStorage.removeItem("cached_gate_settings_v2");
+                    document.cookie = `tenant-slug=${data.tenant.slug}; path=/; max-age=${60 * 60 * 24 * 180}; SameSite=Lax`;
+                } catch {}
                 setSuccessData(data.tenant);
                 setRegStep(3);
             } else {
@@ -228,6 +243,19 @@ export default function RegisterPage() {
                                     </div>
                                 </div>
 
+                                <div className="space-y-2">
+                                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 px-1 flex items-center gap-2"><Lock className="w-3 h-3" /> Set Dean Admin Password</label>
+                                    <input
+                                        type="password"
+                                        required
+                                        minLength={6}
+                                        value={formData.adminPassword}
+                                        onChange={(e) => setFormData({ ...formData, adminPassword: e.target.value })}
+                                        placeholder="Minimum 6 characters (unique to your college)"
+                                        className="w-full bg-white/5 border border-white/10 p-3 sm:p-4 rounded-xl sm:rounded-2xl text-sm font-bold focus:ring-2 focus:ring-blue-500/40 outline-none placeholder:text-gray-700"
+                                    />
+                                </div>
+
                                 <div className="pt-4">
                                     <button
                                         type="submit"
@@ -298,6 +326,14 @@ export default function RegisterPage() {
                             </div>
 
                             <div className="bg-black/50 border border-white/5 p-6 rounded-2xl space-y-4 text-left">
+                                {successData.campusCode && (
+                                    <div className="pb-4 border-b border-white/5 flex items-center justify-between gap-3">
+                                        <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Campus Code</label>
+                                        <span className="px-3 py-1 rounded-lg bg-blue-500/20 border border-blue-400/40 text-blue-300 font-mono font-black text-xs tracking-wider">
+                                            {successData.campusCode}
+                                        </span>
+                                    </div>
+                                )}
                                 <div>
                                     <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest block mb-1">Your Login Portal</label>
                                     <a href={`/login?tenant=${successData.slug}`} target="_blank" rel="noopener noreferrer" className="text-blue-400 font-bold break-all hover:underline block">
@@ -310,11 +346,15 @@ export default function RegisterPage() {
                                     <div className="text-white font-bold">{successData.adminEmail}</div>
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest block mb-1">Default Password</label>
+                                    <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest block mb-1">Registered Dean Mobile (OTP Login)</label>
                                     <div className="text-white font-mono bg-white/10 px-3 py-1 rounded inline-block">
-                                        {successData.defaultAdminPass}
+                                        {successData.deanPhone || formData.contactPhone}
                                     </div>
-                                    <p className="text-[10px] text-amber-500 mt-2 font-bold uppercase tracking-wide">⚠️ Please change this immediately upon first login.</p>
+                                    <p className="text-[10px] text-amber-500 mt-2 font-bold uppercase tracking-wide">
+                                        {successData.passwordSetByUser
+                                            ? "Use the Dean password you created + OTP on this registered mobile number to sign in."
+                                            : `Temporary Password: ${successData.defaultAdminPass} — Please change this immediately upon first login.`}
+                                    </p>
                                 </div>
                             </div>
 

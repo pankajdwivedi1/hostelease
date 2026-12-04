@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import FastAvatar, { preloadFastImage } from "@/app/components/FastAvatar";
 import { formatToDDMMYYYY, formatDateDDMMYYYY, formatDateTimeDDMMYYYY, parseFlexibleDate } from "@/lib/dateFormat";
+import { playGateChime, playGateWarningBuzz, speakGateStatus, warmupGateVoices } from "@/lib/gatepassAudio";
+import { getGalleryFromIndexedDB, loadBiometricGalleryWithSync, searchLocalStudents, updateLocalStudentStatusInCache, withClientTenantParam } from "@/lib/localFaceGallery";
 
 // ============================================================
 // GATEPASS GATE DESKTOP — Split Screen: QR Code + Outing History
@@ -229,7 +231,7 @@ const StudentGateAvatar = React.memo(function StudentGateAvatar({
                     src={photoUrl}
                     alt={record?.studentName || record?.name || "Student"}
                     className="w-full h-full object-cover rounded-[inherit]"
-                    loading="lazy"
+                    loading="eager"
                     decoding="async"
                     onError={() => setImgFailed(true)}
                 />
@@ -293,19 +295,36 @@ export default function GatepassView({
     onClose?: () => void;
     initialScannerMode?: "qr" | "camera";
 }) {
-    const [scannerMode, setScannerMode] = useState<"qr" | "camera">(() => {
-        if (typeof window !== "undefined") {
-            const savedMode = localStorage.getItem("activeGateMode") as "qr" | "camera";
-            if (savedMode === "camera" || savedMode === "qr") return savedMode;
-        }
-        return initialScannerMode;
-    });
+    // SSR-safe initializers (populated immediately in client mount useEffect to prevent React hydration mismatch)
+    const [scannerMode, setScannerMode] = useState<"qr" | "camera">(initialScannerMode);
 
-    // 🖥️ Permanent Hardware Terminal Device ID (Persists forever across sessions on this campus desktop)
-    const [terminalDeviceId] = useState<string>(() => {
-        if (typeof window !== "undefined") {
-            let saved = localStorage.getItem("hosteleaze_terminal_device_id");
-            if (!saved) {
+    // 🖥️ Real Windows Computer Name + Motherboard Hardware UUID (via Desktop App bridge) or fallback Browser ID
+    const [terminalDeviceId, setTerminalDeviceId] = useState<string>("DESKTOP-TERMINAL");
+    const [terminalComputerName, setTerminalComputerName] = useState<string>("");
+
+    // Hydrate terminal ID, stored gate settings, and PyWebView Option A native hardware bridge after mount
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+
+        // 1. Hydrate stored gate prefs after SSR hydration matches safely
+        const savedMode = localStorage.getItem("activeGateMode") as "qr" | "camera" | null;
+        if (savedMode === "camera" || savedMode === "qr") setScannerMode(savedMode);
+        const savedName = localStorage.getItem("activeGateName");
+        if (savedName) setGateName(savedName);
+        const savedQr = localStorage.getItem("activeGateQrSeconds");
+        if (savedQr && !isNaN(Number(savedQr))) setQrSeconds(Number(savedQr));
+        const savedStandby = localStorage.getItem("activeGateStandbyMinutes");
+        if (savedStandby && !isNaN(Number(savedStandby))) setStandbyMinutes(Number(savedStandby));
+        const savedCooldown = localStorage.getItem("activeGateCooldownMinutes") || localStorage.getItem("qrScanCooldownMinutes");
+        if (savedCooldown && !isNaN(Number(savedCooldown))) setCooldownMinutes(Number(savedCooldown));
+
+        const nativeSavedId = localStorage.getItem("hosteleaze_native_hardware_id");
+        const nativeSavedPc = localStorage.getItem("hosteleaze_native_computer_name");
+        if (nativeSavedId) {
+            setTerminalDeviceId(nativeSavedId);
+        } else {
+            let savedBrowserId = localStorage.getItem("hosteleaze_terminal_device_id");
+            if (!savedBrowserId) {
                 const screenRes = `${window.screen.width}x${window.screen.height}`;
                 const cores = navigator.hardwareConcurrency || 4;
                 const seed = `${screenRes}_${cores}_${Date.now()}`;
@@ -315,13 +334,67 @@ export default function GatepassView({
                     hash |= 0;
                 }
                 const hex = Math.abs(hash).toString(16).toUpperCase().padStart(8, "0").slice(0, 8);
-                saved = `DESKTOP-${hex}`;
-                localStorage.setItem("hosteleaze_terminal_device_id", saved);
+                savedBrowserId = `DESKTOP-${hex}`;
+                localStorage.setItem("hosteleaze_terminal_device_id", savedBrowserId);
             }
-            return saved;
+            setTerminalDeviceId(savedBrowserId);
         }
-        return "DESKTOP-TERMINAL";
-    });
+        if (nativeSavedPc) {
+            setTerminalComputerName(nativeSavedPc);
+        }
+
+        const applyNativeHardware = (hw: any) => {
+            if (!hw) return;
+            const hwId = String(hw.hardwareId || hw.motherboardUuid || hw.machineGuid || "").trim();
+            const pcName = String(hw.computerName || "").trim();
+            if (hwId) {
+                setTerminalDeviceId(hwId);
+                try {
+                    localStorage.setItem("hosteleaze_native_hardware_id", hwId);
+                    localStorage.setItem("hosteleaze_terminal_device_id", hwId);
+                } catch {}
+            }
+            if (pcName) {
+                setTerminalComputerName(pcName);
+                try {
+                    localStorage.setItem("hosteleaze_native_computer_name", pcName);
+                    localStorage.setItem("hosteleaze_terminal_device_name", pcName);
+                } catch {}
+            }
+
+            // On fresh Desktop App launch with no gate credentials selected yet, open /login so guard signs into assigned Gate (e.g. GATE3)
+            if (
+                !onClose &&
+                (hwId || pcName) &&
+                localStorage.getItem("userType") !== "getpass" &&
+                !localStorage.getItem("activeGateId")
+            ) {
+                window.location.replace("/login?role=getpass");
+            }
+        };
+
+        const pullFromBridge = async () => {
+            try {
+                if ((window as any).__HOSTELEAZE_NATIVE_HARDWARE__) {
+                    applyNativeHardware((window as any).__HOSTELEAZE_NATIVE_HARDWARE__);
+                }
+                const api = (window as any).pywebview?.api;
+                if (api && typeof api.get_hardware_identity === "function") {
+                    const hw = await api.get_hardware_identity();
+                    applyNativeHardware(hw);
+                }
+            } catch {}
+        };
+
+        pullFromBridge();
+        const onHardwareEvent = (e: Event) => applyNativeHardware((e as CustomEvent).detail);
+        window.addEventListener("hosteleaze-hardware-ready", onHardwareEvent);
+        window.addEventListener("pywebviewready", pullFromBridge);
+        return () => {
+            window.removeEventListener("hosteleaze-hardware-ready", onHardwareEvent);
+            window.removeEventListener("pywebviewready", pullFromBridge);
+        };
+    }, []);
 
     // Apply gatepass settings directly to state and local storage
     const applyGateSettings = useCallback((data: any) => {
@@ -451,27 +524,9 @@ export default function GatepassView({
     const [qrData, setQrData] = useState<string>("");
     const [qrToken, setQrToken] = useState<string>("");
     const [qrExpiry, setQrExpiry] = useState<Date | null>(null);
-    const [qrSeconds, setQrSeconds] = useState<number>(() => {
-        if (typeof window !== "undefined") {
-            const saved = localStorage.getItem("activeGateQrSeconds");
-            if (saved && !isNaN(Number(saved))) return Number(saved);
-        }
-        return 15;
-    });
-    const [standbyMinutes, setStandbyMinutes] = useState<number>(() => {
-        if (typeof window !== "undefined") {
-            const saved = localStorage.getItem("activeGateStandbyMinutes");
-            if (saved && !isNaN(Number(saved))) return Number(saved);
-        }
-        return 3;
-    });
-    const [cooldownMinutes, setCooldownMinutes] = useState<number>(() => {
-        if (typeof window !== "undefined") {
-            const saved = localStorage.getItem("activeGateCooldownMinutes") || localStorage.getItem("qrScanCooldownMinutes");
-            if (saved && !isNaN(Number(saved))) return Number(saved);
-        }
-        return 3;
-    });
+    const [qrSeconds, setQrSeconds] = useState<number>(15);
+    const [standbyMinutes, setStandbyMinutes] = useState<number>(3);
+    const [cooldownMinutes, setCooldownMinutes] = useState<number>(3);
     const [timeLeft, setTimeLeft] = useState<number>(10); // Standard security interval
     const [liveData, setLiveData] = useState<LiveData | null>(null);
     const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
@@ -482,16 +537,71 @@ export default function GatepassView({
     const [profileError, setProfileError] = useState<string | null>(null);
     // ⚡ In-memory cache: avoids re-fetching same student on repeat clicks
     const profileCache = useRef<Map<string, { student: any; lastOuting: any; ts: number }>>(new Map());
+    const hydratedLiveCacheRef = useRef<LiveData | null>(null);
+    const liveFetchInFlightRef = useRef<boolean>(false);
     const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+    const LIVE_DATA_CACHE_KEY = "cached_gatepass_live_v1";
+    const LIVE_CACHE_MAX_AGE_MS = 48 * 60 * 60 * 1000; // 48 hours for still-outside continuity
+
+    const getISTDateKey = (ms: number) => new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const compactLiveRecord = (r: any) => ({
+        ...r,
+        student: r?.student ? {
+            id: r.student.id || r.student._id,
+            _id: r.student._id || r.student.id,
+            name: r.student.name,
+            registrationId: r.student.registrationId,
+            year: r.student.year,
+            semester: r.student.semester,
+            hostelName: r.student.hostelName,
+            roomNumber: r.student.roomNumber,
+            profilePicture: r.student.profilePicture,
+        } : undefined,
+    });
+
+    const hydrateLiveCache = useCallback((): LiveData | null => {
+        if (typeof window === "undefined") return null;
+        try {
+            const raw = localStorage.getItem(LIVE_DATA_CACHE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            const cachedData = parsed?.data;
+            const cachedTs = Number(parsed?.ts || 0);
+            if (!cachedData?.summary || !Array.isArray(cachedData.currentlyOut) || !cachedTs) return null;
+            if (Date.now() - cachedTs > LIVE_CACHE_MAX_AGE_MS) return null;
+
+            const nowMs = Date.now();
+            const hydratedOut = cachedData.currentlyOut.map((rec: any) => {
+                const outMs = rec?.checkOutTime ? new Date(rec.checkOutTime).getTime() : NaN;
+                if (isNaN(outMs)) return rec;
+                const mins = Math.max(0, Math.round((nowMs - outMs) / 60000));
+                const hrs = Math.floor(mins / 60);
+                const remMins = mins % 60;
+                const text = mins <= 0
+                    ? "Just now"
+                    : hrs >= 24
+                        ? `${Math.floor(hrs / 24)}d ${hrs % 24}h ${remMins}m`
+                        : hrs > 0
+                            ? `${hrs}h ${remMins}m`
+                            : `${remMins}m`;
+                return { ...rec, currentDurationMinutes: mins, currentDurationText: text };
+            });
+
+            const sameISTDay = getISTDateKey(cachedTs) === getISTDateKey(nowMs);
+            return {
+                summary: cachedData.summary,
+                currentlyOut: hydratedOut,
+                recentActivity: sameISTDay && Array.isArray(cachedData.recentActivity) ? cachedData.recentActivity : [],
+            };
+        } catch {
+            return null;
+        }
+    }, []);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string>("");
     const [currentTime, setCurrentTime] = useState(new Date());
-    const [gateName, setGateName] = useState<string>(() => {
-        if (typeof window !== "undefined") {
-            return localStorage.getItem("activeGateName") || "Main Gate";
-        }
-        return "Main Gate";
-    });
+    const [gateName, setGateName] = useState<string>("Main Gate");
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [mounted, setMounted] = useState(false);
     const [showAiSyncModal, setShowAiSyncModal] = useState(false);
@@ -501,22 +611,86 @@ export default function GatepassView({
     const [manualError, setManualError] = useState("");
     const [manualSuccess, setManualSuccess] = useState("");
     const [foundStudent, setFoundStudent] = useState<any>(null);
+    const [manualMatches, setManualMatches] = useState<any[]>([]);
+    const [localSuggestions, setLocalSuggestions] = useState<any[]>([]);
     const [showProfileCard, setShowProfileCard] = useState(false);
     const manualInputRef = useRef<HTMLInputElement>(null);
+    const manualSearchAbortRef = useRef<AbortController | null>(null);
+    const localRosterRef = useRef<any[]>([]);
+    const activeManualCardKeyRef = useRef<string>("");
 
     useEffect(() => {
         setMounted(true);
+        warmupGateVoices();
+
+        let cancelled = false;
+        const hydrateLocalRoster = async () => {
+            try {
+                const cached = await getGalleryFromIndexedDB();
+                if (!cancelled && Array.isArray(cached) && cached.length > 0) {
+                    localRosterRef.current = cached;
+                    return;
+                }
+            } catch {}
+            // Fresh device: quietly sync local student roster in background after initial paint
+            setTimeout(() => {
+                if (cancelled) return;
+                loadBiometricGalleryWithSync((students, fromCache) => {
+                    if (!cancelled && Array.isArray(students) && (students.length > 0 || !fromCache)) {
+                        localRosterRef.current = students;
+                    }
+                }).catch(() => {});
+            }, 1200);
+        };
+        hydrateLocalRoster();
+
+        const onGallerySynced = (e: any) => {
+            if (Array.isArray(e?.detail)) {
+                localRosterRef.current = e.detail;
+            }
+        };
+        const onStudentStatusUpdated = (e: any) => {
+            const { studentId, newStatus, registrationId } = e?.detail || {};
+            if (!newStatus || localRosterRef.current.length === 0) return;
+            const targetId = String(studentId || "").trim();
+            const targetReg = String(registrationId || "").trim().toLowerCase();
+            localRosterRef.current = localRosterRef.current.map((st) => {
+                const stId = String(st?.id || st?._id || "").trim();
+                const stReg = String(st?.registrationId || "").trim().toLowerCase();
+                if ((targetId && stId === targetId) || (targetReg && stReg === targetReg)) {
+                    return { ...st, studentStatus: newStatus };
+                }
+                return st;
+            });
+        };
+        window.addEventListener("hosteleaze:gallery_synced", onGallerySynced);
+        window.addEventListener("hosteleaze:student_status_updated", onStudentStatusUpdated);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("hosteleaze:gallery_synced", onGallerySynced);
+            window.removeEventListener("hosteleaze:student_status_updated", onStudentStatusUpdated);
+        };
     }, []);
 
     // ===================== Logout =====================
     const handleLogout = () => {
+        const preservedNativeId = typeof window !== "undefined" ? localStorage.getItem("hosteleaze_native_hardware_id") : null;
+        const preservedNativePc = typeof window !== "undefined" ? localStorage.getItem("hosteleaze_native_computer_name") : null;
+        const preservedTermId = typeof window !== "undefined" ? localStorage.getItem("hosteleaze_terminal_device_id") : null;
+        const preservedTermName = typeof window !== "undefined" ? localStorage.getItem("hosteleaze_terminal_device_name") : null;
         try {
             const storedGateId = typeof window !== "undefined" ? localStorage.getItem("activeGateId") : null;
-            fetch("/api/getpass/heartbeat", {
+            const storedGateName = typeof window !== "undefined" ? localStorage.getItem("activeGateName") : null;
+            const tenantSlug = resolveGateTenantSlug();
+            fetch(`/api/getpass/heartbeat?tenant=${encodeURIComponent(tenantSlug)}`, {
                 method: "POST",
+                keepalive: true,
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     gateId: storedGateId || "main-gate",
+                    gateName: storedGateName || gateName || "Main Gate",
+                    deviceId: terminalDeviceId,
+                    deviceName: terminalComputerName || preservedTermName || "Campus PC",
                     status: "offline",
                     action: "logout",
                     timestamp: Date.now()
@@ -524,16 +698,44 @@ export default function GatepassView({
             }).catch(() => {});
         } catch (_) {}
         localStorage.clear();
+        if (preservedNativeId) localStorage.setItem("hosteleaze_native_hardware_id", preservedNativeId);
+        if (preservedNativePc) localStorage.setItem("hosteleaze_native_computer_name", preservedNativePc);
+        if (preservedTermId) localStorage.setItem("hosteleaze_terminal_device_id", preservedTermId);
+        if (preservedTermName) localStorage.setItem("hosteleaze_terminal_device_name", preservedTermName);
         router.push("/login?logout=success");
+    };
+
+    const resolveGateTenantSlug = () => {
+        if (typeof window === "undefined") return "ogi";
+        const params = new URLSearchParams(window.location.search);
+        const querySlug = params.get("tenant")?.trim().toLowerCase();
+        if (querySlug && querySlug !== "default") return querySlug === "oist" ? "ogi" : querySlug;
+        const host = window.location.hostname.toLowerCase();
+        if (host.includes(".localhost")) {
+            const sub = host.split(".localhost")[0];
+            if (sub && sub !== "www") return sub === "oist" ? "ogi" : sub;
+        } else if (host.includes(".hosteleaze.com")) {
+            const sub = host.split(".hosteleaze.com")[0];
+            if (sub && sub !== "www") return sub === "oist" ? "ogi" : sub;
+        }
+        const match = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
+        if (match) {
+            const cookieSlug = decodeURIComponent(match[1]).trim().toLowerCase();
+            if (cookieSlug && cookieSlug !== "default" && cookieSlug !== "www") {
+                return cookieSlug === "oist" ? "ogi" : cookieSlug;
+            }
+        }
+        return "ogi";
     };
 
     // ===================== Client-Side Cryptographic QR Generator (Zero Server Requests) =====================
     const generateLocalQRToken = async (gate: string) => {
+        const tenantSlug = resolveGateTenantSlug();
         const timestamp = Date.now();
         const secret = "hosteleaze_secure_gate_key_2026";
         const encoder = new TextEncoder();
         const keyData = encoder.encode(secret);
-        const messageData = encoder.encode(`${gate}:${timestamp}`);
+        const messageData = encoder.encode(`${tenantSlug}:${gate}:${timestamp}`);
 
         const cryptoKey = await window.crypto.subtle.importKey(
             "raw",
@@ -559,6 +761,7 @@ export default function GatepassView({
         const qrData = JSON.stringify({
             t: signedToken,
             g: gate,
+            tn: tenantSlug,
             s: qrSeconds,
             ts: timestamp,
             app: "hosteleaze-getpass",
@@ -586,7 +789,8 @@ export default function GatepassView({
             }
 
             // Fallback for legacy environments
-            const res = await fetch(`/api/getpass/generate-qr?gate=${encodeURIComponent(gateName)}`);
+            const tenantSlug = resolveGateTenantSlug();
+            const res = await fetch(`/api/getpass/generate-qr?gate=${encodeURIComponent(gateName)}&tenant=${encodeURIComponent(tenantSlug)}`);
             if (!res.ok) {
                 setError("Waiting for server...");
                 return;
@@ -743,17 +947,23 @@ export default function GatepassView({
     };
 
     const fetchLiveData = useCallback(async (isMinimal = false) => {
+        if (liveFetchInFlightRef.current) return;
+        liveFetchInFlightRef.current = true;
         try {
-            const res = await fetch(`/api/getpass/live?minimal=${isMinimal}`);
+            const tenantSlug = resolveGateTenantSlug();
+            const res = await fetch(`/api/getpass/live?minimal=${isMinimal}&tenant=${encodeURIComponent(tenantSlug)}`);
             if (!res.ok) return;
             const data = await res.json();
 
             if (data.success) {
-                // ⚡ SMART MERGE: Keep old currentlyOut to prevent UI from emptying/flickering
+                // ⚡ SMART MERGE: Keep prev currentlyOut ONLY in minimal heartbeat mode (which intentionally omits currentlyOut).
+                // In canonical FULL sync (!data.minimal), always trust server's currentlyOut (including empty []).
                 setLiveData(prev => {
                     const incomingOut = Array.isArray(data.currentlyOut) ? data.currentlyOut : [];
                     const prevOut = prev?.currentlyOut || [];
-                    const effectiveOut = (incomingOut.length > 0 || !prevOut.length) ? incomingOut : prevOut;
+                    const effectiveOut = data.minimal
+                        ? ((incomingOut.length > 0 || !prevOut.length) ? incomingOut : prevOut)
+                        : incomingOut;
 
                     if (data.minimal && prev) {
                         return {
@@ -774,19 +984,38 @@ export default function GatepassView({
         } catch (err: any) {
             // Transient fetch failure during server reload or network switch
             console.warn("Live data fetch warning (auto-recovering):", err?.message || err);
+        } finally {
+            liveFetchInFlightRef.current = false;
         }
     }, []);
 
     // ===================== Gatepass Terminal Online Heartbeat =====================
     useEffect(() => {
-        const sendHeartbeat = () => {
+        let lastHeartbeatAt = 0;
+        const sendHeartbeat = (force = false) => {
             try {
+                if (!mounted || !terminalDeviceId || terminalDeviceId === "DESKTOP-TERMINAL") return;
+                if (typeof window !== "undefined") {
+                    const isNativeApp = Boolean(
+                        (window as any).__HOSTELEAZE_NATIVE_HARDWARE__ ||
+                        (window as any).pywebview?.api ||
+                        localStorage.getItem("hosteleaze_native_hardware_id")
+                    );
+                    if (isNativeApp && !onClose && localStorage.getItem("userType") !== "getpass" && !localStorage.getItem("activeGateId")) {
+                        return;
+                    }
+                }
+                const now = Date.now();
+                if (!force && now - lastHeartbeatAt < 25000) return;
+                lastHeartbeatAt = now;
+
                 const storedGateId = typeof window !== "undefined" ? localStorage.getItem("activeGateId") : null;
                 const storedGateName = typeof window !== "undefined" ? localStorage.getItem("activeGateName") : null;
                 const effectiveGateId = storedGateId || "main-gate";
                 const effectiveGateName = storedGateName || gateName || "Main Gate";
 
-                fetch("/api/getpass/heartbeat", {
+                const tenantSlug = resolveGateTenantSlug();
+                fetch(`/api/getpass/heartbeat?tenant=${encodeURIComponent(tenantSlug)}`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
@@ -794,16 +1023,43 @@ export default function GatepassView({
                         gateName: effectiveGateName,
                         mode: scannerMode,
                         deviceId: terminalDeviceId,
-                        deviceName: typeof window !== "undefined" ? (localStorage.getItem("hosteleaze_terminal_device_name") || "Campus PC") : "Campus PC",
-                        timestamp: Date.now()
+                        deviceName: terminalComputerName || (typeof window !== "undefined" ? (localStorage.getItem("hosteleaze_terminal_device_name") || "Campus PC") : "Campus PC"),
+                        timestamp: now
                     })
                 }).catch(() => {});
             } catch (_) {}
         };
 
-        // ⚡ Pure On-Demand: Sent only once on initial sign-in / terminal mount. Zero background interval timer!
-        sendHeartbeat();
-    }, [gateName, scannerMode]);
+        sendHeartbeat(true);
+
+        // Self-heal heartbeat if dev/Railway server restarts while Gate terminal remains open
+        const keepaliveTimer = setInterval(() => {
+            if (typeof document === "undefined" || document.visibilityState === "visible") {
+                sendHeartbeat(false);
+            }
+        }, 90000);
+
+        const handleWake = () => {
+            if (typeof document === "undefined" || document.visibilityState === "visible") {
+                sendHeartbeat(false);
+            }
+        };
+
+        if (typeof window !== "undefined") {
+            window.addEventListener("focus", handleWake);
+            window.addEventListener("online", handleWake);
+            document.addEventListener("visibilitychange", handleWake);
+        }
+
+        return () => {
+            clearInterval(keepaliveTimer);
+            if (typeof window !== "undefined") {
+                window.removeEventListener("focus", handleWake);
+                window.removeEventListener("online", handleWake);
+                document.removeEventListener("visibilitychange", handleWake);
+            }
+        };
+    }, [mounted, gateName, scannerMode, terminalDeviceId, terminalComputerName]);
 
     // ===================== Timer: Rotate QR every X seconds (Stopped in Camera Mode) =====================
     useEffect(() => {
@@ -819,70 +1075,17 @@ export default function GatepassView({
     }, [fetchNewQR, qrSeconds, scannerMode]);
 
     // ===================== Audio Synth & Speech Synthesis Helpers =====================
-    const playSuccessChime = useCallback(() => {
-        try {
-            const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-            const now = ctx.currentTime;
-            const notes = [523.25, 659.25, 783.99]; // C5, E5, G5
-            notes.forEach((freq, index) => {
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = "sine";
-                osc.frequency.setValueAtTime(freq, now + index * 0.08);
-                gain.gain.setValueAtTime(0.12, now + index * 0.08);
-                gain.gain.exponentialRampToValueAtTime(0.01, now + index * 0.08 + 0.25);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(now + index * 0.08);
-                osc.stop(now + index * 0.08 + 0.3);
-            });
-        } catch (e) {
-            console.error("Audio chime error:", e);
-        }
-    }, []);
-
-    const playWarningBuzz = useCallback(() => {
-        try {
-            const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-            const now = ctx.currentTime;
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = "sawtooth";
-            osc.frequency.setValueAtTime(120, now);
-            osc.frequency.linearRampToValueAtTime(70, now + 0.35);
-            gain.gain.setValueAtTime(0.18, now);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.38);
-        } catch (e) {
-            console.error("Audio buzzer error:", e);
-        }
-    }, []);
-
-    const speakStatus = useCallback((text: string) => {
-        try {
-            if ('speechSynthesis' in window) {
-                window.speechSynthesis.cancel();
-                const utterance = new SpeechSynthesisUtterance(text);
-                utterance.rate = 1.25;
-                utterance.volume = 1.0;
-                window.speechSynthesis.speak(utterance);
-            }
-        } catch (e) {
-            console.error("Speech synthesis error:", e);
-        }
-    }, []);
+    const playSuccessChime = playGateChime;
+    const playWarningBuzz = playGateWarningBuzz;
+    const speakStatus = speakGateStatus;
 
     // ===================== Central Optimistic Gatepass Processor (Instant 0ms Display & Single Sound) =====================
-    const applyOptimisticGateUpdate = useCallback((studentData: any, action: "in" | "out" | "checkout" | "checkin") => {
+    const applyOptimisticGateUpdate = useCallback((studentData: any, action: "in" | "out" | "checkout" | "checkin" | "manual_out" | "manual_in") => {
         if (!studentData) return;
 
-        // ⚡ Strict Action Ground Truth: If action is specified ("in" / "out"), use it explicitly
-        const isCheckOut = action 
-            ? (action === "checkout" || action === "out") 
-            : (studentData.studentStatus === "out");
+        // ⚡ Strict Action Ground Truth: support in/out, checkin/checkout, manual_in/manual_out
+        const normalizedAction = String(action || studentData.studentStatus || "").toLowerCase().trim();
+        const isCheckOut = normalizedAction === "checkout" || normalizedAction === "out" || normalizedAction === "manual_out";
         const actionText = isCheckOut ? "Check out" : "Check in";
         const studentId = String(studentData.studentId || studentData._id || studentData.id || "");
         const regId = String(studentData.registrationId || "");
@@ -910,10 +1113,14 @@ export default function GatepassView({
 
         // ⚡ INSTANT 0MS FEEDBACK: Update gate screen list immediately without waiting for network!
         setLiveData((prev: any) => {
-            if (!prev) return prev;
-            const newSummary = { ...prev.summary };
-            const newCurrentlyOut = [...(prev.currentlyOut || [])];
-            const newRecent = [...(prev.recentActivity || [])];
+            const basePrev = prev || {
+                summary: { totalStudents: 0, studentsIn: 0, studentsOut: 0, leaveCount: 0, shortLeaveCount: 0, gatePassCount: 0 },
+                currentlyOut: [],
+                recentActivity: [],
+            };
+            const newSummary = { ...(basePrev.summary || {}) };
+            const newCurrentlyOut = [...(basePrev.currentlyOut || [])];
+            const newRecent = [...(basePrev.recentActivity || [])];
 
             const now = new Date();
             const nowIso = now.toISOString();
@@ -965,44 +1172,53 @@ export default function GatepassView({
             let finalCurrentlyOut = newCurrentlyOut;
             let finalRecent = newRecent;
 
-            if (isCheckOut) {
-                // Add to Outside list immediately if not already there
-                if (!newCurrentlyOut.some(isSameStudent)) {
-                    finalCurrentlyOut = [mapped, ...newCurrentlyOut];
-                    newSummary.studentsOut = (newSummary.studentsOut || 0) + 1;
-                    newSummary.studentsIn = Math.max(0, (newSummary.studentsIn || 0) - 1);
-                    const lowerType = String(mapped.type || '').toLowerCase();
-                    if (lowerType.includes("short") || lowerType === "sleave") {
-                        newSummary.shortLeaveCount = (newSummary.shortLeaveCount || 0) + 1;
-                    } else if (lowerType.includes("leave") || lowerType === "hleave") {
-                        newSummary.leaveCount = (newSummary.leaveCount || 0) + 1;
-                    } else {
-                        newSummary.gatePassCount = (newSummary.gatePassCount || 0) + 1;
+                const existingMatch = [...newCurrentlyOut, ...newRecent].find(isSameStudent);
+                const resolvedPhoto = studentData.profilePicture || studentData.photo || existingMatch?.profilePicture || existingMatch?.photo || existingMatch?.student?.profilePicture || "";
+                const enrichedMapped = resolvedPhoto && !mapped.profilePicture
+                    ? { ...mapped, profilePicture: resolvedPhoto, photo: resolvedPhoto }
+                    : mapped;
+
+                if (isCheckOut) {
+                    // Add to Outside list immediately if not already there
+                    if (!newCurrentlyOut.some(isSameStudent)) {
+                        finalCurrentlyOut = [enrichedMapped, ...newCurrentlyOut];
+                        newSummary.studentsOut = (newSummary.studentsOut || 0) + 1;
+                        newSummary.studentsIn = Math.max(0, (newSummary.studentsIn || 0) - 1);
+                        const lowerType = String(enrichedMapped.type || '').toLowerCase();
+                        if (lowerType.includes("short") || lowerType === "sleave") {
+                            newSummary.shortLeaveCount = (newSummary.shortLeaveCount || 0) + 1;
+                        } else if (lowerType.includes("leave") || lowerType === "hleave") {
+                            newSummary.leaveCount = (newSummary.leaveCount || 0) + 1;
+                        } else {
+                            newSummary.gatePassCount = (newSummary.gatePassCount || 0) + 1;
+                        }
                     }
-                }
-                // ⚡ Student is now OUTSIDE: remove from Returns Today list
-                finalRecent = newRecent.filter(r => !isSameStudent(r));
-            } else {
-                // ⚡ Check in (RETURNED): completely remove from Outside list immediately
-                const cleanOut = newCurrentlyOut.filter(r => !isSameStudent(r));
-                if (cleanOut.length !== newCurrentlyOut.length) {
-                    newSummary.studentsOut = Math.max(0, (newSummary.studentsOut || 0) - (newCurrentlyOut.length - cleanOut.length));
-                    newSummary.studentsIn = (newSummary.studentsIn || 0) + (newCurrentlyOut.length - cleanOut.length);
-                }
-                finalCurrentlyOut = cleanOut;
+                    // ⚡ Student is now OUTSIDE: remove from Returns Today list
+                    finalRecent = newRecent.filter(r => !isSameStudent(r));
+                } else {
+                    // ⚡ Check in (RETURNED): completely remove from Outside list immediately
+                    const cleanOut = newCurrentlyOut.filter(r => !isSameStudent(r));
+                    if (cleanOut.length !== newCurrentlyOut.length) {
+                        newSummary.studentsOut = Math.max(0, (newSummary.studentsOut || 0) - (newCurrentlyOut.length - cleanOut.length));
+                        newSummary.studentsIn = (newSummary.studentsIn || 0) + (newCurrentlyOut.length - cleanOut.length);
+                    }
+                    finalCurrentlyOut = cleanOut;
 
-                // Student has returned: Add to Returns Today list immediately
-                const cleanRecent = newRecent.filter(r => !isSameStudent(r));
-                finalRecent = [mapped, ...cleanRecent].slice(0, 20);
-            }
+                    // Student has returned: Add to Returns Today list immediately
+                    const cleanRecent = newRecent.filter(r => !isSameStudent(r));
+                    finalRecent = [enrichedMapped, ...cleanRecent].slice(0, 20);
+                }
 
-            return {
-                ...prev,
-                summary: newSummary,
-                currentlyOut: finalCurrentlyOut,
-                recentActivity: finalRecent
-            };
+                return {
+                    ...basePrev,
+                    summary: newSummary,
+                    currentlyOut: finalCurrentlyOut,
+                    recentActivity: finalRecent
+                };
         });
+
+        // Keep local IndexedDB student roster synchronized with live gate events
+        updateLocalStudentStatusInCache(studentId, isCheckOut ? "out" : "in", regId).catch(() => {});
 
         // 🔄 Silently re-sync with canonical server state in the background
         setTimeout(() => {
@@ -1010,16 +1226,54 @@ export default function GatepassView({
         }, 500);
     }, [playSuccessChime, speakStatus, fetchLiveData]);
 
+    // Persist latest canonical or optimistic live snapshot for instant next startup
+    useEffect(() => {
+        if (!liveData || typeof window === "undefined") return;
+        if (liveData === hydratedLiveCacheRef.current) {
+            hydratedLiveCacheRef.current = null;
+            return;
+        }
+        try {
+            localStorage.setItem(LIVE_DATA_CACHE_KEY, JSON.stringify({
+                ts: Date.now(),
+                data: {
+                    summary: liveData.summary,
+                    currentlyOut: (liveData.currentlyOut || []).map(compactLiveRecord),
+                    recentActivity: (liveData.recentActivity || []).slice(0, 20).map(compactLiveRecord),
+                },
+            }));
+        } catch {}
+    }, [liveData]);
+
     // ===================== Real-time SSE Connection (/api/admin/events) =====================
     useEffect(() => {
-        // Initial load is ALWAYS FULL for instant visibility
+        // Hydrate cached student list in ~0ms before background server sync completes
+        const cachedSnapshot = hydrateLiveCache();
+        if (cachedSnapshot) {
+            hydratedLiveCacheRef.current = cachedSnapshot;
+            setLiveData(cachedSnapshot);
+            setLoading(false);
+        }
+
+        // Initial load is ALWAYS FULL for canonical background reconciliation
         fetchLiveData(false);
 
         let eventSource: EventSource | null = null;
+        let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+        let isDisposed = false;
+        let needsReconcileAfterReconnect = false;
 
         const connectSSE = () => {
+            if (isDisposed || eventSource) return;
             try {
-                eventSource = new EventSource("/api/admin/events");
+                eventSource = new EventSource(withClientTenantParam("/api/admin/events"));
+
+                eventSource.addEventListener("connected", () => {
+                    if (needsReconcileAfterReconnect) {
+                        needsReconcileAfterReconnect = false;
+                        fetchLiveData(false);
+                    }
+                });
 
                 eventSource.addEventListener("gate_status", (event: MessageEvent) => {
                     try {
@@ -1080,14 +1334,16 @@ export default function GatepassView({
 
                 eventSource.onerror = () => {
                     console.warn("SSE connection error in GatepassView, will auto-reconnect...");
+                    needsReconcileAfterReconnect = true;
                     if (eventSource) {
                         eventSource.close();
                         eventSource = null;
                     }
-                    if (typeof document !== 'undefined' && document.visibilityState === "visible") {
-                        setTimeout(() => {
-                            if (document.visibilityState === "visible" && !eventSource) connectSSE();
-                        }, 5000);
+                    if (!isDisposed && !reconnectTimer) {
+                        reconnectTimer = setTimeout(() => {
+                            reconnectTimer = null;
+                            if (!isDisposed && !eventSource) connectSSE();
+                        }, 1500);
                     }
                 };
             } catch (err) {
@@ -1098,36 +1354,45 @@ export default function GatepassView({
         if (typeof window !== "undefined") {
             connectSSE();
 
-            const handleVisibility = () => {
-                if (document.visibilityState === "visible") {
-                    if (!eventSource) {
-                        connectSSE();
-                        fetchLiveData(false);
-                    }
-                } else if (document.visibilityState === "hidden") {
-                    if (eventSource) {
-                        eventSource.close();
-                        eventSource = null;
-                    }
-                }
+            const handleResume = () => {
+                if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+                if (!eventSource) connectSSE();
+                fetchLiveData(false);
             };
 
-            document.addEventListener("visibilitychange", handleVisibility);
+            const isLocalHostDev =
+                window.location.hostname === "localhost" ||
+                window.location.hostname === "127.0.0.1";
+            // In local dev (.bat on localhost:3000 while phone apps hit Railway), lightly sync every 20s without overlapping
+            const devSyncTimer = isLocalHostDev
+                ? setInterval(() => {
+                    if (document.visibilityState === "visible") fetchLiveData(false);
+                }, 20000)
+                : null;
+
+            document.addEventListener("visibilitychange", handleResume);
+            window.addEventListener("focus", handleResume);
             return () => {
+                isDisposed = true;
+                if (reconnectTimer) clearTimeout(reconnectTimer);
+                if (devSyncTimer) clearInterval(devSyncTimer);
                 if (eventSource) {
                     eventSource.close();
                     eventSource = null;
                 }
-                document.removeEventListener("visibilitychange", handleVisibility);
+                document.removeEventListener("visibilitychange", handleResume);
+                window.removeEventListener("focus", handleResume);
             };
         }
 
         return () => {
+            isDisposed = true;
+            if (reconnectTimer) clearTimeout(reconnectTimer);
             if (eventSource) {
                 eventSource.close();
             }
         };
-    }, [fetchLiveData, applyOptimisticGateUpdate]);
+    }, [fetchLiveData, applyOptimisticGateUpdate, hydrateLiveCache]);
 
 
 
@@ -1174,32 +1439,119 @@ export default function GatepassView({
     };
 
     // ===================== Manual Status Toggle =====================
-    // STEP 1: Search for student
+    const isManualQueryInvalid = (s: string) => {
+        const isEmail = s.includes("@");
+        const hasPhoneLength = /^\+?[0-9]{10,13}$/.test(s);
+        const hasSpecialChars = /[^a-zA-Z0-9\s\-\/\.\']/.test(s);
+        return isEmail || hasPhoneLength || hasSpecialChars;
+    };
+
+    const enrichStudentWithLiveStatus = useCallback((st: any) => {
+        if (!st) return st;
+        const stId = String(st._id || st.id || "").trim();
+        const stReg = String(st.registrationId || "").trim().toLowerCase();
+        const currentOut = liveData?.currentlyOut;
+        if (Array.isArray(currentOut)) {
+            const isOutNow = currentOut.some((r: any) => {
+                const rSid = String(typeof r.studentId === "object" ? (r.studentId?._id || r.studentId?.id || "") : (r.studentId || "")).trim();
+                const rReg = String(r.registrationId || "").trim().toLowerCase();
+                return (stId && (rSid === stId || r._id === stId)) || (stReg && rReg && rReg === stReg);
+            });
+            return { ...st, studentStatus: isOutNow ? "out" : "in" };
+        }
+        return st;
+    }, [liveData]);
+
+    const openStudentProfileInstant = (selected: any, allMatches: any[]) => {
+        const enrichedTop = enrichStudentWithLiveStatus(selected);
+        const enrichedAll = allMatches.map(enrichStudentWithLiveStatus);
+        const cardKey = String(enrichedTop._id || enrichedTop.id || enrichedTop.registrationId || "");
+        activeManualCardKeyRef.current = cardKey;
+        setLocalSuggestions([]);
+        setFoundStudent(enrichedTop);
+        setManualMatches(enrichedAll.length > 0 ? enrichedAll : [enrichedTop]);
+        setShowProfileCard(true);
+
+        // Silently verify live server profile & status in background without blocking 0ms UI
+        const activeUserType = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "getpass";
+        const lookupKey = enrichedTop.registrationId || enrichedTop._id || enrichedTop.id || enrichedTop.name;
+        if (lookupKey) {
+            fetch("/api/getpass/manual-toggle", {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json", "x-user-type": activeUserType },
+                body: JSON.stringify({ searchId: String(lookupKey), action: "find", userType: "gatekeeper" })
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((srv) => {
+                    const srvStudent = srv?.student;
+                    if (!srv?.success || !srvStudent) return;
+                    const srvKey = String(srvStudent._id || srvStudent.id || srvStudent.registrationId || "");
+                    if (activeManualCardKeyRef.current === cardKey || activeManualCardKeyRef.current === srvKey) {
+                        setFoundStudent((curr: any) => (curr ? { ...curr, ...srvStudent } : srvStudent));
+                        if (srvStudent.studentStatus === "in" || srvStudent.studentStatus === "out") {
+                            updateLocalStudentStatusInCache(srvStudent._id || srvStudent.id, srvStudent.studentStatus, srvStudent.registrationId).catch(() => {});
+                        }
+                    }
+                })
+                .catch(() => {});
+        }
+    };
+
+    // STEP 1: Search for student (Local-First <5ms IndexedDB -> Server fallback if unsynced)
     const handleManualSearch = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
         if (!manualSearchId.trim()) return;
 
         const s = manualSearchId.trim();
-        const isEmail = s.includes('@');
-        const isNumeric = /^[0-9]+$/.test(s);
-        const hasPhoneLength = /^\+?[0-9]{10,13}$/.test(s);
-        const hasSpecialChars = /[^a-zA-Z0-9\s\-\/\.\']/.test(s);
-
-        if (isEmail || isNumeric || hasPhoneLength || hasSpecialChars) {
+        if (isManualQueryInvalid(s)) {
             setManualError("Enter only Name, Registration or ERP ID");
             return;
         }
 
-        setIsProcessingManual(true);
+        manualSearchAbortRef.current?.abort();
         setManualError("");
         setManualSuccess("");
+
+        // 1. Try local device roster first (<5ms)
+        let roster = localRosterRef.current;
+        if (!roster || roster.length === 0) {
+            const diskRoster = await getGalleryFromIndexedDB().catch(() => null);
+            if (Array.isArray(diskRoster) && diskRoster.length > 0) {
+                roster = diskRoster;
+                localRosterRef.current = diskRoster;
+            }
+        }
+        const localHits = searchLocalStudents(roster, s, 15);
+        if (localHits.length > 0) {
+            openStudentProfileInstant(localHits[0], localHits);
+            return;
+        }
+
+        // 2. Fallback to server search if student isn't in local device cache yet
+        const controller = new AbortController();
+        manualSearchAbortRef.current = controller;
+        let timedOut = false;
+        const timeoutId = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, 25000);
+
+        setIsProcessingManual(true);
         setFoundStudent(null);
+        setManualMatches([]);
         setShowProfileCard(false);
 
         try {
+            const activeUserType = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "getpass";
             const res = await fetch("/api/getpass/manual-toggle", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                signal: controller.signal,
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-user-type": activeUserType
+                },
                 body: JSON.stringify({
                     searchId: manualSearchId.trim(),
                     action: "find",
@@ -1210,55 +1562,94 @@ export default function GatepassView({
             const data = await res.json();
 
             if (data.success && data.student) {
+                activeManualCardKeyRef.current = String(data.student._id || data.student.id || data.student.registrationId || "");
+                setLocalSuggestions([]);
                 setFoundStudent(data.student);
+                setManualMatches(Array.isArray(data.matches) && data.matches.length > 0 ? data.matches : [data.student]);
                 setShowProfileCard(true);
             } else {
                 setManualError(data.error || "No information exists in the database for the entered details.");
                 playWarningBuzz();
                 speakStatus("Search failed.");
             }
-        } catch (err) {
-            setManualError("Network error. Try again.");
-            playWarningBuzz();
-            speakStatus("Network error.");
+        } catch (err: any) {
+            if (err?.name === "AbortError") {
+                if (timedOut) {
+                    setManualError("Search timed out. Please try again.");
+                    playWarningBuzz();
+                    speakStatus("Search timed out.");
+                }
+            } else {
+                setManualError("Network error. Try again.");
+                playWarningBuzz();
+                speakStatus("Network error.");
+            }
         } finally {
+            clearTimeout(timeoutId);
+            if (manualSearchAbortRef.current === controller) {
+                manualSearchAbortRef.current = null;
+            }
             setIsProcessingManual(false);
         }
     };
 
-    // STEP 2: Final Toggle Action
+    // STEP 2: Final Toggle Action (Server-Confirmed Exact Millisecond Sync across Server & Local Memory)
     const handleFinalToggle = async () => {
-        if (!foundStudent) return;
+        if (!foundStudent || isProcessingManual) return;
+
+        const targetStudent = foundStudent;
+        const studentDbId = String(targetStudent._id || targetStudent.id || "");
+        const prevStatus: "in" | "out" = targetStudent.studentStatus === "out" ? "out" : "in";
+        const fallbackAction: "in" | "out" = prevStatus === "out" ? "in" : "out";
 
         setIsProcessingManual(true);
         setManualError("");
 
         try {
+            const activeUserType = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "getpass";
             const res = await fetch("/api/getpass/manual-toggle", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-user-type": activeUserType
+                },
                 body: JSON.stringify({
-                    studentId: foundStudent._id,
+                    studentId: studentDbId,
                     userType: "gatekeeper",
-                    requestType: "GATE-PASS"
+                    requestType: "GATE-PASS",
+                    gateName: gateName || "Main Gate"
                 })
             });
 
             const data = await res.json();
 
             if (data.success) {
-                setManualSuccess(data.message);
-                playSuccessChime();
-                const directionText = foundStudent.studentStatus === 'out' ? 'Check in' : 'Check out';
-                speakStatus(directionText);
-                // Reset after success
+                const resolvedAction: "in" | "out" = (data.newStatus === "out" || data.newStatus === "in") ? data.newStatus : fallbackAction;
+                const syncedStudent = {
+                    ...targetStudent,
+                    studentStatus: resolvedAction,
+                    istTime: data.istTime,
+                    checkOutTime: data.checkOutTime,
+                    checkOutISTTime: data.checkOutISTTime,
+                    checkInTime: data.checkInTime,
+                    checkInISTTime: data.checkInISTTime,
+                };
+                setFoundStudent(syncedStudent);
+                setManualSuccess(data.message || `Updated ${targetStudent.name}`);
+                applyOptimisticGateUpdate(syncedStudent, resolvedAction);
+                updateLocalStudentStatusInCache(studentDbId, resolvedAction, targetStudent.registrationId).catch(() => {});
+
                 setTimeout(() => {
+                    activeManualCardKeyRef.current = "";
                     setManualSuccess("");
                     setFoundStudent(null);
+                    setManualMatches([]);
+                    setLocalSuggestions([]);
                     setShowProfileCard(false);
                     setManualSearchId("");
                     setIsManualModalOpen(false);
-                }, 2500);
+                }, 1800);
             } else {
                 setManualError(data.error || "Failed to toggle status");
                 playWarningBuzz();
@@ -1266,13 +1657,20 @@ export default function GatepassView({
             }
         } catch (err) {
             setManualError("Network error. Try again.");
+            playWarningBuzz();
         } finally {
             setIsProcessingManual(false);
         }
     };
 
     const resetManualSearch = () => {
+        manualSearchAbortRef.current?.abort();
+        manualSearchAbortRef.current = null;
+        activeManualCardKeyRef.current = "";
+        setIsProcessingManual(false);
         setFoundStudent(null);
+        setManualMatches([]);
+        setLocalSuggestions([]);
         setShowProfileCard(false);
         setManualSearchId("");
         setManualError("");
@@ -1561,33 +1959,48 @@ export default function GatepassView({
 
                     {/* Desktop Subtitle Row: under GATEPASS on a single line */}
                     <div className="hidden sm:flex items-center gap-2 mt-1.5 whitespace-nowrap overflow-x-auto no-scrollbar">
-                        <span className="inline-block px-2.5 py-0.5 bg-[rgba(0,255,136,0.1)] border border-[rgba(0,255,136,0.3)] rounded-xl text-[9px] md:text-[11px] text-[#00ff88] font-bold whitespace-nowrap shrink-0">
+                        <span className="inline-block px-2.5 py-0.5 bg-[rgba(0,255,136,0.1)] border border-[rgba(0,255,136,0.3)] rounded-md text-[9px] md:text-[11px] text-[#00ff88] font-bold whitespace-nowrap shrink-0">
                             📍 {gateName}
                         </span>
-                        <span className={`inline-block px-2.5 py-0.5 rounded-xl text-[9px] md:text-[11px] font-bold border whitespace-nowrap shrink-0 ${
+                        <span className={`inline-block px-2.5 py-0.5 rounded-md text-[9px] md:text-[11px] font-bold border whitespace-nowrap shrink-0 ${
                             scannerMode === "camera"
                                 ? "bg-purple-500/10 border-purple-500/30 text-purple-400"
                                 : "bg-blue-500/10 border-blue-500/30 text-blue-400"
                         }`}>
                             {scannerMode === "camera" ? "📸 FACE CAMERA" : "📱 QR CODE"}
                         </span>
-                        <p className="text-[10px] md:text-[11px] text-[rgba(255,255,255,0.45)] tracking-widest uppercase m-0 leading-none whitespace-nowrap shrink-0">
-                            Campus Outing System
-                        </p>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800/80 border border-slate-700/80 text-[8.5px] md:text-[10px] font-mono text-cyan-300 font-bold tracking-normal whitespace-nowrap shrink-0 shadow-xs" title={`Unique Hardware Terminal ID: ${terminalDeviceId}`}>
+                        <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700/80 text-[8.5px] md:text-[10px] font-mono text-cyan-300 font-bold tracking-normal whitespace-nowrap shrink-0 shadow-xs"
+                            title={
+                                !mounted
+                                    ? "Detecting terminal identity..."
+                                    : terminalComputerName
+                                        ? `Windows PC: ${terminalComputerName} • Motherboard Hardware UUID: ${terminalDeviceId}`
+                                        : `Browser Session ID (Open via Desktop App for Motherboard UUID): ${terminalDeviceId}`
+                            }
+                        >
                             <span>🖥️</span>
-                            <span>{terminalDeviceId}</span>
+                            <span className="text-slate-400 font-semibold">
+                                {!mounted ? "ID:" : terminalComputerName ? "UUID:" : "BROWSER:"}
+                            </span>
+                            <span>{mounted ? terminalDeviceId : "..."}</span>
                         </span>
                     </div>
 
                     {/* Mobile: Full-width clean single-line Campus Gate Pill right under GATEPASS */}
                     <div className="flex sm:hidden items-center gap-1.5 mt-1.5 w-full overflow-hidden">
-                        <span className="inline-block px-2 py-0.5 bg-[rgba(0,255,136,0.1)] border border-[rgba(0,255,136,0.3)] rounded-[5px] text-[8px] text-[#00ff88] font-bold truncate max-w-full">
+                        <span className="inline-block px-2 py-0.5 bg-[rgba(0,255,136,0.1)] border border-[rgba(0,255,136,0.3)] rounded-md text-[8px] text-[#00ff88] font-bold truncate max-w-full">
                             📍 {gateName}
                         </span>
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-slate-800/80 border border-slate-700/80 rounded-[5px] text-[7.5px] font-mono text-cyan-300 font-bold truncate">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-slate-800/80 border border-slate-700/80 rounded-md text-[7.5px] font-mono text-cyan-300 font-bold truncate">
                             <span>🖥️</span>
-                            <span>{terminalDeviceId}</span>
+                            <span>
+                                {!mounted
+                                    ? "ID: ..."
+                                    : terminalComputerName
+                                        ? `UUID: ${terminalDeviceId}`
+                                        : `BROWSER: ${terminalDeviceId}`}
+                            </span>
                         </span>
                     </div>
                 </div>
@@ -1642,6 +2055,9 @@ export default function GatepassView({
                                 cooldownMinutes={cooldownMinutes}
                                 onPassProcessed={(student, action) => {
                                     applyOptimisticGateUpdate(student, action);
+                                }}
+                                onPassRollback={() => {
+                                    fetchLiveData(false);
                                 }}
                             />
                         ) : qrData ? (
@@ -1818,8 +2234,15 @@ export default function GatepassView({
                                                 placeholder="Name, Reg or ERP ID..."
                                                 value={manualSearchId}
                                                 onChange={e => {
-                                                    setManualSearchId(e.target.value);
+                                                    const val = e.target.value;
+                                                    setManualSearchId(val);
                                                     setManualError("");
+                                                    const trimmed = val.trim();
+                                                    if (trimmed.length >= 2 && !isManualQueryInvalid(trimmed) && localRosterRef.current.length > 0) {
+                                                        setLocalSuggestions(searchLocalStudents(localRosterRef.current, trimmed, 6).map(enrichStudentWithLiveStatus));
+                                                    } else {
+                                                        setLocalSuggestions([]);
+                                                    }
                                                 }}
                                                 className="flex-1 min-w-0 bg-[#0a0f18] border border-white/10 rounded-xl sm:rounded-2xl px-3 sm:px-5 py-2 sm:py-3.5 text-xs sm:text-base font-bold text-white placeholder:text-white/20 focus:outline-none focus:border-blue-500 transition-all tracking-wide"
                                                 disabled={isProcessingManual}
@@ -1843,6 +2266,26 @@ export default function GatepassView({
                                                 {isProcessingManual ? "Searching..." : "FIND STUDENT"}
                                             </button>
                                         </div>
+
+                                        {localSuggestions.length > 0 && (
+                                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-emerald-400/80 mr-0.5">
+                                                    Instant ({localSuggestions.length}):
+                                                </span>
+                                                {localSuggestions.map((st: any) => (
+                                                    <button
+                                                        key={st._id || st.id || st.registrationId}
+                                                        type="button"
+                                                        onClick={() => openStudentProfileInstant(st, localSuggestions)}
+                                                        className="px-2 py-1 rounded-lg text-[9.5px] sm:text-[11px] font-bold bg-white/5 hover:bg-blue-600/30 border border-white/10 hover:border-blue-400 text-gray-200 hover:text-white transition-all cursor-pointer flex items-center gap-1.5"
+                                                    >
+                                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${st.studentStatus === "out" ? "bg-[#ff6b6b]" : "bg-[#00ff88]"}`} />
+                                                        <span>{st.name}</span>
+                                                        {st.registrationId ? <span className="text-blue-400 text-[9px]">{st.registrationId}</span> : null}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
 
                                         {manualError && (
                                             <div className="mt-2 text-red-400 text-xs font-bold text-center animate-shake">
@@ -1909,6 +2352,36 @@ export default function GatepassView({
                                                 </div>
                                             )}
                                         </div>
+
+                                        {manualMatches.length > 1 && !manualSuccess && (
+                                            <div className="mb-2 sm:mb-3 flex flex-wrap items-center gap-1.5">
+                                                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-1">
+                                                    Matches ({manualMatches.length}):
+                                                </span>
+                                                {manualMatches.map((m: any) => {
+                                                    const mKey = m._id || m.id || m.registrationId;
+                                                    const selectedKey = foundStudent?._id || foundStudent?.id || foundStudent?.registrationId;
+                                                    const isSelected = mKey === selectedKey;
+                                                    return (
+                                                        <button
+                                                            key={mKey}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setFoundStudent(m);
+                                                                setManualError("");
+                                                            }}
+                                                            className={`px-2 py-1 rounded-lg text-[9.5px] sm:text-[11px] font-bold border transition-all cursor-pointer ${
+                                                                isSelected
+                                                                    ? "bg-blue-600/30 border-blue-400 text-white"
+                                                                    : "bg-white/5 border-white/10 text-gray-300 hover:bg-white/10"
+                                                            }`}
+                                                        >
+                                                            {m.name} {m.registrationId ? `(${m.registrationId})` : ""}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
 
                                         {manualError && (
                                             <div className="mb-2 text-red-400 text-xs font-bold text-center">

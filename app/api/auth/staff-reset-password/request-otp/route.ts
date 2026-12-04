@@ -2,11 +2,17 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getTenantFromRequest } from "@/lib/tenant";
 import { sendMSG91_WidgetOTP } from "@/lib/msg91";
 import { otpCache } from "@/lib/otpCache";
 
 export async function POST(request: Request) {
   try {
+    const tenant = await getTenantFromRequest();
+    if (!tenant) {
+      return NextResponse.json({ success: false, error: "College / tenant not found." }, { status: 404 });
+    }
+
     const body = await request.json();
     const { role, hostelId, phoneNumber } = body;
 
@@ -27,7 +33,7 @@ export async function POST(request: Request) {
       }
 
       const hostel = await db.hostels.getById(hostelId);
-      if (!hostel) {
+      if (!hostel || (hostel.tenantId && hostel.tenantId !== tenant._id)) {
         return NextResponse.json({ success: false, error: "Selected hostel not found." }, { status: 404 });
       }
 
@@ -53,37 +59,35 @@ export async function POST(request: Request) {
       let registeredDeanPhone = (settings?.deanPhone || bankDetails?.deanPhone || "").replace(/\D/g, "");
       if (registeredDeanPhone.length > 10) registeredDeanPhone = registeredDeanPhone.slice(-10);
 
-      let isMatch = false;
-      if (registeredDeanPhone && registeredDeanPhone.length === 10) {
-        isMatch = cleanPhone === registeredDeanPhone;
-      } else {
-        let fallbackPhone = (bankDetails?.contactPhone || "").replace(/\D/g, "");
-        if (fallbackPhone.length > 10) fallbackPhone = fallbackPhone.slice(-10);
-        isMatch = cleanPhone === fallbackPhone;
-      }
+      let fallbackPhone = (bankDetails?.contactPhone || "").replace(/\D/g, "");
+      if (fallbackPhone.length > 10) fallbackPhone = fallbackPhone.slice(-10);
 
-      if (!isMatch) {
+      const effectivePhone =
+        registeredDeanPhone.length === 10
+          ? registeredDeanPhone
+          : fallbackPhone.length === 10
+            ? fallbackPhone
+            : "";
+
+      if (!effectivePhone || cleanPhone !== effectivePhone) {
         return NextResponse.json({
           success: false,
           error: `Mobile number +91 ${cleanPhone} does not match the registered Dean records.`
         }, { status: 400 });
       }
     } else if (role === "superadmin") {
+      if (tenant.slug !== "ogi") {
+        return NextResponse.json({
+          success: false,
+          error: "Super Admin password reset is only permitted from the primary platform portal."
+        }, { status: 403 });
+      }
       const settings = await db.settings.get();
       const bankDetails: any = settings?.universityBankDetails || {};
-      let registeredSuperAdminPhone = (settings?.superAdminPhone || bankDetails?.superAdminPhone || "").replace(/\D/g, "");
+      let registeredSuperAdminPhone = (settings?.superAdminPhone || bankDetails?.superAdminPhone || process.env.SUPERADMIN_PHONE || "").replace(/\D/g, "");
       if (registeredSuperAdminPhone.length > 10) registeredSuperAdminPhone = registeredSuperAdminPhone.slice(-10);
 
-      let isMatch = false;
-      if (registeredSuperAdminPhone && registeredSuperAdminPhone.length === 10) {
-        isMatch = cleanPhone === registeredSuperAdminPhone;
-      } else {
-        let fallbackPhone = (bankDetails?.contactPhone || "").replace(/\D/g, "");
-        if (fallbackPhone.length > 10) fallbackPhone = fallbackPhone.slice(-10);
-        isMatch = cleanPhone === fallbackPhone;
-      }
-
-      if (!isMatch) {
+      if (!registeredSuperAdminPhone || registeredSuperAdminPhone.length !== 10 || cleanPhone !== registeredSuperAdminPhone) {
         return NextResponse.json({
           success: false,
           error: `Mobile number +91 ${cleanPhone} does not match the registered Super Admin records.`
@@ -100,7 +104,7 @@ export async function POST(request: Request) {
       }, { status: 500 });
     }
 
-    const cacheKey = `staff_reset_${role}_${hostelId || "dean"}_${cleanPhone}`;
+    const cacheKey = `staff_reset_${tenant._id}_${role}_${hostelId || (role === "superadmin" ? "superadmin" : "dean")}_${cleanPhone}`;
     const expires = Date.now() + 5 * 60 * 1000; // 5 minutes validity
     otpCache.set(cacheKey, {
       reqId: smsResponse.reqId,

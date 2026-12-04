@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { uploadPhotoToR2 } from './r2Storage';
+import { getTenantFromRequest } from './tenant';
 
 const UPLOADS_BASE_DIR = path.join(process.cwd(), 'public', 'uploads');
 
@@ -49,7 +50,11 @@ export async function saveFileToRailway(
 
     const cleanFilename = `${filenameWithoutExt.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`;
     const cleanFolder = folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    const r2Key = `${cleanFolder}/${cleanFilename}`;
+    const tenant = await getTenantFromRequest().catch(() => null);
+    const tenantSlug = tenant?.slug ? String(tenant.slug).toLowerCase().replace(/[^a-z0-9-]/g, '') : '';
+    const r2Key = tenantSlug && !cleanFolder.startsWith('tenants/')
+        ? `tenants/${tenantSlug}/${cleanFolder}/${cleanFilename}`
+        : `${cleanFolder}/${cleanFilename}`;
 
     try {
         const r2Url = await uploadPhotoToR2(buffer, r2Key, contentType);

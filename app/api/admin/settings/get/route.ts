@@ -18,6 +18,7 @@ export async function GET(request: Request) {
                     subscriptionEndDate: true,
                     createdAt: true,
                     slug: true,
+                    campusCode: true,
                 }
             }).catch(e => {
                 console.error("Tenant lookup error in settings/get:", e);
@@ -39,6 +40,7 @@ export async function GET(request: Request) {
                 subscriptionEndDate: tenant?.subscriptionEndDate || null,
                 subscriptionStartDate: tenant?.createdAt || null,
                 slug: tenant?.slug || '',
+                campusCode: (tenant as any)?.campusCode || null,
                 contactName: bankDetails.contactName || '',
                 contactPhone: bankDetails.contactPhone || '',
                 totalHostelars: bankDetails.totalHostelars || '',

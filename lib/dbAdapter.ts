@@ -243,7 +243,7 @@ const filterTransactionForPrisma = (data: any) => {
 const filterNotificationForPrisma = (data: any) => {
     const rawData = data?.$set || data || {};
     const fields = [
-        'id', 'senderId', 'targetType', 'targetHostel', 'targetStudentId',
+        'id', 'tenantId', 'senderId', 'targetType', 'targetHostel', 'targetStudentId',
         'message', 'image', 'priority', 'expiresAt', 'acknowledgedBy'
     ];
     const filtered: any = {};
@@ -596,6 +596,7 @@ export const mapNotificationToCamelCase = (n: any) => {
     return {
         id: n._id || n.id,
         _id: n._id || n.id,
+        tenantId: n.tenant_id || n.tenantId,
         senderId: n.sender_id || n.senderId,
         targetType: n.target_type || n.targetType,
         targetHostel: n.target_hostel || n.targetHostel,
@@ -717,8 +718,10 @@ export const db = {
 
     pushSubscription: {
         create: async (subData: any) => {
-            const data = await prisma.pushSubscription.create({
+            const tenantId = subData.tenantId || (await getCurrentTenantId().catch(() => null)) || null;
+            const data = await (prisma.pushSubscription as any).create({
                 data: {
+                    tenantId,
                     userId: subData.userId,
                     userType: subData.userType,
                     subscription: subData.subscription
@@ -727,20 +730,31 @@ export const db = {
             return data;
         },
         findMany: async (query: any) => {
+            const tenantId = query?.tenantId || (await getCurrentTenantId().catch(() => null)) || null;
+            const whereClause: any = { ...(query || {}) };
+            if (tenantId) {
+                whereClause.tenantId = tenantId;
+            }
             const data = await prisma.pushSubscription.findMany({
-                where: query
+                where: whereClause
             });
             return data;
         },
         deleteMany: async (query: any) => {
+            const tenantId = query?.tenantId || (await getCurrentTenantId().catch(() => null)) || null;
             const whereClause: any = {};
             if (query.userId) whereClause.userId = query.userId;
             if (query.userType) whereClause.userType = query.userType;
             if (query.id) whereClause.id = query.id;
+            if (tenantId && Object.keys(whereClause).length > 0 && !query.id) {
+                whereClause.tenantId = tenantId;
+            }
 
             if (query.endpoint) {
                 try {
-                    const allSubs = await prisma.pushSubscription.findMany();
+                    const allSubs = await prisma.pushSubscription.findMany({
+                        where: tenantId ? ({ tenantId } as any) : undefined
+                    });
                     const matched = allSubs.filter((s: any) => s.subscription && (s.subscription as any).endpoint === query.endpoint).map((s: any) => s.id);
                     if (matched.length > 0) {
                         await prisma.pushSubscription.deleteMany({
@@ -761,25 +775,18 @@ export const db = {
 
     settings: {
         get: async () => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const tenantKey = `PRISMA_${tenantId || 'default'}`;
+            const tenantKey = `PRISMA_${tenantId}`;
             const now = Date.now();
             const cached = cachedSettingsMap.get(tenantKey);
             if (cached && cached.expiresAt > now) {
                 return cached.data;
             }
 
-            let data = await prisma.adminSettings.findFirst({
-                where: tenantId ? { tenantId } : undefined
+            const data = await prisma.adminSettings.findFirst({
+                where: { tenantId }
             });
-
-            if (!data && tenantId) {
-                data = await prisma.adminSettings.findFirst();
-            }
 
             const result = data ? mapSettingsToCamelCase(data) : null;
             if (result) {
@@ -790,14 +797,11 @@ export const db = {
 
         update: async (updateData: any) => {
             clearSettingsCache();
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const prismaData = { ...filterSettingsForPrisma(updateData), tenantId };
             const existing = await prisma.adminSettings.findFirst({
-                where: tenantId ? { tenantId } : undefined
+                where: { tenantId }
             });
 
             if (!existing) {
@@ -812,25 +816,6 @@ export const db = {
                 data: prismaData
             });
 
-            // If updating attendance times, sync all adminSettings records to maintain global attendance schedule consistency
-            if (updateData.attendanceStartTime || updateData.attendanceEndTime) {
-                const syncData: any = {};
-                if (updateData.attendanceStartTime) syncData.attendanceStartTime = updateData.attendanceStartTime;
-                if (updateData.attendanceEndTime) syncData.attendanceEndTime = updateData.attendanceEndTime;
-                await prisma.adminSettings.updateMany({
-                    data: syncData
-                });
-            }
-
-            // Sync notificationSettings (including gatepassGates) across all records to prevent tenant-id mismatch
-            if (updateData.notificationSettings) {
-                await prisma.adminSettings.updateMany({
-                    data: {
-                        notificationSettings: updateData.notificationSettings
-                    }
-                });
-            }
-
             return mapSettingsToCamelCase(data);
         }
     },
@@ -838,6 +823,7 @@ export const db = {
     students: {
         getById: async (id: string, useSupabaseOverride = false) => {
             if (!id || typeof id !== 'string') return null;
+            const tenantId = await getTenantIdOrThrow();
             const cleanId = id.trim();
             const searchOR: any[] = [
                 { id: cleanId },
@@ -851,57 +837,29 @@ export const db = {
                 { name: { equals: cleanId, mode: 'insensitive' } }
             ];
 
-            let student = null;
-            try {
-                const tenantId = await getTenantIdOrThrow();
-                student = await prisma.student.findFirst({
-                    where: {
-                        tenantId,
-                        OR: searchOR
-                    }
-                });
-            } catch (e) {}
-
-            if (!student) {
-                student = await prisma.student.findFirst({
-                    where: {
-                        OR: searchOR
-                    }
-                });
-            }
+            const student = await prisma.student.findFirst({
+                where: {
+                    tenantId,
+                    OR: searchOR
+                }
+            });
             return student ? mapStudentToCamelCase(student) : null;
         },
 
         getByCredentialId: async (credentialId: string) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
-
-            let data: any[] = [];
-            if (tenantId) {
-                data = await prisma.$queryRawUnsafe<any[]>(
-                    `SELECT * FROM students WHERE tenant_id = $1::uuid AND web_authn_credentials::jsonb @> $2::jsonb LIMIT 1`,
-                    tenantId,
-                    JSON.stringify([{ credentialID: credentialId }])
-                );
-            }
-            if (!data || data.length === 0) {
-                data = await prisma.$queryRawUnsafe<any[]>(
-                    `SELECT * FROM students WHERE web_authn_credentials::jsonb @> $1::jsonb LIMIT 1`,
-                    JSON.stringify([{ credentialID: credentialId }])
-                );
-            }
+            const tenantId = await getTenantIdOrThrow();
+            const data = await prisma.$queryRawUnsafe<any[]>(
+                `SELECT * FROM students WHERE tenant_id = $1::uuid AND web_authn_credentials::jsonb @> $2::jsonb LIMIT 1`,
+                tenantId,
+                JSON.stringify([{ credentialID: credentialId }])
+            );
             return data && data.length > 0 ? mapStudentToCamelCase(data[0]) : null;
         },
 
         findOne: async (filter: any, options: { minimal?: boolean } = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            // ⚡ FAST-PATH: Direct unique index seek (sub-millisecond)
+            // ⚡ FAST-PATH: Direct unique index seek (sub-millisecond) strictly verified against tenantId
             try {
                 let s = null;
                 if (filter.firebaseUID || filter.firebaseUid) {
@@ -912,12 +870,13 @@ export const db = {
                     s = await prisma.student.findUnique({ where: { id: idVal } });
                 } else if (filter.registrationId) {
                     const reg = String(filter.registrationId).trim();
-                    s = await prisma.student.findUnique({ where: { registrationId: reg } });
+                    s = await prisma.student.findFirst({ where: { tenantId, registrationId: { equals: reg, mode: 'insensitive' } } });
                 } else if (filter.email) {
                     const cleanEmail = String(filter.email).toLowerCase().trim();
                     s = await prisma.student.findUnique({ where: { email: cleanEmail } });
                 }
-                if (s && (!tenantId || s.tenantId === tenantId)) {
+                if (s) {
+                    if (s.tenantId !== tenantId) return null;
                     const mapped: any = mapStudentToCamelCase(s);
                     if (mapped && options.minimal) {
                         delete mapped.faceDescriptor;
@@ -970,23 +929,14 @@ export const db = {
                 searchOR.push({ erpId: { equals: erp, mode: 'insensitive' } }, { erpInformation: { equals: erp, mode: 'insensitive' } });
             }
 
-            let student: any = null;
-            if (tenantId && searchOR.length > 0) {
-                student = await prisma.student.findFirst({
-                    where: {
-                        tenantId,
-                        OR: searchOR
-                    }
-                });
-            }
+            if (searchOR.length === 0) return null;
 
-            if (!student && searchOR.length > 0) {
-                student = await prisma.student.findFirst({
-                    where: {
-                        OR: searchOR
-                    }
-                });
-            }
+            const student = await prisma.student.findFirst({
+                where: {
+                    tenantId,
+                    OR: searchOR
+                }
+            });
 
             if (!student) return null;
             const mapped: any = mapStudentToCamelCase(student);
@@ -1064,13 +1014,9 @@ export const db = {
         },
 
         list: async (filter: any = {}, options: { light?: boolean; limit?: number; offset?: number; select?: string; includeBiometrics?: boolean } = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.id) {
                 if (Array.isArray(filter.id)) {
                     whereClause.id = { in: filter.id };
@@ -1191,29 +1137,13 @@ export const db = {
             };
 
 
-            let students = await prisma.student.findMany({
+            const students = await prisma.student.findMany({
                 where: whereClause,
                 select: selectFields,
                 take: options.limit || undefined,
                 skip: options.offset || undefined,
                 orderBy: { name: 'asc' }
             });
-
-            // Fallback: If tenantId was supplied but produced 0 results, check if students exist globally
-            if (students.length === 0 && tenantId) {
-                const countGlobal = await prisma.student.count();
-                if (countGlobal > 0) {
-                    const fallbackWhere = { ...whereClause };
-                    delete fallbackWhere.tenantId;
-                    students = await prisma.student.findMany({
-                        where: fallbackWhere,
-                        select: selectFields,
-                        take: options.limit || undefined,
-                        skip: options.offset || undefined,
-                        orderBy: { name: 'asc' }
-                    });
-                }
-            }
 
             return students.map(mapStudentToCamelCase);
         },
@@ -1227,10 +1157,7 @@ export const db = {
         },
 
         save: async (firebaseUID: string, updateData: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const existing = await db.students.findOne({
                 firebaseUID,
@@ -1252,7 +1179,7 @@ export const db = {
                 const prismaData = {
                     ...filterStudentForPrisma(updateData),
                     id,
-                    tenantId: updateData.tenantId || tenantId,
+                    tenantId,
                     firebaseUid: firebaseUID || updateData.firebaseUid || updateData.firebaseUID || id
                 };
                 const created = await prisma.student.create({
@@ -1263,16 +1190,13 @@ export const db = {
         },
 
         create: async (studentData: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const id = studentData.id || studentData._id || crypto.randomUUID();
             const prismaData = {
                 ...filterStudentForPrisma(studentData),
                 id,
-                tenantId: studentData.tenantId || tenantId
+                tenantId
             };
 
             const student = await prisma.student.create({
@@ -1283,15 +1207,17 @@ export const db = {
         },
 
         update: async (id: string, updateData: any) => {
+            const tenantId = await getTenantIdOrThrow();
             const prismaData = filterStudentForPrisma(updateData, true);
             let targetId = id;
 
-            const existing = await prisma.student.findUnique({ where: { id } }).catch(() => null);
+            const existing = await prisma.student.findFirst({ where: { id, tenantId } }).catch(() => null);
             if (!existing) {
                 const found = await db.students.getById(id);
-                if (found) {
-                    targetId = found.id || found._id;
+                if (!found) {
+                    throw new Error("Student not found in this tenant");
                 }
+                targetId = found.id || found._id;
             }
 
             const student = await prisma.student.update({
@@ -1319,13 +1245,9 @@ export const db = {
         },
 
         bulkUpdate: async (filter: any = {}, updateData: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.ids && Array.isArray(filter.ids)) whereClause.id = { in: filter.ids };
             if (filter.hostelName) whereClause.hostelName = filter.hostelName;
 
@@ -1338,11 +1260,15 @@ export const db = {
         },
 
         delete: async (id: string) => {
+            const tenantId = await getTenantIdOrThrow();
             let targetId = id;
-            const existing = await prisma.student.findUnique({ where: { id } }).catch(() => null);
+            const existing = await prisma.student.findFirst({ where: { id, tenantId } }).catch(() => null);
             if (!existing) {
                 const found = await db.students.getById(id);
-                if (found) targetId = found.id || found._id;
+                if (!found) {
+                    throw new Error("Student not found in this tenant");
+                }
+                targetId = found.id || found._id;
             }
             await prisma.student.delete({
                 where: { id: targetId }
@@ -1360,13 +1286,9 @@ export const db = {
         },
 
         deleteMany: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.hostelName) whereClause.hostelName = filter.hostelName;
             if (filter.id && filter.id.$in) whereClause.id = { in: filter.id.$in };
             if (filter._id && filter._id.$in) whereClause.id = { in: filter._id.$in };
@@ -1376,13 +1298,9 @@ export const db = {
         },
 
         countDocuments: async (filter: any = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.hostelName) whereClause.hostelName = filter.hostelName;
             if (filter.studentStatus) whereClause.studentStatus = filter.studentStatus;
 
@@ -1394,17 +1312,14 @@ export const db = {
         },
 
         bulkWrite: async (operations: any[]) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             let count = 0;
             for (const op of operations) {
                 if (op.updateOne) {
                     const filter = op.updateOne.filter;
                     const update = filterStudentForPrisma(op.updateOne.update, true);
-                    const whereClause: any = { ...(tenantId ? { tenantId } : {}) };
+                    const whereClause: any = { tenantId };
                     if (filter.id) whereClause.id = filter.id;
                     else if (filter._id) whereClause.id = filter._id;
                     else if (filter.firebaseUID) whereClause.firebaseUid = filter.firebaseUID;
@@ -1418,7 +1333,7 @@ export const db = {
                     const data = {
                         ...filterStudentForPrisma(op.insertOne.document),
                         id: crypto.randomUUID(),
-                        tenantId: tenantId || op.insertOne.document.tenantId
+                        tenantId
                     };
                     await prisma.student.create({ data });
                     count++;
@@ -1428,12 +1343,9 @@ export const db = {
         },
 
         audit: async (action: string) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = tenantId ? { tenantId } : {};
+            const whereClause: any = { tenantId };
 
             if (action === "face-audit") {
                 const totalCount = await prisma.student.count({ where: whereClause });
@@ -1636,24 +1548,21 @@ export const db = {
     attendance: {
         mark: async (attendanceData: any) => {
             const sid = attendanceData.studentId;
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const finalData = { ...filterAttendanceForPrisma(attendanceData), tenantId };
             if (!finalData.id) finalData.id = crypto.randomUUID();
 
             // ⚡ PARALLEL WRITES: Execute student sync, gatePass sync, and attendance record creation concurrently
             const studentSyncPromise = prisma.student.updateMany({
-                where: { id: sid, ...(tenantId ? { tenantId } : {}) },
+                where: { id: sid, tenantId },
                 data: { studentStatus: 'in' }
             }).catch(err => {
                 console.warn("⚠️ Post-attendance student sync update warning:", err?.message);
             });
 
             const gatePassSyncPromise = prisma.gatePass.updateMany({
-                where: { studentId: sid, status: 'out', ...(tenantId ? { tenantId } : {}) },
+                where: { studentId: sid, status: 'out', tenantId },
                 data: { status: 'in', checkInIstTime: attendanceData.istTime, qrTokenUsedIn: 'ATTENDANCE_OVERRIDE' }
             }).catch(err => {
                 console.warn("⚠️ Post-attendance gatepass sync update warning:", err?.message);
@@ -1664,7 +1573,7 @@ export const db = {
             }).catch(async (createErr: any) => {
                 if (createErr.code === 'P2002') {
                     const updated = await prisma.attendance.updateMany({
-                        where: { studentId: sid, date: attendanceData.date },
+                        where: { studentId: sid, date: attendanceData.date, tenantId },
                         data: finalData
                     });
                     return { success: true, updated };
@@ -1682,21 +1591,18 @@ export const db = {
         },
 
         markBulk: async (records: any[]) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             let count = 0;
             for (const item of records) {
                 const finalData = {
                     ...filterAttendanceForPrisma(item),
                     id: item.id || item._id || crypto.randomUUID(),
-                    tenantId: tenantId || item.tenantId
+                    tenantId
                 };
                 await prisma.attendance.create({ data: finalData }).catch(async () => {
                     await prisma.attendance.updateMany({
-                        where: { studentId: item.studentId, date: item.date },
+                        where: { studentId: item.studentId, date: item.date, tenantId },
                         data: finalData
                     });
                 });
@@ -1706,14 +1612,11 @@ export const db = {
         },
 
         unmarkBulk: async (studentIds: string[], date: string) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const res = await prisma.attendance.deleteMany({
                 where: {
-                    ...(tenantId ? { tenantId } : {}),
+                    tenantId,
                     studentId: { in: studentIds },
                     date
                 }
@@ -1722,14 +1625,11 @@ export const db = {
         },
 
         checkToday: async (studentId: string, date: string) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const record = await prisma.attendance.findFirst({
                 where: {
-                    ...(tenantId ? { tenantId } : {}),
+                    tenantId,
                     studentId,
                     date
                 }
@@ -1738,13 +1638,9 @@ export const db = {
         },
 
         summary: async (date: string) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = { date };
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { date, tenantId };
 
             const records = await prisma.attendance.findMany({
                 where: whereClause,
@@ -1775,20 +1671,17 @@ export const db = {
         },
 
         getById: async (id: string) => {
-            const record = await prisma.attendance.findUnique({
-                where: { id }
+            const tenantId = await getTenantIdOrThrow();
+            const record = await prisma.attendance.findFirst({
+                where: { id, tenantId }
             });
             return record ? mapAttendanceToCamelCase(record) : null;
         },
 
         findOne: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.studentId) whereClause.studentId = filter.studentId;
             if (filter.date) whereClause.date = filter.date;
             if (filter.firebaseUID) whereClause.firebaseUid = filter.firebaseUID;
@@ -1800,13 +1693,9 @@ export const db = {
         },
 
         list: async (filter: any = {}, options: { limit?: number; offset?: number } = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.studentId) whereClause.studentId = filter.studentId;
             if (filter.date) whereClause.date = filter.date;
             if (filter.hostelName && filter.hostelName !== 'all') {
@@ -1840,10 +1729,7 @@ export const db = {
         },
 
         upsert: async (filter: any, attendanceData: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const data = {
                 ...filterAttendanceForPrisma(attendanceData),
@@ -1852,7 +1738,7 @@ export const db = {
 
             const existing = await prisma.attendance.findFirst({
                 where: {
-                    ...(tenantId ? { tenantId } : {}),
+                    tenantId,
                     studentId: filter.studentId || data.studentId,
                     date: filter.date || data.date
                 }
@@ -1873,6 +1759,9 @@ export const db = {
         },
 
         update: async (id: string, updateData: any) => {
+            const tenantId = await getTenantIdOrThrow();
+            const existing = await prisma.attendance.findFirst({ where: { id, tenantId } });
+            if (!existing) throw new Error("Attendance record not found in this tenant");
             const prismaData = filterAttendanceForPrisma(updateData);
             const record = await prisma.attendance.update({
                 where: { id },
@@ -1882,15 +1771,12 @@ export const db = {
         },
 
         updateOne: async (filter: any, updateData: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const prismaData = filterAttendanceForPrisma(updateData);
             await prisma.attendance.updateMany({
                 where: {
-                    ...(tenantId ? { tenantId } : {}),
+                    tenantId,
                     studentId: filter.studentId,
                     date: filter.date
                 },
@@ -1900,17 +1786,15 @@ export const db = {
         },
 
         delete: async (id: string) => {
-            await prisma.attendance.delete({ where: { id } });
+            const tenantId = await getTenantIdOrThrow();
+            await prisma.attendance.deleteMany({ where: { id, tenantId } });
             return true;
         },
 
         deleteMany: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = { ...(tenantId ? { tenantId } : {}) };
+            const whereClause: any = { tenantId };
             if (filter.studentId) whereClause.studentId = filter.studentId;
             if (filter.date) whereClause.date = filter.date;
             if (filter.hostelName) whereClause.hostelName = filter.hostelName;
@@ -1920,12 +1804,9 @@ export const db = {
         },
 
         countDocuments: async (filter: any = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = { ...(tenantId ? { tenantId } : {}) };
+            const whereClause: any = { tenantId };
             if (filter.date) whereClause.date = filter.date;
             if (filter.hostelName) whereClause.hostelName = filter.hostelName;
             if (filter.status) whereClause.status = filter.status;
@@ -1936,18 +1817,11 @@ export const db = {
 
     hostels: {
         getAll: async () => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            let records = await prisma.hostel.findMany({
-                where: tenantId ? { tenantId } : undefined
+            const records = await prisma.hostel.findMany({
+                where: { tenantId }
             });
-
-            if (records.length === 0 && tenantId) {
-                records = await prisma.hostel.findMany();
-            }
 
             return records.map(h => ({
                 id: h.id,
@@ -1968,8 +1842,11 @@ export const db = {
         },
 
         getById: async (id: string) => {
+            const tenantId = await getTenantIdOrThrow();
             const h = await prisma.hostel.findFirst({
-                where: isUuidString(id) ? { id } : { name: { equals: id, mode: 'insensitive' } }
+                where: isUuidString(id)
+                    ? { id, tenantId }
+                    : { name: { equals: id, mode: 'insensitive' }, tenantId }
             });
             if (!h) return null;
             return {
@@ -1991,8 +1868,9 @@ export const db = {
         },
 
         getByName: async (name: string) => {
+            const tenantId = await getTenantIdOrThrow();
             const h = await prisma.hostel.findFirst({
-                where: { name: { equals: name, mode: 'insensitive' } }
+                where: { name: { equals: name, mode: 'insensitive' }, tenantId }
             });
             if (!h) return null;
             return {
@@ -2014,14 +1892,16 @@ export const db = {
         },
 
         find: async (filter: any = {}) => {
+            const tenantId = await getTenantIdOrThrow();
             const records = await prisma.hostel.findMany({
-                where: filter
+                where: { ...filter, tenantId }
             });
             return records;
         },
 
         findOne: async (filter: any) => {
-            const whereClause: any = {};
+            const tenantId = await getTenantIdOrThrow();
+            const whereClause: any = { tenantId };
             if (filter.name) whereClause.name = { equals: filter.name, mode: 'insensitive' };
             if (filter.id) whereClause.id = filter.id;
 
@@ -2032,25 +1912,25 @@ export const db = {
         },
 
         create: async (hostelData: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const data = {
                 ...filterHostelForPrisma(hostelData),
                 id: crypto.randomUUID(),
-                tenantId: hostelData.tenantId || tenantId
+                tenantId
             };
             const record = await prisma.hostel.create({ data });
             return record;
         },
 
         update: async (idOrName: string, updateData: any) => {
+            const tenantId = await getTenantIdOrThrow();
             const prismaData = filterHostelForPrisma(updateData);
             const isUuid = isUuidString(idOrName);
             const existing = await prisma.hostel.findFirst({
-                where: isUuid ? { id: idOrName } : { name: { equals: idOrName, mode: 'insensitive' } }
+                where: isUuid
+                    ? { id: idOrName, tenantId }
+                    : { name: { equals: idOrName, mode: 'insensitive' }, tenantId }
             });
             if (!existing) return null;
 
@@ -2062,13 +1942,10 @@ export const db = {
         },
 
         bulkUpdate: async (filter: any = {}, updateData: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const prismaData = filterHostelForPrisma(updateData);
-            const whereClause: any = { ...(tenantId ? { tenantId } : {}) };
+            const whereClause: any = { tenantId };
             if (filter.name) whereClause.name = filter.name;
 
             const res = await prisma.hostel.updateMany({
@@ -2079,9 +1956,12 @@ export const db = {
         },
 
         delete: async (idOrName: string) => {
+            const tenantId = await getTenantIdOrThrow();
             const isUuid = isUuidString(idOrName);
             const existing = await prisma.hostel.findFirst({
-                where: isUuid ? { id: idOrName } : { name: { equals: idOrName, mode: 'insensitive' } }
+                where: isUuid
+                    ? { id: idOrName, tenantId }
+                    : { name: { equals: idOrName, mode: 'insensitive' }, tenantId }
             });
             if (existing) {
                 await prisma.hostel.delete({ where: { id: existing.id } });
@@ -2090,27 +1970,25 @@ export const db = {
         },
 
         deleteMany: async (filter: any) => {
-            await prisma.hostel.deleteMany({ where: filter });
+            const tenantId = await getTenantIdOrThrow();
+            await prisma.hostel.deleteMany({ where: { ...filter, tenantId } });
             return true;
         }
     },
 
     gatePasses: {
         getById: async (id: string) => {
-            const record = await prisma.gatePass.findUnique({
-                where: { id }
+            const tenantId = await getTenantIdOrThrow();
+            const record = await prisma.gatePass.findFirst({
+                where: { id, tenantId }
             });
             return record ? mapGatePassToCamelCase(record) : null;
         },
 
         findOne: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.studentId) whereClause.studentId = filter.studentId;
             if (filter.status) whereClause.status = filter.status;
             if (filter.firebaseUID) whereClause.firebaseUid = filter.firebaseUID;
@@ -2127,13 +2005,9 @@ export const db = {
         },
 
         list: async (filter: any = {}, options: { page?: number; limit?: number; offset?: number; countOnly?: boolean; skipCount?: boolean; sortField?: string; sortOrder?: 'asc' | 'desc'; populate?: boolean; light?: boolean } = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
 
             // ⚡ DIRECT INDEXED SEEK: Use direct indexed columns on gate_passes instead of heavy OR joins
             if (filter.studentId) {
@@ -2278,7 +2152,7 @@ export const db = {
                                     homeState: true,
                                     studentStatus: true,
                                     profilePicture: true,
-                                    dynamicFields: true
+                                    ...(!options.light ? { dynamicFields: true } : {})
                                 }
                             }
                         }
@@ -2311,7 +2185,7 @@ export const db = {
                 } catch (e) {}
             }
             if (!tenantId) {
-                tenantId = "26739d24-0214-409b-aa81-42e628e88c2b";
+                throw new Error("Multi-Tenant Context Missing for GatePass creation");
             }
 
             const filteredPrisma = filterGatePassForPrisma(gatePassData);
@@ -2326,6 +2200,9 @@ export const db = {
         },
 
         update: async (id: string, updateData: any) => {
+            const tenantId = await getTenantIdOrThrow();
+            const existing = await prisma.gatePass.findFirst({ where: { id, tenantId } });
+            if (!existing) throw new Error("GatePass not found in this tenant");
             const prismaData = filterGatePassForPrisma(updateData);
             const record = await prisma.gatePass.update({
                 where: { id },
@@ -2335,40 +2212,34 @@ export const db = {
         },
 
         updateOne: async (filter: any, updateData: any) => {
+            const tenantId = await getTenantIdOrThrow();
             const prismaData = filterGatePassForPrisma(updateData);
             await prisma.gatePass.updateMany({
-                where: filter,
+                where: { ...filter, tenantId },
                 data: prismaData
             });
             return true;
         },
 
         delete: async (id: string) => {
-            await prisma.gatePass.delete({ where: { id } });
+            const tenantId = await getTenantIdOrThrow();
+            await prisma.gatePass.deleteMany({ where: { id, tenantId } });
             return true;
         },
 
         deleteMany: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = { ...filter };
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { ...filter, tenantId };
 
             const res = await prisma.gatePass.deleteMany({ where: whereClause });
             return { deletedCount: res.count };
         },
 
         countDocuments: async (filter: any = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = { ...filter };
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { ...filter, tenantId };
 
             return await prisma.gatePass.count({ where: whereClause });
         },
@@ -2418,13 +2289,9 @@ export const db = {
 
     fieldEnforcement: {
         find: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.tenantId = tenantId;
+            const whereClause: any = { tenantId };
             if (filter.hostelName) {
                 if (typeof filter.hostelName === 'object' && filter.hostelName.$regex) {
                     const pattern = filter.hostelName.$regex.replace(/^\^|\$$/g, '');
@@ -2439,23 +2306,20 @@ export const db = {
         },
 
         findOneAndUpdate: async (filter: any, update: any, options: { upsert?: boolean; new?: boolean } = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const prismaData = filterFieldEnforcementForPrisma(update.$set || update);
             const hostelName = filter.hostelName?.$regex ? filter.hostelName.$regex.replace(/^\^|\$$/g, '') : (typeof filter.hostelName === 'string' ? filter.hostelName : null);
 
             if (!hostelName) return null;
 
-            const globalExisting = await prisma.fieldEnforcement.findFirst({
-                where: { hostelName: { equals: hostelName, mode: 'insensitive' } }
+            const existing = await prisma.fieldEnforcement.findFirst({
+                where: { tenantId, hostelName: { equals: hostelName, mode: 'insensitive' } }
             });
 
-            if (globalExisting) {
+            if (existing) {
                 const data = await prisma.fieldEnforcement.update({
-                    where: { id: globalExisting.id },
+                    where: { id: existing.id },
                     data: { ...prismaData, tenantId }
                 });
                 return mapFieldEnforcementToCamelCase(data);
@@ -2474,11 +2338,12 @@ export const db = {
         },
 
         findOneAndDelete: async (filter: any) => {
+            const tenantId = await getTenantIdOrThrow();
             const hostelName = filter.hostelName?.$regex ? filter.hostelName.$regex.replace(/^\^|\$$/g, '') : (typeof filter.hostelName === 'string' ? filter.hostelName : null);
             if (!hostelName) return null;
 
             const existing = await prisma.fieldEnforcement.findFirst({
-                where: { hostelName: { equals: hostelName, mode: 'insensitive' } }
+                where: { tenantId, hostelName: { equals: hostelName, mode: 'insensitive' } }
             });
             if (existing) {
                 await prisma.fieldEnforcement.delete({ where: { id: existing.id } });
@@ -2487,15 +2352,17 @@ export const db = {
         },
 
         deleteMany: async (filter: any) => {
-            await prisma.fieldEnforcement.deleteMany({ where: filter });
+            const tenantId = await getTenantIdOrThrow();
+            await prisma.fieldEnforcement.deleteMany({ where: { ...filter, tenantId } });
             return true;
         }
     },
 
     notifications: {
         list: async (filters: any = {}, options: { limit?: number } = {}) => {
+            const tenantId = await getTenantIdOrThrow();
             const limit = options.limit || 50;
-            const whereClause: any = {};
+            const whereClause: any = { tenantId };
 
             if (filters.$or) {
                 whereClause.OR = filters.$or.map((part: any) => {
@@ -2527,7 +2394,7 @@ export const db = {
 
             const students = studentIds.length > 0
                 ? await prisma.student.findMany({
-                    where: { id: { in: studentIds } },
+                    where: { tenantId, id: { in: studentIds } },
                     select: { id: true, name: true, registrationId: true }
                 })
                 : [];
@@ -2548,23 +2415,30 @@ export const db = {
         },
 
         getById: async (id: string) => {
-            const record = await prisma.notification.findUnique({
-                where: { id }
+            const tenantId = await getTenantIdOrThrow();
+            const record = await prisma.notification.findFirst({
+                where: { id, tenantId }
             });
             return record ? mapNotificationToCamelCase(record) : null;
         },
 
         create: async (data: any) => {
+            const tenantId = await getTenantIdOrThrow();
             const prismaData = {
                 ...filterNotificationForPrisma(data),
-                id: crypto.randomUUID()
+                id: crypto.randomUUID(),
+                tenantId
             };
             const record = await prisma.notification.create({ data: prismaData });
             return mapNotificationToCamelCase(record);
         },
 
         update: async (id: string, data: any) => {
+            const tenantId = await getTenantIdOrThrow();
+            const existing = await prisma.notification.findFirst({ where: { id, tenantId } });
+            if (!existing) throw new Error("Notification not found in this tenant");
             const prismaData = filterNotificationForPrisma(data);
+            delete prismaData.tenantId;
             const record = await prisma.notification.update({
                 where: { id },
                 data: prismaData
@@ -2573,12 +2447,14 @@ export const db = {
         },
 
         delete: async (id: string) => {
-            await prisma.notification.delete({ where: { id } });
+            const tenantId = await getTenantIdOrThrow();
+            await prisma.notification.deleteMany({ where: { id, tenantId } });
             return true;
         },
 
         acknowledge: async (notificationId: string, studentId: string) => {
-            const notif = await prisma.notification.findUnique({ where: { id: notificationId } });
+            const tenantId = await getTenantIdOrThrow();
+            const notif = await prisma.notification.findFirst({ where: { id: notificationId, tenantId } });
             if (!notif) return null;
 
             const acknowledged = Array.isArray(notif.acknowledgedBy) ? (notif.acknowledgedBy as any[]) : [];
@@ -2593,7 +2469,8 @@ export const db = {
         },
 
         deleteMany: async (filter: any) => {
-            const whereClause: any = {};
+            const tenantId = await getTenantIdOrThrow();
+            const whereClause: any = { tenantId };
             if (filter.id) whereClause.id = filter.id;
             if (filter._id) whereClause.id = filter._id;
             if (filter.createdAt) {
@@ -2614,16 +2491,12 @@ export const db = {
 
     transactions: {
         list: async (filters: any = {}, options: { limit?: number } = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const limit = options.limit || 100;
-            const whereClause: any = {};
-            if (tenantId) {
-                whereClause.student = { tenantId };
-            }
+            const whereClause: any = {
+                student: { tenantId }
+            };
 
             if (filters.status && filters.status !== 'all') whereClause.status = filters.status;
             if (filters.studentId) whereClause.studentId = filters.studentId;
@@ -2663,13 +2536,9 @@ export const db = {
         },
 
         findOne: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) whereClause.student = { tenantId };
+            const whereClause: any = { student: { tenantId } };
             if (filter.utrNumber) whereClause.utrNumber = filter.utrNumber;
             if (filter.status && filter.status.$ne) whereClause.status = { not: filter.status.$ne };
             if (filter.status && typeof filter.status === 'string') whereClause.status = filter.status;
@@ -2681,6 +2550,11 @@ export const db = {
         },
 
         update: async (id: string, updateData: any) => {
+            const tenantId = await getTenantIdOrThrow();
+            const existing = await prisma.transaction.findFirst({
+                where: { id, student: { tenantId } }
+            });
+            if (!existing) throw new Error("Transaction not found in this tenant");
             const prismaData = filterTransactionForPrisma(updateData.$set || updateData);
             const data = await prisma.transaction.update({
                 where: { id },
@@ -2690,14 +2564,16 @@ export const db = {
         },
 
         findById: async (id: string) => {
-            const record = await prisma.transaction.findUnique({
-                where: { id }
+            const tenantId = await getTenantIdOrThrow();
+            const record = await prisma.transaction.findFirst({
+                where: { id, student: { tenantId } }
             });
             return record ? mapTransactionToCamelCase(record) : null;
         },
 
         delete: async (id: string) => {
-            await prisma.transaction.delete({ where: { id } });
+            const tenantId = await getTenantIdOrThrow();
+            await prisma.transaction.deleteMany({ where: { id, student: { tenantId } } });
             return true;
         },
 
@@ -2715,16 +2591,10 @@ export const db = {
 
     permissions: {
         list: async (filters: any = {}, options: { limit?: number; offset?: number; populate?: boolean; skipCount?: boolean; countOnly?: boolean } = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
             const whereClause: any = {};
-            const andConditions: any[] = [];
-            if (tenantId) {
-                andConditions.push({ student: { tenantId } });
-            }
+            const andConditions: any[] = [{ student: { tenantId } }];
 
             // ⚡ DIRECT INDEX SEEK: If studentId is known, query directly on permissions.student_id
             if (filters.studentId) {
@@ -2749,6 +2619,17 @@ export const db = {
                             { deanStatus: 'allowed' },
                             { status: 'approved' },
                             { deanStatus: 'approved' }
+                        ]
+                    });
+                } else if (filters.status === 'approved_any') {
+                    andConditions.push({
+                        OR: [
+                            { status: 'allowed' },
+                            { deanStatus: 'allowed' },
+                            { wardenStatus: 'allowed' },
+                            { status: 'approved' },
+                            { deanStatus: 'approved' },
+                            { wardenStatus: 'approved' }
                         ]
                     });
                 } else {
@@ -2856,15 +2737,11 @@ export const db = {
         },
 
         count: async (filters: any = {}) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) {
-                whereClause.student = { tenantId };
-            }
+            const whereClause: any = {
+                student: { tenantId }
+            };
             if (filters.studentId) whereClause.studentId = filters.studentId;
             if (filters.firebaseUID || filters.firebaseUid) {
                 whereClause.student = {
@@ -2925,8 +2802,9 @@ export const db = {
         },
 
         getById: async (id: string, options: { populate?: boolean } = {}) => {
-            const record = await prisma.permission.findUnique({
-                where: { id },
+            const tenantId = await getTenantIdOrThrow();
+            const record = await prisma.permission.findFirst({
+                where: { id, student: { tenantId } },
                 include: options.populate !== false ? { student: true } : undefined
             });
             if (!record) return null;
@@ -2955,6 +2833,11 @@ export const db = {
         },
 
         update: async (id: string, updateData: any) => {
+            const tenantId = await getTenantIdOrThrow();
+            const existing = await prisma.permission.findFirst({
+                where: { id, student: { tenantId } }
+            });
+            if (!existing) throw new Error("Permission not found in this tenant");
             const prismaData = filterPermissionForPrisma(updateData.$set || updateData);
             const record = await prisma.permission.update({
                 where: { id },
@@ -2964,19 +2847,16 @@ export const db = {
         },
 
         deleteMany: async (filters: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
+            const whereClause: any = {
+                student: { tenantId }
+            };
             if (filters.studentId) {
                 whereClause.studentId = filters.studentId;
-            } else if (tenantId) {
-                whereClause.student = { tenantId };
-                if (filters.hostelName) {
-                    whereClause.student.hostelName = { contains: filters.hostelName, mode: 'insensitive' };
-                }
+            }
+            if (filters.hostelName) {
+                whereClause.student.hostelName = { contains: filters.hostelName, mode: 'insensitive' };
             }
             if (filters.beforeDate) {
                 whereClause.fromDateTime = { lte: new Date(filters.beforeDate) };
@@ -2989,16 +2869,18 @@ export const db = {
 
         deleteByIds: async (ids: string[]) => {
             if (!ids || ids.length === 0) return true;
+            const tenantId = await getTenantIdOrThrow();
             await prisma.permission.deleteMany({
-                where: { id: { in: ids } }
+                where: { id: { in: ids }, student: { tenantId } }
             });
             return true;
         },
 
         hideByIds: async (ids: string[], isHidden: boolean = true) => {
             if (!ids || ids.length === 0) return true;
+            const tenantId = await getTenantIdOrThrow();
             await (prisma.permission as any).updateMany({
-                where: { id: { in: ids } },
+                where: { id: { in: ids }, student: { tenantId } },
                 data: { isHidden }
             });
             return true;
@@ -3007,15 +2889,11 @@ export const db = {
 
     studentFieldProgress: {
         find: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) {
-                whereClause.student = { tenantId };
-            }
+            const whereClause: any = {
+                student: { tenantId }
+            };
             if (filter.hostelName) whereClause.hostelName = filter.hostelName;
             if (filter.studentId) whereClause.studentId = filter.studentId;
 
@@ -3051,15 +2929,11 @@ export const db = {
         },
 
         deleteMany: async (filter: any) => {
-            let tenantId: string | null = null;
-            try {
-                tenantId = await getTenantIdOrThrow();
-            } catch (err) {}
+            const tenantId = await getTenantIdOrThrow();
 
-            const whereClause: any = {};
-            if (tenantId) {
-                whereClause.student = { tenantId };
-            }
+            const whereClause: any = {
+                student: { tenantId }
+            };
             if (filter.hostelName) whereClause.hostelName = filter.hostelName;
             if (filter.studentId) whereClause.studentId = filter.studentId;
 

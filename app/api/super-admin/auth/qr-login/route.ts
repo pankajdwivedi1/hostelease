@@ -2,7 +2,12 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { setAuthSessionCookie } from "@/lib/authSession";
-import { activeQRSessions, createSuperAdminQRChallenge } from "@/lib/superAdminQRStore";
+import {
+    createSuperAdminQRChallenge,
+    deleteSuperAdminQRChallenge,
+    getSuperAdminQRChallenge,
+    saveSuperAdminQRChallenge,
+} from "@/lib/superAdminQRStore";
 
 /**
  * GET /api/super-admin/auth/qr-login?challengeId=xxx
@@ -16,7 +21,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Missing challengeId" }, { status: 400 });
     }
 
-    const session = activeQRSessions.get(challengeId);
+    const session = await getSuperAdminQRChallenge(challengeId);
 
     if (!session) {
         return NextResponse.json({ status: "EXPIRED", error: "Session expired or not found" }, { status: 404 });
@@ -24,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     if (Date.now() > session.expiresAt) {
         session.status = "EXPIRED";
-        activeQRSessions.delete(challengeId);
+        await deleteSuperAdminQRChallenge(challengeId);
         return NextResponse.json({ status: "EXPIRED", error: "QR code expired" });
     }
 
@@ -55,7 +60,7 @@ export async function GET(request: NextRequest) {
         });
 
         // Clean up once consumed
-        activeQRSessions.delete(challengeId);
+        await deleteSuperAdminQRChallenge(challengeId);
         return response;
     }
 
@@ -96,7 +101,7 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ error: "Invalid QR code payload" }, { status: 400 });
             }
 
-            const session = activeQRSessions.get(challengeId);
+            const session = await getSuperAdminQRChallenge(challengeId);
 
             if (!session) {
                 return NextResponse.json({ error: "This QR code has expired or is invalid. Please scan a fresh QR code." }, { status: 404 });
@@ -104,7 +109,7 @@ export async function POST(request: NextRequest) {
 
             if (Date.now() > session.expiresAt) {
                 session.status = "EXPIRED";
-                activeQRSessions.delete(challengeId);
+                await deleteSuperAdminQRChallenge(challengeId);
                 return NextResponse.json({ error: "QR code has expired. Please refresh the QR code on your computer." }, { status: 410 });
             }
 
@@ -112,9 +117,10 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ error: "Security signature mismatch. Rejected." }, { status: 403 });
             }
 
-            // Mark session approved
+            // Mark session approved in memory + DB
             session.status = "APPROVED";
             session.approvedBy = "SuperAdminMobileScanner";
+            await saveSuperAdminQRChallenge(session);
 
             console.log(`✅ [SUPERADMIN_QR_AUTH] Desktop login session ${challengeId} approved successfully from mobile device.`);
 

@@ -2,9 +2,14 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
 export async function PATCH(request: NextRequest) {
     try {
+        if (!isPrivilegedSession(getAuthSession(request))) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const { lock } = await request.json();
 
         if (typeof lock !== "boolean") {

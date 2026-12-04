@@ -117,18 +117,29 @@ def run_native_gui_app():
 
 def run_webview_app():
     """
-    Fallback webview runner when explicitly requested with --web flag.
+    Option A (Default): Native Windows Edge WebView2 shell wrapping live Gatepass UI,
+    exposing real Windows Computer Name and Motherboard Hardware UUID to GatepassView.tsx.
     """
+    import json
+    import socket
     import webview
+    from core.hardware import get_windows_hardware_identity
+
+    hw_identity = get_windows_hardware_identity()
+
+    class DesktopHardwareBridge:
+        """PyWebView JS API bridge exposing real Windows hardware identity."""
+
+        def get_hardware_identity(self):
+            return hw_identity
 
     GATEPASS_PROD_URL = "https://www.hosteleaze.com/getpass"
     GATEPASS_LOCAL_URL = "http://localhost:3000/getpass"
 
+    # Prefer local dev server only if port 3000 is actively listening (<50ms TCP check)
     target_url = GATEPASS_PROD_URL
     try:
-        import requests
-        r = requests.get(GATEPASS_LOCAL_URL, timeout=0.6)
-        if r.status_code == 200:
+        with socket.create_connection(("127.0.0.1", 3000), timeout=0.25):
             target_url = GATEPASS_LOCAL_URL
     except Exception:
         pass
@@ -141,16 +152,41 @@ def run_webview_app():
     os.makedirs(storage_path, exist_ok=True)
 
     icon_path = os.path.join(base_dir, "assets", "icon.ico")
+    bridge = DesktopHardwareBridge()
 
     window = webview.create_window(
-        title=APP_TITLE,
+        title=f"{APP_TITLE} — {hw_identity['computerName']}",
         url=target_url,
+        js_api=bridge,
         width=1366,
         height=850,
         min_size=(1024, 680),
         frameless=False,
         easy_drag=False
     )
+
+    hw_json = json.dumps(hw_identity)
+
+    def inject_hardware_identity():
+        script = f"""
+        (function() {{
+            var hw = {hw_json};
+            window.__HOSTELEAZE_NATIVE_HARDWARE__ = hw;
+            try {{
+                localStorage.setItem("hosteleaze_native_computer_name", hw.computerName || "");
+                localStorage.setItem("hosteleaze_native_hardware_id", hw.hardwareId || "");
+                localStorage.setItem("hosteleaze_terminal_device_name", hw.computerName || "");
+                localStorage.setItem("hosteleaze_terminal_device_id", hw.hardwareId || "");
+            }} catch (e) {{}}
+            window.dispatchEvent(new CustomEvent("hosteleaze-hardware-ready", {{ detail: hw }}));
+        }})();
+        """
+        try:
+            window.evaluate_js(script)
+        except Exception:
+            pass
+
+    window.events.loaded += inject_hardware_identity
 
     webview.start(
         storage_path=storage_path,
@@ -162,10 +198,10 @@ def run_webview_app():
 
 if __name__ == "__main__":
     try:
-        if "--web" in sys.argv:
-            run_webview_app()
-        else:
+        if "--native" in sys.argv:
             run_native_gui_app()
+        else:
+            run_webview_app()
     except Exception as ex:
         err_msg = str(ex)
         import traceback

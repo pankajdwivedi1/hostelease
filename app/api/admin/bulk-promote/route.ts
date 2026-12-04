@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentTenantId } from "@/lib/tenant";
 import { writeAdminAuditLog } from "@/lib/auditLog";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
 // Helper to normalize semester strings
 function normalizeSemester(sem: string | null | undefined): string {
@@ -22,19 +23,20 @@ function normalizeSemester(sem: string | null | undefined): string {
 
 export async function GET(request: NextRequest) {
     try {
+        if (!isPrivilegedSession(getAuthSession(request))) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const url = new URL(request.url);
         const hostelName = url.searchParams.get("hostelName") || "";
         const fromSemester = url.searchParams.get("fromSemester") || "";
 
-        let tenantId: string | null = null;
-        try {
-            tenantId = await getCurrentTenantId();
-        } catch (e) {
-            console.warn("Could not determine tenantId for bulk-promote GET");
+        const tenantId = await getCurrentTenantId();
+        if (!tenantId) {
+            return NextResponse.json({ success: false, error: "Tenant context missing" }, { status: 400 });
         }
 
-        const whereClause: any = {};
-        if (tenantId) whereClause.tenantId = tenantId;
+        const whereClause: any = { tenantId };
         if (hostelName && hostelName !== "ALL" && hostelName !== "") {
             whereClause.hostelName = { equals: hostelName, mode: "insensitive" };
         }
@@ -124,6 +126,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
     try {
+        if (!isPrivilegedSession(getAuthSession(request))) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const body = await request.json();
         const {
             mode = "fullSessionRollover",
@@ -136,11 +142,9 @@ export async function POST(request: NextRequest) {
             adminEmail = "super-admin",
         } = body;
 
-        let tenantId: string | null = null;
-        try {
-            tenantId = await getCurrentTenantId();
-        } catch (e) {
-            console.warn("Could not determine tenantId for bulk-promote POST");
+        const tenantId = await getCurrentTenantId();
+        if (!tenantId) {
+            return NextResponse.json({ success: false, error: "Tenant context missing" }, { status: 400 });
         }
 
         let totalUpdated = 0;
@@ -341,7 +345,7 @@ export async function POST(request: NextRequest) {
 
             if (targetIds.length > 0) {
                 const res = await prisma.student.updateMany({
-                    where: { id: { in: targetIds } },
+                    where: { id: { in: targetIds }, tenantId },
                     data: {
                         semester: toSemester.toUpperCase().trim(),
                         year: toYear.toUpperCase().trim(),

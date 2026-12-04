@@ -9,16 +9,7 @@ import {
     saveBillingLedgerToR2,
     saveInvoiceDocumentToR2
 } from "@/lib/billingR2Storage";
-
-const DEFAULT_SETTINGS = {
-    razorpayKeyId: "rzp_live_TAKnbp18wnY8Mu",
-    razorpayKeySecret: "KEXn7SaynyjQ0uQhIlscY1Sc",
-    pricePerStudentPerMonth: 25,
-    discount1Month: 10,
-    discount3Month: 20,
-    discount6Month: 30,
-    discount12Month: 40,
-};
+import { calculateSubscriptionPlanAmount, resolveTenantPaymentConfig } from "@/lib/subscriptionPricing";
 
 export async function POST(request: NextRequest) {
     try {
@@ -42,22 +33,21 @@ export async function POST(request: NextRequest) {
         let tenantName = "University";
         let adminEmail = "";
         let studentCount = 0;
-        let settings: any = { ...DEFAULT_SETTINGS };
+        let instConfig: any = {};
 
         try {
-            const [tenant, countRow, settingsRow] = await Promise.all([
+            const [tenant, countRow] = await Promise.all([
                 prisma.tenant.findUnique({ 
                     where: { id: tenantId }, 
                     include: { adminSettings: { take: 1 } }
                 }),
                 prisma.student.count({ where: { tenantId } }),
-                prisma.platformSetting.findUnique({ where: { id: 'boss_payment_config' } })
             ]);
             if (tenant) {
                 tenantName = tenant.name;
                 adminEmail = tenant.adminEmail || "";
                 const isOgi = tenant.name.toLowerCase().includes("oriental") || tenant.slug?.includes("ogi");
-                const instConfig = (tenant.adminSettings?.[0]?.universityBankDetails as any) || {};
+                instConfig = (tenant.adminSettings?.[0]?.universityBankDetails as any) || {};
                 collegeDetails = {
                     name: tenant.name,
                     email: instConfig.email || tenant.adminEmail || (isOgi ? "pankajdwivedi81@gmail.com" : ""),
@@ -69,12 +59,11 @@ export async function POST(request: NextRequest) {
                 };
             }
             studentCount = countRow || 0;
-            if (settingsRow?.settings) {
-                settings = { ...DEFAULT_SETTINGS, ...(settingsRow.settings as any) };
-            }
         } catch (e: any) {
             console.warn("Razorpay verify settings warn:", e?.message);
         }
+
+        const settings: any = await resolveTenantPaymentConfig(tenantId, instConfig);
 
         if (!settings || !settings.razorpayKeySecret) {
             return NextResponse.json({ success: false, error: "Razorpay Secret not configured" }, { status: 500 });
@@ -127,17 +116,18 @@ export async function POST(request: NextRequest) {
 
         // 2. Compute Immutable Snapshot
         const effectiveStudentCount = studentCount > 0 ? studentCount : 500;
-        const ratePerStudentMonth = Number(settings.pricePerStudentPerMonth) || 25;
-        const grossBase = effectiveStudentCount * ratePerStudentMonth * durationMonths;
-
-        let standardDiscountPercent = 0;
-        if (durationMonths === 1) standardDiscountPercent = Number(settings.discount1Month ?? 10);
-        else if (durationMonths === 3) standardDiscountPercent = Number(settings.discount3Month ?? 20);
-        else if (durationMonths === 6) standardDiscountPercent = Number(settings.discount6Month ?? 30);
-        else standardDiscountPercent = Number(settings.discount12Month ?? 40);
-
-        const standardDiscountAmount = Math.round(grossBase * (standardDiscountPercent / 100));
-        const finalPaid = paymentAmount > 0 ? paymentAmount : Math.max(0, grossBase - standardDiscountAmount);
+        const {
+            pricePerMonth: ratePerStudentMonth,
+            grossBase,
+            discountPercent: standardDiscountPercent,
+            discountAmount: standardDiscountAmount,
+            finalAmount: calculatedFinalAmount,
+        } = calculateSubscriptionPlanAmount({
+            billableStudents: effectiveStudentCount,
+            months: durationMonths,
+            paymentSettings: settings,
+        });
+        const finalPaid = paymentAmount > 0 ? paymentAmount : calculatedFinalAmount;
 
         const invoiceId = `tx_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
         const billingPeriod = durationMonths === 1 ? "1 Month" : durationMonths === 3 ? "3 Months" : durationMonths === 6 ? "6 Months" : durationMonths === 24 ? "2 Years" : "1 Year";

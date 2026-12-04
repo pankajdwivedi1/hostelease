@@ -31,14 +31,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const tenantId = await db.getTenantIdOrThrow();
     const session = getAuthSession(request);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
     const resolvedCallerId = callerId || session?.uid || '';
 
-    // 1. Fetch caller info from database
+    // 1. Fetch caller info strictly within tenant
     let caller: any = null;
     if (resolvedCallerId) {
       caller = await prisma.student.findFirst({
         where: {
+          tenantId,
           OR: [
             { id: resolvedCallerId },
             { registrationId: resolvedCallerId },
@@ -60,9 +65,10 @@ export async function POST(request: NextRequest) {
 
     const callerName = caller?.name || clientCallerName || 'Hostel Student';
 
-    // 2. Fetch callee info from database
+    // 2. Fetch callee info strictly within tenant
     const callee = await prisma.student.findFirst({
       where: {
+        tenantId,
         OR: [
           { id: calleeId },
           { registrationId: calleeId },

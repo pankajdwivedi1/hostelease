@@ -44,27 +44,46 @@ export default function GatepassManagementModal({
         deviceName?: string | null;
     }>>({});
 
-    // ⚡ Real-Time On-Demand Gate Status Sync (Server checks campus terminal signal on-demand with zero infinite loops)
-    const syncGateStatus = useCallback(async (gateId: string) => {
+    // ⚡ Real-Time On-Demand Gate Status Sync (Reads persistent server + DB gate signal with no-store)
+    const syncGateStatus = useCallback(async (gateId: string, gateName?: string, isManualClick = false) => {
         if (!gateId) return;
         setGateStatuses(prev => ({
             ...prev,
             [gateId]: { ...(prev[gateId] || { online: false }), checking: true }
         }));
         try {
-            const res = await fetch(`/api/getpass/heartbeat?gateId=${encodeURIComponent(gateId)}`);
+            const url = `/api/getpass/heartbeat?gateId=${encodeURIComponent(gateId)}${gateName ? `&gateName=${encodeURIComponent(gateName)}` : ""}&fresh=1`;
+            const res = await fetch(url, { cache: "no-store" });
             const data = await res.json();
             if (data && data.success) {
+                const isOnline = !!data.online;
+                const agoLabel = data.lastActiveAgo || (isOnline ? "Active now" : "Offline");
                 setGateStatuses(prev => ({
                     ...prev,
                     [gateId]: {
-                        online: !!data.online,
+                        online: isOnline,
                         checking: false,
-                        lastActiveAgo: data.lastActiveAgo || (data.online ? "Active now" : "Offline"),
+                        lastActiveAgo: agoLabel,
                         deviceId: data.deviceId || null,
                         deviceName: data.deviceName || null
                     }
                 }));
+                if (isManualClick) {
+                    const label = gateName || gateId;
+                    const devId = data.deviceId ? String(data.deviceId).trim() : "";
+                    const devName = data.deviceName ? String(data.deviceName).trim() : "";
+                    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(devId);
+                    const hasPc = Boolean(devName && devName !== "Campus PC" && devName !== devId);
+                    const hwLabel = isOnline && devId
+                        ? (isUuid || hasPc ? `UUID: ${devId}${hasPc ? ` (${devName})` : ""}` : `BROWSER: ${devId}`)
+                        : "UUID: Device not connected";
+                    showToast(
+                        isOnline
+                            ? `🟢 ${label} is ONLINE (${agoLabel} • ${hwLabel})`
+                            : `🔴 ${label} is OFFLINE (Device not connected)`,
+                        isOnline ? "success" : "info"
+                    );
+                }
             } else {
                 setGateStatuses(prev => ({
                     ...prev,
@@ -76,6 +95,9 @@ export default function GatepassManagementModal({
                 ...prev,
                 [gateId]: { online: false, checking: false, lastActiveAgo: "Offline", deviceId: null, deviceName: null }
             }));
+            if (isManualClick) {
+                showToast(`Failed to sync ${gateName || gateId}`, "error");
+            }
         }
     }, []);
 
@@ -83,10 +105,10 @@ export default function GatepassManagementModal({
     useEffect(() => {
         if (isOpen && gates.length > 0) {
             gates.forEach(g => {
-                if (g?.id) syncGateStatus(g.id);
+                if (g?.id) syncGateStatus(g.id, g.name, false);
             });
         }
-    }, [isOpen, gates.length, syncGateStatus]);
+    }, [isOpen, gates, syncGateStatus]);
 
     // Fetch gates configuration from settings
     useEffect(() => {
@@ -140,7 +162,6 @@ export default function GatepassManagementModal({
                                       password: data.getpassPassword && data.getpassPassword !== "••••••••" ? data.getpassPassword : "GATE789",
                                       qrSeconds: 15,
                                       standbyMinutes: 3,
-            standbyMinutes: 3,
                                       cooldownMinutes: data.qrScanCooldownMinutes ?? 3,
                                       allowEmergencyExit: data.allowEmergencyExitWithoutCooldown ?? true,
                                   },
@@ -559,22 +580,71 @@ export default function GatepassManagementModal({
                                                             )}
                                                         </div>
                                                     )}
-                                                    {/* Prominent, crystal-clear Desktop Terminal ID */}
-                                                    <p 
-                                                        className="text-[9px] sm:text-[11px] font-mono font-bold text-slate-700 flex items-center gap-1 mt-0.5 truncate"
-                                                        title={gateStatuses[gate.id]?.deviceId ? `Active Hardware Desktop: ${gateStatuses[gate.id]?.deviceId} (Database ID: ${gate.id})` : `Gate Database ID: ${gate.id}`}
-                                                    >
-                                                        <span className="text-slate-400 font-semibold shrink-0">ID:</span>
-                                                        <span className="shrink-0">🖥️</span>
-                                                        <span className="text-indigo-600 font-extrabold tracking-wide truncate">
-                                                            {gateStatuses[gate.id]?.deviceId || gate.id}
-                                                        </span>
-                                                    </p>
+                                                    {/* Mode A: Live Motherboard UUID when connected via Desktop App, Browser ID in browser, or "Device not connected" */}
+                                                    {(() => {
+                                                        const status = gateStatuses[gate.id];
+                                                        const isChecking = Boolean(status?.checking);
+                                                        const isOnline = Boolean(status?.online);
+                                                        const devId = status?.deviceId ? String(status.deviceId).trim() : "";
+                                                        const devName = status?.deviceName ? String(status.deviceName).trim() : "";
+                                                        const isUuidFormat = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(devId);
+                                                        const hasRealPcName = Boolean(devName && devName !== "Campus PC" && devName !== devId);
+                                                        const isRealHardwareUuid = isOnline && Boolean(devId) && (isUuidFormat || hasRealPcName);
+                                                        const isBrowserSession = isOnline && Boolean(devId) && !isRealHardwareUuid;
+
+                                                        const labelPrefix = isBrowserSession ? "BROWSER:" : "UUID:";
+                                                        const valueText = isChecking
+                                                            ? "Checking..."
+                                                            : isRealHardwareUuid
+                                                                ? devId
+                                                                : isBrowserSession
+                                                                    ? devId
+                                                                    : "Device not connected";
+
+                                                        const tooltipText = isRealHardwareUuid
+                                                            ? `Connected Windows PC: ${devName || "Desktop"} | Motherboard UUID: ${devId} | Gate DB ID: ${gate.id}`
+                                                            : isBrowserSession
+                                                                ? `Connected Browser Session: ${devId} (Open via Desktop App for Motherboard UUID) | Gate DB ID: ${gate.id}`
+                                                                : `Device not connected (Gate DB ID: ${gate.id})`;
+
+                                                        return (
+                                                            <>
+                                                                <p
+                                                                    className="text-[7px] sm:text-[8.5px] md:text-[9.5px] font-mono font-bold tracking-tight text-slate-700 flex items-center gap-0.5 sm:gap-1 mt-0.5 min-w-0"
+                                                                    title={tooltipText}
+                                                                >
+                                                                    <span className="shrink-0">🖥️</span>
+                                                                    <span className="text-slate-500 font-bold shrink-0">{labelPrefix}</span>
+                                                                    <span
+                                                                        className={`break-all sm:break-normal sm:whitespace-nowrap ${
+                                                                            isRealHardwareUuid
+                                                                                ? "text-indigo-600 font-extrabold tracking-tight"
+                                                                                : isBrowserSession
+                                                                                    ? "text-sky-600 font-extrabold tracking-tight"
+                                                                                    : isChecking
+                                                                                        ? "text-amber-600 font-semibold"
+                                                                                        : "text-slate-400 font-semibold italic"
+                                                                        }`}
+                                                                    >
+                                                                        {valueText}
+                                                                    </span>
+                                                                </p>
+                                                                {isRealHardwareUuid && hasRealPcName && (
+                                                                    <p
+                                                                        className="text-[7px] sm:text-[8px] font-mono font-semibold text-slate-500 truncate mt-0.5"
+                                                                        title={`Windows Computer Name: ${devName}`}
+                                                                    >
+                                                                        PC: <span className="text-slate-700">{devName}</span>
+                                                                    </p>
+                                                                )}
+                                                            </>
+                                                        );
+                                                    })()}
                                                 </div>
                                             </div>
 
                                             {/* 2-Column Compact Controls Grid (Fits on the right side in the red marked area on both Mobile and Desktop) */}
-                                            <div className="grid grid-cols-2 gap-1 sm:gap-1.5 w-[165px] sm:w-[220px] md:w-[240px] shrink-0 items-center">
+                                            <div className="grid grid-cols-2 gap-1 sm:gap-1.5 w-[155px] sm:w-[200px] md:w-[215px] shrink-0 items-center">
                                                 {/* Col 1, Row 1 (Left): Online/Offline Status Badge */}
                                                 <div className="w-full flex items-center justify-center">
                                                     {gateStatuses[gate.id]?.checking ? (
@@ -618,7 +688,7 @@ export default function GatepassManagementModal({
                                                 {/* Col 1, Row 2 (Left): SYNC Button */}
                                                 <button
                                                     type="button"
-                                                    onClick={() => syncGateStatus(gate.id)}
+                                                    onClick={() => syncGateStatus(gate.id, gate.name, true)}
                                                     disabled={gateStatuses[gate.id]?.checking}
                                                     className="w-full inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 py-0.5 sm:px-2 sm:py-0.5 rounded-md sm:rounded-lg text-[7.5px] sm:text-[9px] font-black uppercase tracking-wider bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-700 border border-slate-200 transition-all shadow-2xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
                                                     title="Ask server in real-time if campus gate is ONLINE or OFFLINE"
@@ -642,96 +712,95 @@ export default function GatepassManagementModal({
                                             </div>
                                         </div>
 
-                                        {/* Unified Single Container: Operating Mode (Left) + Credentials (Right) */}
-                                        <div className="p-2 sm:p-3 rounded-lg sm:rounded-2xl border border-slate-200/90 bg-slate-50/70 grid grid-cols-2 gap-2 sm:gap-3 items-stretch">
-                                            {/* Left Column: Operating Gate Mode with QR Timing beside QR button & Sleep Timing beside Face Camera button */}
+                                        {/* Unified Equal 3-Column Container: Operating Mode (Left) + Standby Time (Center) + Credentials (Right) */}
+                                        <div className="p-2 sm:p-3 rounded-lg sm:rounded-2xl border border-slate-200/90 bg-slate-50/70 grid grid-cols-3 gap-1.5 sm:gap-3 items-stretch">
+                                            {/* Column 1: Operating Gate Mode (Left-aligned) */}
                                             <div className="flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
-                                                <span className="text-[8px] sm:text-[9.5px] font-black uppercase tracking-wider text-slate-600 truncate">
+                                                <span className="text-left text-[6px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider text-slate-600 truncate">
                                                     OPERATING GATE MODE
                                                 </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleMode(gate.id, "qr")}
+                                                    className={`w-full h-7 sm:h-8 px-1 sm:px-2 rounded sm:rounded-md text-[6.5px] sm:text-[9.5px] font-black uppercase transition-all flex items-center justify-center gap-0.5 sm:gap-1 border min-w-0 ${
+                                                        gate.mode === "qr"
+                                                            ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                                                            : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
+                                                    }`}
+                                                >
+                                                    <span className="shrink-0">📱</span>
+                                                    <span className="truncate">QR CODE</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleMode(gate.id, "camera")}
+                                                    className={`w-full h-7 sm:h-8 px-1 sm:px-2 rounded sm:rounded-md text-[6.5px] sm:text-[9.5px] font-black uppercase transition-all flex items-center justify-center gap-0.5 sm:gap-1 border min-w-0 ${
+                                                        gate.mode === "camera"
+                                                            ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                                                            : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
+                                                    }`}
+                                                >
+                                                    <span className="shrink-0">📸</span>
+                                                    <span className="truncate">FACE CAMERA</span>
+                                                </button>
+                                            </div>
 
-                                                {/* QR Mode Row: QR Button + QR Timing Dropdown */}
-                                                <div className="flex items-center gap-1 sm:gap-1.5 w-full">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleToggleMode(gate.id, "qr")}
-                                                        className={`flex-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded sm:rounded-md text-[7.5px] sm:text-[9.5px] font-black uppercase transition-all flex items-center justify-center gap-1 border min-w-0 ${
-                                                            gate.mode === "qr"
-                                                                ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
-                                                                : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
-                                                        }`}
+                                            {/* Column 2: Standby Time (Center-aligned) */}
+                                            <div className="flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
+                                                <span className="text-center text-[6px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider text-slate-600 truncate">
+                                                    Standby time
+                                                </span>
+                                                <div
+                                                    className="w-full h-7 sm:h-8 flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-2 bg-white hover:bg-slate-100 rounded sm:rounded-md border border-slate-200 text-slate-700 shadow-2xs transition-all min-w-0"
+                                                    title="Configure QR Rotation Interval"
+                                                >
+                                                    <span className="text-[8px] sm:text-[9px] shrink-0">⏱️</span>
+                                                    <span className="text-[6.5px] sm:text-[8.5px] uppercase font-black text-slate-500 shrink-0">QR:</span>
+                                                    <select
+                                                        value={gate.qrSeconds || 15}
+                                                        onChange={(e) => handleUpdateQrSeconds(gate.id, Number(e.target.value))}
+                                                        className="bg-transparent font-black text-indigo-700 text-[7px] sm:text-[9.5px] focus:outline-none cursor-pointer py-0"
                                                     >
-                                                        <span>📱</span>
-                                                        <span className="truncate">QR CODE</span>
-                                                    </button>
-                                                    <div 
-                                                        className="shrink-0 flex items-center justify-between gap-0.5 px-1 py-1 sm:px-1.5 sm:py-1.5 bg-white hover:bg-slate-100 rounded sm:rounded-md border border-slate-200 text-slate-700 shadow-2xs transition-all"
-                                                        title="Configure QR Rotation Interval"
-                                                    >
-                                                        <span className="text-[9px]">⏱️</span>
-                                                        <span className="hidden sm:inline text-[7.5px] sm:text-[8.5px] uppercase font-black text-slate-500">QR:</span>
-                                                        <select
-                                                            value={gate.qrSeconds || 15}
-                                                            onChange={(e) => handleUpdateQrSeconds(gate.id, Number(e.target.value))}
-                                                            className="bg-transparent font-black text-indigo-700 text-[8px] sm:text-[9px] focus:outline-none cursor-pointer py-0"
-                                                        >
-                                                            <option value={5}>5s</option>
-                                                            <option value={10}>10s</option>
-                                                            <option value={15}>15s</option>
-                                                            <option value={20}>20s</option>
-                                                            <option value={30}>30s</option>
-                                                            <option value={45}>45s</option>
-                                                            <option value={60}>60s</option>
-                                                        </select>
-                                                    </div>
+                                                        <option value={5}>5s</option>
+                                                        <option value={10}>10s</option>
+                                                        <option value={15}>15s</option>
+                                                        <option value={20}>20s</option>
+                                                        <option value={30}>30s</option>
+                                                        <option value={45}>45s</option>
+                                                        <option value={60}>60s</option>
+                                                    </select>
                                                 </div>
-
-                                                {/* Camera Mode Row: Camera Button + Standby / Sleep Timing Dropdown */}
-                                                <div className="flex items-center gap-1 sm:gap-1.5 w-full">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleToggleMode(gate.id, "camera")}
-                                                        className={`flex-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded sm:rounded-md text-[7.5px] sm:text-[9.5px] font-black uppercase transition-all flex items-center justify-center gap-1 border min-w-0 ${
-                                                            gate.mode === "camera"
-                                                                ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
-                                                                : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
-                                                        }`}
+                                                <div
+                                                    className="w-full h-7 sm:h-8 flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-2 bg-white hover:bg-slate-100 rounded sm:rounded-md border border-slate-200 text-slate-700 shadow-2xs transition-all min-w-0"
+                                                    title="Camera Standby / Sleep Mode timeout when idle (1 to 10 minutes)"
+                                                >
+                                                    <span className="text-[8px] sm:text-[9px] shrink-0">💤</span>
+                                                    <span className="text-[6.5px] sm:text-[8.5px] uppercase font-black text-slate-500 shrink-0">SLEEP:</span>
+                                                    <select
+                                                        value={gate.standbyMinutes || 3}
+                                                        onChange={(e) => handleUpdateStandbyMinutes(gate.id, Number(e.target.value))}
+                                                        className="bg-transparent font-black text-indigo-700 text-[7px] sm:text-[9.5px] focus:outline-none cursor-pointer py-0"
                                                     >
-                                                        <span>📸</span>
-                                                        <span className="truncate">FACE CAMERA</span>
-                                                    </button>
-                                                    <div 
-                                                        className="shrink-0 flex items-center justify-between gap-0.5 px-1 py-1 sm:px-1.5 sm:py-1.5 bg-white hover:bg-slate-100 rounded sm:rounded-md border border-slate-200 text-slate-700 shadow-2xs transition-all"
-                                                        title="Camera Standby / Sleep Mode timeout when idle (1 to 10 minutes)"
-                                                    >
-                                                        <span className="text-[9px]">💤</span>
-                                                        <span className="hidden sm:inline text-[7.5px] sm:text-[8.5px] uppercase font-black text-slate-500">SLEEP:</span>
-                                                        <select
-                                                            value={gate.standbyMinutes || 3}
-                                                            onChange={(e) => handleUpdateStandbyMinutes(gate.id, Number(e.target.value))}
-                                                            className="bg-transparent font-black text-indigo-700 text-[8px] sm:text-[9px] focus:outline-none cursor-pointer py-0"
-                                                        >
-                                                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((m) => (
-                                                                <option key={m} value={m}>
-                                                                    {m}m
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                    </div>
+                                                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((m) => (
+                                                            <option key={m} value={m}>
+                                                                {m}m
+                                                            </option>
+                                                        ))}
+                                                    </select>
                                                 </div>
                                             </div>
 
-                                            {/* Right Column: Gatepass Credentials & Password Update */}
+                                            {/* Column 3: Gatepass Credentials (Right-aligned) */}
                                             <div className="flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
-                                                <span className="text-[8px] sm:text-[9.5px] font-black uppercase tracking-wider text-slate-600 truncate">
+                                                <span className="text-right text-[6px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider text-slate-600 truncate">
                                                     GATEPASS CREDENTIALS
                                                 </span>
-                                                <div className="relative w-full">
+                                                <div className="relative w-full h-7 sm:h-8">
                                                     <input
                                                         type={isPasswordVisible ? "text" : "password"}
                                                         defaultValue={gate.password}
                                                         id={`gate-pwd-${gate.id}`}
-                                                        className="w-full px-2 py-0.5 sm:py-1 bg-white border border-slate-200 rounded sm:rounded-md text-[10px] sm:text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500 pr-7"
+                                                        className="w-full h-full px-1.5 sm:px-2.5 bg-white border border-slate-200 rounded sm:rounded-md text-[9px] sm:text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500 pr-6 sm:pr-7"
                                                     />
                                                     <button
                                                         type="button"
@@ -741,7 +810,7 @@ export default function GatepassManagementModal({
                                                                 [gate.id]: !prev[gate.id],
                                                             }))
                                                         }
-                                                        className="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 text-[10px]"
+                                                        className="absolute inset-y-0 right-0 pr-1.5 sm:pr-2 flex items-center text-slate-400 hover:text-slate-600 text-[9px] sm:text-[10px]"
                                                     >
                                                         {isPasswordVisible ? "🙈" : "👁️"}
                                                     </button>
@@ -757,7 +826,7 @@ export default function GatepassManagementModal({
                                                         }
                                                     }}
                                                     disabled={isSaving}
-                                                    className="w-full px-2 py-1 sm:py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded sm:rounded-md text-[8px] sm:text-[9.5px] font-black uppercase tracking-wider shadow-2xs active:scale-95 transition-all flex items-center justify-center whitespace-nowrap"
+                                                    className="w-full h-7 sm:h-8 px-1 sm:px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded sm:rounded-md text-[6.5px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider shadow-2xs active:scale-95 transition-all flex items-center justify-center truncate"
                                                 >
                                                     UPDATE PASSWORD
                                                 </button>

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { allocateNextCampusCode } from "@/lib/campusCode";
+import { sanitizeCustomPricingPayload } from "@/lib/subscriptionPricing";
 import crypto from "crypto";
 import { isSuperAdminSession } from "@/lib/authSession";
 
@@ -25,10 +27,11 @@ export async function GET(request: NextRequest) {
             orderBy: { createdAt: 'desc' }
         });
 
-        const tenants = prismaTenants.map(t => ({
+        const tenants = prismaTenants.map((t: any) => ({
             id: t.id,
             name: t.name,
             slug: t.slug,
+            campus_code: t.campusCode || null,
             admin_email: t.adminEmail,
             is_active: t.isActive,
             is_deleted: t.isDeleted || false,
@@ -42,46 +45,58 @@ export async function GET(request: NextRequest) {
 
         const tenantIds = tenants.map((t: any) => t.id);
 
-        // 2. Get counts per tenant from Prisma
-        const tenantStats = await Promise.all(tenantIds.map(async (id: string) => {
-            let studentCount = 0;
-            let liveTraffic = 0;
-            let bankDetails: any = {};
+        // 2. Get batched counts & settings per tenant in 3 queries total (scales cleanly for 100+ colleges)
+        const statsMap = new Map<string, any>();
+        if (tenantIds.length > 0) {
+            const [studentCounts, trafficCounts, allSettings] = await Promise.all([
+                prisma.student.groupBy({
+                    by: ['tenantId'],
+                    where: { tenantId: { in: tenantIds } },
+                    _count: { _all: true },
+                }).catch(() => []),
+                prisma.attendance.groupBy({
+                    by: ['tenantId'],
+                    where: { tenantId: { in: tenantIds }, timestamp: { gte: tenMinutesAgo } },
+                    _count: { _all: true },
+                }).catch(() => []),
+                prisma.adminSettings.findMany({
+                    where: { tenantId: { in: tenantIds } },
+                    select: { tenantId: true, universityBankDetails: true },
+                }).catch(() => []),
+            ]);
 
-            try {
-                studentCount = await prisma.student.count({ where: { tenantId: id } });
-            } catch (e: any) {
-                console.warn("Student count error:", e?.message);
+            const studentCountMap = new Map<string, number>(
+                (studentCounts as any[]).map((row) => [row.tenantId, row._count?._all || 0])
+            );
+            const trafficMap = new Map<string, number>(
+                (trafficCounts as any[]).map((row) => [row.tenantId, row._count?._all || 0])
+            );
+            const settingsMap = new Map<string, any>();
+            for (const s of allSettings as any[]) {
+                if (s?.tenantId && !settingsMap.has(s.tenantId)) {
+                    settingsMap.set(s.tenantId, s.universityBankDetails || {});
+                }
             }
 
-            try {
-                const [traffic, settings] = await Promise.all([
-                    prisma.attendance.count({ where: { tenantId: id, timestamp: { gte: tenMinutesAgo } } }).catch(() => 0),
-                    prisma.adminSettings.findFirst({ where: { tenantId: id } }).catch(() => null)
-                ]);
-                liveTraffic = traffic;
-                bankDetails = settings?.universityBankDetails || {};
-            } catch (e: any) {
-                console.warn("Traffic/settings fetch error:", e?.message);
+            for (const id of tenantIds) {
+                const bankDetails: any = settingsMap.get(id) || {};
+                statsMap.set(id, {
+                    id,
+                    studentCount: studentCountMap.get(id) || 0,
+                    liveTraffic: trafficMap.get(id) || 0,
+                    renewalUtr: bankDetails.renewalUtr || null,
+                    renewalStatus: bankDetails.renewalStatus || null,
+                    renewalSubmittedAt: bankDetails.renewalSubmittedAt || null,
+                    contactName: bankDetails.contactName || null,
+                    contactPhone: bankDetails.contactPhone || null,
+                    totalHostelars: bankDetails.totalHostelars || null,
+                    features: bankDetails.features || { smsEnabled: true, biometricEnabled: true, advancedAnalytics: false },
+                    storageBytes: bankDetails.lastStorageBytes || null,
+                    storageQuotaMb: bankDetails.storageQuotaMb || 100,
+                    customPricing: bankDetails.customPricing || null,
+                });
             }
-
-            return {
-                id,
-                studentCount,
-                liveTraffic,
-                renewalUtr: bankDetails.renewalUtr || null,
-                renewalStatus: bankDetails.renewalStatus || null,
-                renewalSubmittedAt: bankDetails.renewalSubmittedAt || null,
-                contactName: bankDetails.contactName || null,
-                contactPhone: bankDetails.contactPhone || null,
-                totalHostelars: bankDetails.totalHostelars || null,
-                features: bankDetails.features || { smsEnabled: true, biometricEnabled: true, advancedAnalytics: false },
-                storageBytes: bankDetails.lastStorageBytes || null,
-                storageQuotaMb: bankDetails.storageQuotaMb || 100
-            };
-        }));
-
-        const statsMap = new Map<string, any>(tenantStats.map((s: any) => [s.id, s]));
+        }
 
         const formattedTenants = tenants.map((t: any) => {
             const stats = statsMap.get(t.id) as any;
@@ -89,6 +104,7 @@ export async function GET(request: NextRequest) {
                 _id: t.id,
                 name: t.name,
                 slug: t.slug,
+                campusCode: t.campus_code || null,
                 logoUrl: t.logo_url,
                 logo: t.logo_url,
                 adminEmail: t.admin_email,
@@ -109,7 +125,8 @@ export async function GET(request: NextRequest) {
                 totalHostelars: stats?.totalHostelars || null,
                 features: stats?.features,
                 storageBytes: stats?.storageBytes || 0,
-                storageQuotaMb: stats?.storageQuotaMb || 100
+                storageQuotaMb: stats?.storageQuotaMb || 100,
+                customPricing: stats?.customPricing || null
             };
         });
 
@@ -173,13 +190,15 @@ export async function POST(request: NextRequest) {
         }
 
         const tenantId = crypto.randomUUID();
+        const campusCode = await allocateNextCampusCode();
         const tenantEndDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-        const newTenant = await prisma.tenant.create({
+        const newTenant = await (prisma.tenant as any).create({
             data: {
                 id: tenantId,
                 name,
                 slug: cleanSlug,
+                campusCode,
                 adminEmail,
                 subscriptionStatus: subscriptionStatus || 'trial',
                 primaryColor: primaryColor || '#3b82f6',
@@ -195,6 +214,7 @@ export async function POST(request: NextRequest) {
                 _id: newTenant.id,
                 name: newTenant.name,
                 slug: newTenant.slug,
+                campusCode: newTenant.campusCode || campusCode,
                 logoUrl: newTenant.logoUrl,
                 logo: newTenant.logoUrl,
                 adminEmail: newTenant.adminEmail,
@@ -214,7 +234,7 @@ export async function PATCH(request: NextRequest) {
     try {
     if (!isSuperAdminSession(request)) return NextResponse.json({ success: false, error: "Super admin access required" }, { status: 403 });
         const body = await request.json();
-        const { id, is_active, subscriptionStatus, subscriptionEndDate, createdAt, contactName, contactPhone, totalHostelars, features, storageQuotaMb, name, logoUrl, logo } = body;
+        const { id, is_active, subscriptionStatus, subscriptionEndDate, createdAt, contactName, contactPhone, totalHostelars, features, storageQuotaMb, customPricing, name, logoUrl, logo } = body;
 
         if (!id) return NextResponse.json({ success: false, error: "Tenant ID is required" }, { status: 400 });
 
@@ -237,12 +257,12 @@ export async function PATCH(request: NextRequest) {
         });
 
         // Update admin_settings in Railway PostgreSQL
-        const hasContactUpdates = contactName !== undefined || contactPhone !== undefined || totalHostelars !== undefined || features !== undefined || storageQuotaMb !== undefined;
+        const hasContactUpdates = contactName !== undefined || contactPhone !== undefined || totalHostelars !== undefined || features !== undefined || storageQuotaMb !== undefined || customPricing !== undefined;
         let bankDetails: any = {};
 
         if (subscriptionStatus || subscriptionEndDate || hasContactUpdates) {
             const settings = await prisma.adminSettings.findFirst({ where: { tenantId: id } });
-            bankDetails = settings?.universityBankDetails || {};
+            bankDetails = (settings?.universityBankDetails as any) || {};
 
             if (subscriptionStatus || subscriptionEndDate) {
                 delete bankDetails.renewalUtr;
@@ -256,6 +276,11 @@ export async function PATCH(request: NextRequest) {
                 if (totalHostelars !== undefined) bankDetails.totalHostelars = totalHostelars;
                 if (features !== undefined) bankDetails.features = features;
                 if (storageQuotaMb !== undefined) bankDetails.storageQuotaMb = Number(storageQuotaMb) || 100;
+                if (customPricing !== undefined) {
+                    const sanitized = sanitizeCustomPricingPayload(customPricing);
+                    if (sanitized) bankDetails.customPricing = sanitized;
+                    else delete bankDetails.customPricing;
+                }
             }
 
             if (settings) {
@@ -286,7 +311,8 @@ export async function PATCH(request: NextRequest) {
             contactPhone: bankDetails.contactPhone || contactPhone,
             totalHostelars: bankDetails.totalHostelars || totalHostelars,
             features: bankDetails.features || features,
-            storageQuotaMb: bankDetails.storageQuotaMb || Number(storageQuotaMb) || 100
+            storageQuotaMb: bankDetails.storageQuotaMb || Number(storageQuotaMb) || 100,
+            customPricing: bankDetails.customPricing || null
         };
 
         return NextResponse.json({ success: true, tenant: formattedTenant });

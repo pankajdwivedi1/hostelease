@@ -6,15 +6,25 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { db } from '@/lib/dbAdapter';
+import { getAuthSession, unauthorizedJson } from '@/lib/authSession';
 
 export async function GET(request: NextRequest) {
+  const session = getAuthSession(request);
+  if (!session) {
+    return unauthorizedJson("Authentication required", 401);
+  }
+
   const q = request.nextUrl.searchParams.get('q')?.trim() ?? '';
   const callerIdParam = request.nextUrl.searchParams.get('callerId')?.trim() ?? '';
 
   try {
+    const tenantId = await db.getTenantIdOrThrow();
+
     // If empty or "all", return initial fast list for instant client-side filtering
     if (!q || q === '__all__') {
       const initialList = await prisma.student.findMany({
+        where: { tenantId },
         select: {
           id: true,
           name: true,
@@ -57,6 +67,7 @@ export async function GET(request: NextRequest) {
 
     const results = await prisma.student.findMany({
       where: {
+        tenantId,
         OR: searchConditions,
         NOT: callerIdParam ? { id: callerIdParam } : undefined,
       },

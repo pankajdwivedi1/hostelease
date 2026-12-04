@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { gateEventEmitter, GateStatusEvent, HostelActivityEvent } from "@/lib/eventEmitter";
+import { resolveRequestTenantId } from "@/lib/tenant";
 import fs from "fs";
 import path from "path";
 
@@ -20,17 +21,24 @@ function getBuildVersion(): string {
 
 const SERVER_INSTANCE_ID = getBuildVersion();
 
+function matchesSubscriberTenant(eventTenantId: string | undefined | null, subscriberTenantId: string | null): boolean {
+    if (!eventTenantId || !subscriberTenantId) return false;
+    return String(eventTenantId) === String(subscriberTenantId);
+}
+
 export async function GET(request: NextRequest) {
     const encoder = new TextEncoder();
+    const subscriberTenantId = await resolveRequestTenantId(request);
 
     const stream = new ReadableStream({
         start(controller) {
             // Send initial connected message & server deployment version
-            controller.enqueue(encoder.encode(`event: connected\ndata: ${JSON.stringify({ connected: true, timestamp: Date.now() })}\n\n`));
+            controller.enqueue(encoder.encode(`event: connected\ndata: ${JSON.stringify({ connected: true, tenantId: subscriberTenantId, timestamp: Date.now() })}\n\n`));
             controller.enqueue(encoder.encode(`event: system_version\ndata: ${JSON.stringify({ version: SERVER_INSTANCE_ID })}\n\n`));
 
-            // Handler for real-time gate status changes
+            // Handler for real-time gate status changes (strictly scoped to subscriber's tenant)
             const onGateStatusChange = (eventData: GateStatusEvent) => {
+                if (!matchesSubscriberTenant(eventData?.tenantId, subscriberTenantId)) return;
                 try {
                     const message = `event: gate_status\ndata: ${JSON.stringify(eventData)}\n\n`;
                     controller.enqueue(encoder.encode(message));
@@ -39,8 +47,9 @@ export async function GET(request: NextRequest) {
                 }
             };
 
-            // Handler for real-time hostel activity (student edits, adds, deletes, onboards)
+            // Handler for real-time hostel activity (strictly scoped to subscriber's tenant)
             const onHostelActivity = (eventData: HostelActivityEvent) => {
+                if (!matchesSubscriberTenant(eventData?.tenantId, subscriberTenantId)) return;
                 try {
                     const message = `event: hostel_activity\ndata: ${JSON.stringify(eventData)}\n\n`;
                     controller.enqueue(encoder.encode(message));
@@ -50,6 +59,7 @@ export async function GET(request: NextRequest) {
             };
 
             const onGateSettingsUpdate = (data: any) => {
+                if (!matchesSubscriberTenant(data?.tenantId, subscriberTenantId)) return;
                 try {
                     controller.enqueue(encoder.encode(`event: gate_settings\ndata: ${JSON.stringify(data)}\n\n`));
                 } catch (e) {
@@ -58,6 +68,7 @@ export async function GET(request: NextRequest) {
             };
 
             const onPermissionUpdate = (data: any) => {
+                if (!matchesSubscriberTenant(data?.tenantId, subscriberTenantId)) return;
                 try {
                     controller.enqueue(encoder.encode(`event: permission_update\ndata: ${JSON.stringify(data)}\n\n`));
                 } catch (e) {

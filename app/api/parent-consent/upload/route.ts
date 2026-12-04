@@ -3,6 +3,7 @@ import { google } from "googleapis";
 import { Readable } from "stream";
 import { db } from "@/lib/dbAdapter";
 import { isR2Configured, uploadConsentToR2 } from "@/lib/r2Storage";
+import { getTenantFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -130,7 +131,9 @@ export async function POST(request: NextRequest) {
     let storage: "r2" | "google_drive";
 
     if (isR2Configured()) {
-      const key = `consent${studentSlug}_${leaveId}_${Date.now()}.${fileExt}`;
+      const tenant = await getTenantFromRequest().catch(() => null);
+      const tenantSlug = tenant?.slug ? String(tenant.slug).toLowerCase().replace(/[^a-z0-9-]/g, "") : "default";
+      const key = `tenants/${tenantSlug}/consent${studentSlug}_${leaveId}_${Date.now()}.${fileExt}`;
       console.log(`[R2] Uploading parent consent for Leave ID: ${leaveId}...`);
       consentUrl = await uploadConsentToR2(buffer, key, contentType);
       storage = "r2";

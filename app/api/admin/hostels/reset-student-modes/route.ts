@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
     try {
+        if (!isPrivilegedSession(getAuthSession(request))) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const { hostelName } = await request.json();
 
         if (!hostelName) {

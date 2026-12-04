@@ -2,9 +2,15 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
 export async function POST(request: NextRequest) {
     try {
+        const session = getAuthSession(request);
+        if (!session || (!isPrivilegedSession(session) && session.role !== "warden")) {
+            return unauthorizedJson("Administrator or authorized warden access required", 403);
+        }
+
         const body = await request.json();
 
         const allowedFields = [

@@ -1,34 +1,18 @@
 export const dynamic = "force-dynamic";
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
-const resolveConfiguredPassword = (value: string | undefined, envKey: string) => {
-    const envValue = (process.env[envKey] || "").trim();
-    if (envValue) return envValue;
-    return (value || "").trim();
-};
-
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
     try {
+        const session = getAuthSession(request);
+        if (!isPrivilegedSession(session)) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const body = await request.json();
-        const { hostelName, password } = body;
-
-        const settings = await db.settings.get();
-        const allowedPassword = resolveConfiguredPassword(settings?.developerPassword, "DEVELOPER_LOGIN_PASSWORD");
-        if (!allowedPassword) {
-            return NextResponse.json(
-                { error: "Developer authentication is not configured. Set DEVELOPER_LOGIN_PASSWORD in the environment." },
-                { status: 503 }
-            );
-        }
-
-        if (password !== allowedPassword) {
-            return NextResponse.json(
-                { error: "Unauthorized: Invalid developer password" },
-                { status: 401 }
-            );
-        }
+        const { hostelName } = body;
 
         if (!hostelName) {
             return NextResponse.json(

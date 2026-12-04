@@ -12,6 +12,7 @@ model Tenant {
   id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                String
   slug                String               @unique
+  campusCode          String?              @unique @map("campus_code")
   logoUrl             String?              @map("logo_url")
   primaryColor        String               @default("#3b82f6") @map("primary_color")
   secondaryColor      String               @default("#1e40af") @map("secondary_color")
@@ -28,6 +29,7 @@ model Tenant {
   gatePasses          GatePass[]
   hostels             Hostel[]
   fieldEnforcements   FieldEnforcement[]
+  notifications       Notification[]
 
   @@map("tenants")
 }
@@ -65,7 +67,7 @@ model Student {
   floorNumber              String?   @map("floor_number")
   localGuardianAddress     String?   @map("local_guardian_address")
   localGuardianPhoneNumber String?   @map("local_guardian_phone_number")
-  registrationId           String?   @unique @map("registration_id")
+  registrationId           String?   @map("registration_id")
   createdByErpId           String?   @map("created_by_erp_id")
   deviceId                 String?   @map("device_id")
   deviceResetCount         Int       @default(0) @map("device_reset_count")
@@ -87,6 +89,7 @@ model Student {
   transactions             Transaction[]
   fieldProgress            StudentFieldProgress[]
 
+  @@unique([tenantId, registrationId], map: "students_tenant_registration_id_key")
   @@index([tenantId])
   @@index([tenantId, hostelName])
   @@index([tenantId, studentStatus])
@@ -227,19 +230,21 @@ model GatePass {
 // 6. gate_pass_tokens
 model GatePassToken {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @map("_id")
+  tenantId  String?  @db.Uuid @map("tenant_id")
   token     String   @unique
   gateName  String   @default("Main Gate") @map("gate_name")
   expiresAt DateTime @map("expires_at")
   isUsed    Boolean  @default(false) @map("is_used")
   createdAt DateTime @default(now()) @map("created_at")
 
+  @@index([tenantId])
   @@map("gate_pass_tokens")
 }
 
 // 7. hostels
 model Hostel {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @map("_id")
-  name           String   @unique
+  name           String
   totalRooms     Int      @default(100) @map("total_rooms")
   wardenUsername String?  @map("warden_username")
   wardenPassword String?  @map("warden_password")
@@ -255,6 +260,8 @@ model Hostel {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
 
+  @@unique([tenantId, name], map: "hostels_tenant_name_key")
+  @@index([tenantId])
   @@map("hostels")
 }
 
@@ -323,6 +330,8 @@ model StudentFieldProgress {
 // 11. notifications
 model Notification {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @map("_id")
+  tenantId        String?   @db.Uuid @map("tenant_id")
+  tenant          Tenant?   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   senderId        String    @map("sender_id")
   targetType      String    @map("target_type")
   targetHostel    String?   @map("target_hostel")
@@ -335,6 +344,7 @@ model Notification {
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
 
+  @@index([tenantId])
   @@index([targetHostel])
   @@index([targetStudentId])
   @@map("notifications")
@@ -343,7 +353,7 @@ model Notification {
 // 12. field_enforcement
 model FieldEnforcement {
   id                    String   @id @default(dbgenerated("gen_random_uuid()")) @map("_id")
-  hostelName            String   @unique @map("hostel_name")
+  hostelName            String   @map("hostel_name")
   enforcedFields        Json     @default("[]") @map("enforced_fields")
   isActive              Boolean  @default(false) @map("is_active")
   notificationPriority  String   @default("normal") @map("notification_priority")
@@ -354,6 +364,8 @@ model FieldEnforcement {
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @default(now()) @updatedAt @map("updated_at")
 
+  @@unique([tenantId, hostelName], map: "field_enforcement_tenant_hostel_name_key")
+  @@index([tenantId])
   @@map("field_enforcement")
 }
 
@@ -384,12 +396,15 @@ model PlatformSetting {
 // 15. push_subscriptions
 model PushSubscription {
   id           String   @id @default(dbgenerated("gen_random_uuid()")) @map("_id")
+  tenantId     String?  @db.Uuid @map("tenant_id")
   userId       String   @map("user_id")
   userType     String   @map("user_type")
   subscription Json     @map("subscription")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
 
+  @@index([tenantId])
+  @@index([tenantId, userId, userType])
   @@index([userId])
   @@map("push_subscriptions")
 }
@@ -403,8 +418,11 @@ model AdminAuditLog {
   entityName  String?  @map("entity_name")
   details     Json?    @default("{}")
   performedBy String?  @default("admin") @map("performed_by")
+  tenantId    String?  @db.Uuid @map("tenant_id")
   tenantSlug  String?  @map("tenant_slug")
   createdAt   DateTime @default(now()) @map("created_at")
 
+  @@index([tenantId])
+  @@index([tenantSlug])
   @@map("admin_audit_logs")
 }

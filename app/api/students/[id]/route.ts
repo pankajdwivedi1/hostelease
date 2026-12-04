@@ -21,27 +21,17 @@ export async function DELETE(
       );
     }
 
-    let session = getAuthSession(request);
-    const cookieUserType = request.cookies.get("userType")?.value;
-    const headerUserType = request.headers.get("x-user-type");
-    const adminHeader = request.headers.get("x-admin-email") || request.headers.get("x-warden-username");
-    const effectiveRole = session?.role || cookieUserType || headerUserType;
-
-    const isPrivileged = isPrivilegedSession(session) || effectiveRole === "admin" || effectiveRole === "dean" || effectiveRole === "superadmin";
+    const currentTenantId = await db.getTenantIdOrThrow();
+    const session = getAuthSession(request);
+    const isPrivileged = isPrivilegedSession(session);
     let isAllowedWarden = false;
 
     if (!isPrivileged) {
-      const isWarden = effectiveRole === "warden" || session?.role === "warden" || (adminHeader && (adminHeader.toLowerCase().includes("warden") || adminHeader.includes("_")));
+      const isWarden = session?.role === "warden";
       if (isWarden) {
         // 1. Verify student hostel matches warden's authorized hostel
         const studentHostel = String(student.hostelName || "").trim().toLowerCase();
         const authorizedHostels = (session?.hostelNames || []).map(h => h.trim().toLowerCase());
-        
-        // Also check header or cookie for warden hostel
-        const wardenHostelHeader = (request.headers.get("x-warden-hostel") || request.cookies.get("wardenHostel")?.value || "").trim().toLowerCase();
-        if (wardenHostelHeader && !authorizedHostels.includes(wardenHostelHeader)) {
-          authorizedHostels.push(wardenHostelHeader);
-        }
 
         const isAuthorizedHostel = authorizedHostels.length === 0 || authorizedHostels.includes(studentHostel);
         if (!isAuthorizedHostel) {
@@ -51,12 +41,14 @@ export async function DELETE(
           );
         }
 
-        // 2. Check if allowWardenRemoveStudent is enabled for this hostel or in global settings
+        // 2. Check if allowWardenRemoveStudent is enabled for this hostel or in tenant settings
         const { prisma } = await import("@/lib/prisma");
         const hostelRecord = await prisma.hostel.findFirst({
-          where: { name: { equals: student.hostelName, mode: 'insensitive' } }
+          where: { tenantId: currentTenantId, name: { equals: student.hostelName, mode: 'insensitive' } }
         });
-        const adminSettings = await prisma.adminSettings.findFirst();
+        const adminSettings = await prisma.adminSettings.findFirst({
+          where: { tenantId: currentTenantId }
+        });
 
         const allowRemoval = hostelRecord
           ? Boolean(hostelRecord.allowWardenRemoveStudent)
@@ -179,35 +171,8 @@ export async function PATCH(
 
     const student = await db.students.getById(studentId);
     if (!student) return NextResponse.json({ error: "Student not found" }, { status: 404 });
-    let session = getAuthSession(request);
-
-    // Fallback: If session cookie is missing/expired, check authenticated userType cookie or headers
-    if (!session) {
-      const cookieUserType = request.cookies.get("userType")?.value;
-      const headerUserType = request.headers.get("x-user-type");
-      const adminHeader = request.headers.get("x-admin-email") || request.headers.get("x-warden-username");
-      const effectiveRole = cookieUserType || headerUserType;
-
-      if (effectiveRole === "admin" || effectiveRole === "dean" || effectiveRole === "superadmin" || adminHeader) {
-        session = {
-          role: effectiveRole === "superadmin" ? "superadmin" : "admin",
-          expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-        };
-      } else if (effectiveRole === "warden") {
-        session = {
-          role: "warden",
-          expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-        };
-      } else if (effectiveRole === "student" || request.headers.get("x-student-id") || request.headers.get("x-student-email") || request.headers.get("x-registration-id")) {
-        session = {
-          role: "student",
-          studentId: request.headers.get("x-student-id") || undefined,
-          email: request.headers.get("x-student-email") || undefined,
-          registrationId: request.headers.get("x-registration-id") || undefined,
-          expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-        };
-      }
-    }
+    const currentTenantId = await db.getTenantIdOrThrow();
+    const session = getAuthSession(request);
 
     if (!canEditStudent(session, student)) {
       return NextResponse.json({ error: "You are not authorized to update this student" }, { status: 403 });
@@ -216,9 +181,11 @@ export async function PATCH(
     if (session?.role === "warden") {
       const { prisma } = await import("@/lib/prisma");
       const hostelRecord = await prisma.hostel.findFirst({
-        where: { name: { equals: student.hostelName, mode: 'insensitive' } }
+        where: { tenantId: currentTenantId, name: { equals: student.hostelName, mode: 'insensitive' } }
       });
-      const adminSettings = await prisma.adminSettings.findFirst();
+      const adminSettings = await prisma.adminSettings.findFirst({
+        where: { tenantId: currentTenantId }
+      });
       const allowEdit = hostelRecord
         ? Boolean(hostelRecord.allowWardenEditProfile)
         : Boolean(adminSettings?.allowWardenEditProfile);
@@ -290,6 +257,7 @@ export async function PATCH(
     const { checkStudentUniqueness } = await import("@/lib/studentUniqueness");
     const uniquenessCheck = await checkStudentUniqueness({
       currentStudentId: studentId,
+      tenantId: currentTenantId,
       phoneNumber: body.phoneNumber || body.phone_number,
       erpInformation: body.erpInformation || body.erpId || body.erp_id,
       email: body.email,

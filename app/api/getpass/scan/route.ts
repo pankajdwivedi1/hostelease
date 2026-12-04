@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db, supabase } from "@/lib/dbAdapter";
 import { validators } from "@/lib/validation";
 import { broadcastGateEvent } from "@/lib/eventEmitter";
-import { assertTenantActive } from "@/lib/tenant";
+import { assertTenantActive, getCurrentTenantId, getTenantFromRequest } from "@/lib/tenant";
 
 /**
  * Helper: Get IST time and date strings
@@ -75,16 +75,26 @@ export async function POST(request: NextRequest) {
 
         const token = parsedQR.t;
         const gateName = parsedQR.g || "Main Gate";
+        const qrTenantSlug = typeof parsedQR.tn === "string" ? parsedQR.tn.toLowerCase().trim() : null;
+        const currentTenant = await getTenantFromRequest().catch(() => null);
+        if (qrTenantSlug && qrTenantSlug !== "default" && currentTenant?.slug && qrTenantSlug !== String(currentTenant.slug).toLowerCase()) {
+            return NextResponse.json(
+                { error: "Access denied: This GatePass QR belongs to another campus." },
+                { status: 403 }
+            );
+        }
 
         // Verification logic for Digital Signature & Live Expiry
         try {
             const [timestampStr, signature] = token.split('.');
             const timestamp = parseInt(timestampStr);
-            const secret = "hosteleaze_secure_gate_key_2026";
+            const secret = process.env.GATEPASS_SECRET || "hosteleaze_secure_gate_key_2026";
 
-            // Re-create the signature to compare
+            // Re-create the signature (supports tenant-bound QR and legacy gate-only QR during rolling refresh)
             const crypto = await import('crypto');
-            const dataToVerify = `${gateName}:${timestamp}`;
+            const dataToVerify = qrTenantSlug
+                ? `${qrTenantSlug}:${gateName}:${timestamp}`
+                : `${gateName}:${timestamp}`;
             const expectedSignature = crypto.createHmac('sha256', secret).update(dataToVerify).digest('hex');
 
             // 1. Check if signature is valid
@@ -111,35 +121,28 @@ export async function POST(request: NextRequest) {
         }
 
 
-        // Find the student with robust multi-attribute fallback
-        let student = firebaseUID ? await db.students.findOne({ firebaseUID }) : null;
+        // Find the student with fast parallel lookup (Priority: Reg ID / Email / ID / Phone / Firebase UID)
+        const candidateStrings = Array.from(new Set(
+            [registrationId, email, firebaseUID, phoneNumber]
+                .map((v) => (typeof v === "string" ? v.trim() : ""))
+                .filter(Boolean)
+        ));
 
-        const candidateStrings = [firebaseUID, email, phoneNumber, registrationId].filter(Boolean) as string[];
-
-        for (const candidate of candidateStrings) {
+        let student: any = null;
+        for (const s of candidateStrings) {
             if (student) break;
-            const s = candidate.trim();
-            if (!s) continue;
+            const { canonical, digitsOnly, last10 } = validators.normalizePhoneNumber(s);
+            const directHits = await Promise.all([
+                db.students.findOne({ registrationId: s, email: s, _id: s, phoneNumber: s, firebaseUID: s }),
+                ...(canonical && canonical !== s ? [db.students.findOne({ phoneNumber: canonical })] : []),
+                ...(last10 && last10.length === 10 && last10 !== s && last10 !== canonical ? [db.students.findOne({ phoneNumber: last10 })] : []),
+                ...(digitsOnly && digitsOnly !== s && digitsOnly !== canonical && digitsOnly !== last10 ? [db.students.findOne({ phoneNumber: digitsOnly })] : [])
+            ]);
+            student = directHits.find(Boolean) || null;
 
-            student = await db.students.findOne({ email: s });
-            if (!student) student = await db.students.findOne({ _id: s });
-            if (!student) student = await db.students.findOne({ phoneNumber: s });
-            if (!student) {
-                const { canonical, digitsOnly, last10 } = validators.normalizePhoneNumber(s);
-                if (canonical) student = await db.students.findOne({ phoneNumber: canonical });
-                if (!student && last10 && last10.length === 10) {
-                    student = await db.students.findOne({ phoneNumber: last10 });
-                }
-                if (!student && digitsOnly) {
-                    student = await db.students.findOne({ phoneNumber: digitsOnly });
-                }
-            }
-            if (!student) student = await db.students.findOne({ registrationId: s });
-
-            // ⚡ ULTIMATE FALLBACK: Use gatepassSearch (Same search engine as Manual Entry!)
             if (!student) {
                 try {
-                    const searchResults = await db.students.list({ gatepassSearch: s }, { light: false });
+                    const searchResults = await db.students.list({ gatepassSearch: s }, { limit: 5, light: true });
                     if (searchResults && searchResults.length > 0) {
                         student = searchResults[0];
                     }
@@ -153,6 +156,14 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
                 { error: "Student not found. Please register first." },
                 { status: 404 }
+            );
+        }
+
+        const expectedTenantId = await getCurrentTenantId();
+        if (expectedTenantId && student.tenantId && String(student.tenantId) !== expectedTenantId) {
+            return NextResponse.json(
+                { error: "Access denied: Student record does not belong to this campus." },
+                { status: 403 }
             );
         }
 
@@ -214,32 +225,29 @@ export async function POST(request: NextRequest) {
         const currentStatus = student.studentStatus || "in";
 
         // ============================================================
-        // ⚡ SPEED OPTIMIZATION: Query all DB dependencies in parallel!
+        // ⚡ SPEED OPTIMIZATION: Query all DB dependencies in parallel (skipping unused counts)!
         // ============================================================
         let activity: any[] = [];
         let openPasses: any[] = [];
         let activePermissions: any[] = [];
-        let consumedPasses: any[] = [];
 
         const studentDbId = (student._id || student.id).toString();
 
         try {
-            const [activityRes, openPassesRes, permissionsRes, consumedRes] = await Promise.all([
-                db.gatePasses.list({ studentId: studentDbId }, { limit: 1, sortField: 'checkOutTime', sortOrder: 'desc' }),
-                db.gatePasses.list({ studentId: studentDbId, status: "out" }),
-                db.permissions.list({ studentId: studentDbId }),
-                db.gatePasses.list({ studentId: studentDbId })
+            const [activityRes, openPassesRes, permissionsRes] = await Promise.all([
+                db.gatePasses.list({ studentId: studentDbId }, { limit: 1, sortField: 'checkOutTime', sortOrder: 'desc', skipCount: true }),
+                db.gatePasses.list({ studentId: studentDbId, status: "out" }, { skipCount: true }),
+                db.permissions.list({ studentId: studentDbId }, { skipCount: true })
             ]);
 
             activity = activityRes?.records || [];
             openPasses = openPassesRes?.records || [];
             activePermissions = permissionsRes?.records || [];
-            consumedPasses = consumedRes?.records || [];
 
             // ⚡ FALLBACK: If open passes were not found by studentId, check by registrationId
             if (openPasses.length === 0 && student.registrationId) {
                 try {
-                    const fallbackOpen = await db.gatePasses.list({ registrationId: student.registrationId, status: "out" });
+                    const fallbackOpen = await db.gatePasses.list({ registrationId: student.registrationId, status: "out" }, { skipCount: true });
                     if (fallbackOpen?.records?.length > 0) {
                         openPasses = fallbackOpen.records;
                     }
@@ -248,7 +256,7 @@ export async function POST(request: NextRequest) {
 
             if (activity.length === 0 && student.registrationId) {
                 try {
-                    const fallbackAct = await db.gatePasses.list({ registrationId: student.registrationId }, { limit: 1, sortField: 'checkOutTime', sortOrder: 'desc' });
+                    const fallbackAct = await db.gatePasses.list({ registrationId: student.registrationId }, { limit: 1, sortField: 'checkOutTime', sortOrder: 'desc', skipCount: true });
                     if (fallbackAct?.records?.length > 0) {
                         activity = fallbackAct.records;
                     }
@@ -368,20 +376,6 @@ export async function POST(request: NextRequest) {
             }
 
             // ⚡ CHECK FOR PERMISSIONS: Is this an approved "Leave" or just a regular Outing?
-            
-            // ✅ DEFINITIVE GUARD: Build a set of permissionIds that were ALREADY consumed
-            // by a previous gate pass (any status — out or in). A permission can only be
-            // used ONCE. If a gate pass already exists with this permissionId, skip it.
-            const alreadyConsumedPermIds = new Set<string>();
-            if (consumedPasses && consumedPasses.length > 0) {
-                consumedPasses.forEach((gp: any) => {
-                    const permId = gp.permissionId || gp.permission_id;
-                    if (permId) {
-                        alreadyConsumedPermIds.add(permId.toString());
-                    }
-                });
-            }
-
             // Find if any permission covers "NOW" and is approved (by dean, warden OR fully allowed)
             const activeLeave = activePermissions?.find((p: any) => {
                 const isFullyAllowed = p.status === "allowed" || p.status === "approved";
@@ -460,6 +454,7 @@ export async function POST(request: NextRequest) {
 
             // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean dashboards immediately
             broadcastGateEvent({
+                tenantId: (student as any).tenantId || currentTenant?._id?.toString(),
                 studentId: (student._id || student.id).toString(),
                 studentStatus: "out",
                 outingType: isShortLeave ? "short_leave" : (activeLeave ? "leave" : "outing"),
@@ -534,6 +529,7 @@ export async function POST(request: NextRequest) {
 
                 // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean dashboards immediately
                 broadcastGateEvent({
+                    tenantId: (student as any).tenantId || currentTenant?._id?.toString(),
                     studentId: (student._id || student.id).toString(),
                     studentStatus: "in",
                     action: "checkin",
@@ -633,6 +629,7 @@ export async function POST(request: NextRequest) {
 
             // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean dashboards immediately
             broadcastGateEvent({
+                tenantId: (student as any).tenantId || currentTenant?._id?.toString(),
                 studentId: (student._id || student.id).toString(),
                 studentStatus: "in",
                 action: "checkin",

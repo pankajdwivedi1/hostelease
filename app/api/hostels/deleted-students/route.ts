@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { db } from "@/lib/dbAdapter";
+import { getTenantFromRequest } from "@/lib/tenant";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 import { writeAdminAuditLog, writeHostelActivityLog } from "@/lib/auditLog";
 import crypto from "crypto";
 
@@ -8,10 +10,19 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/hostels/deleted-students?hostelName=BOYS+HOSTEL
- * Returns all soft-deleted / archived students for a specific hostel
+ * Returns all soft-deleted / archived students for a specific hostel strictly within the active tenant
  */
 export async function GET(request: NextRequest) {
   try {
+    if (!isPrivilegedSession(getAuthSession(request))) {
+      return unauthorizedJson("Administrator access required", 403);
+    }
+
+    const tenant = await getTenantFromRequest();
+    if (!tenant) {
+      return NextResponse.json({ error: "Tenant context missing" }, { status: 400 });
+    }
+
     const { searchParams } = new URL(request.url);
     const hostelName = searchParams.get("hostelName");
 
@@ -21,13 +32,14 @@ export async function GET(request: NextRequest) {
 
     const targetHostel = hostelName.toUpperCase().trim();
 
-    // 1. Fetch deletion audit logs for this hostel
+    // 1. Fetch deletion audit logs strictly for this hostel & tenant
     const dbLogs: any[] = await prisma.$queryRaw`
       SELECT id, action, entity_id, entity_name, details, performed_by, created_at
       FROM "admin_audit_logs"
       WHERE (
         (action = 'STUDENT_DELETED' OR details->>'actionType' = 'DELETE')
         AND UPPER(TRIM(COALESCE(details->>'hostelName', ''))) = ${targetHostel}
+        AND (tenant_slug = ${tenant.slug} OR details->>'tenantId' = ${tenant._id})
       )
       ORDER BY created_at DESC
       LIMIT 100
@@ -91,6 +103,7 @@ export async function GET(request: NextRequest) {
       const [activeStudents, gatePassStats] = await Promise.all([
         prisma.student.findMany({
           where: {
+            tenantId: tenant._id,
             OR: [
               ...(studentIds.length > 0 ? [{ id: { in: studentIds } }] : []),
               ...(regIds.length > 0 ? [{ registrationId: { in: regIds } }] : []),
@@ -104,7 +117,7 @@ export async function GET(request: NextRequest) {
         (prisma as any).gatePass.groupBy({
           by: ['studentId'],
           _count: { id: true },
-          where: { studentId: { in: studentIds } }
+          where: { tenantId: tenant._id, studentId: { in: studentIds } }
         }).catch(() => [])
       ]);
 
@@ -179,9 +192,15 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
+    if (!isPrivilegedSession(getAuthSession(request))) {
+      return unauthorizedJson("Administrator access required", 403);
+    }
+
+    const currentTenantId = await db.getTenantIdOrThrow();
+    const currentTenant = await getTenantFromRequest();
     const body = await request.json();
     const { action, studentId, studentIds, snapshot, hostelName } = body;
-    const operator = request.headers.get("x-admin-email") || "Super Admin";
+    const operator = request.headers.get("x-admin-email") || "Admin";
 
     // ──────────────────────────────────────────────
     // 1. ACTION: RESTORE STUDENT
@@ -199,15 +218,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Student is already active in database" }, { status: 400 });
       }
 
-      let tenantId: string | null = s.tenantId || null;
-      if (!tenantId) {
-        try {
-          tenantId = await db.getTenantIdOrThrow();
-        } catch (e) {}
-      }
-      if (!tenantId) {
-        tenantId = "26739d24-0214-409b-aa81-42e628e88c2b";
-      }
+      const tenantId = currentTenantId;
 
       const freshFirebaseUid = s.firebaseUid || s.firebaseUID || `restored_${restoreId.substring(0, 12)}_${Date.now()}`;
       const freshEmail = s.email || `restored_${restoreId.substring(0, 8)}@hosteleaze.local`;
@@ -276,27 +287,28 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Missing studentId(s) to delete permanently" }, { status: 400 });
       }
 
-      // Purge all related data across tables
+      // Purge all related data strictly within the active tenant
       const [gpRes, permRes, attRes] = await Promise.all([
         prisma.gatePass.deleteMany({
-          where: { studentId: { in: targetIds } }
+          where: { tenantId: currentTenantId, studentId: { in: targetIds } }
         }).catch(() => ({ count: 0 })),
         prisma.permission.deleteMany({
-          where: { studentId: { in: targetIds } }
+          where: { student: { tenantId: currentTenantId }, studentId: { in: targetIds } }
         }).catch(() => ({ count: 0 })),
         prisma.attendance.deleteMany({
-          where: { studentId: { in: targetIds } }
+          where: { tenantId: currentTenantId, studentId: { in: targetIds } }
         }).catch(() => ({ count: 0 })),
       ]);
 
-      // If student profile still existed, delete it
+      // If student profile still existed, delete it strictly within the active tenant
       await prisma.student.deleteMany({
-        where: { id: { in: targetIds } }
+        where: { tenantId: currentTenantId, id: { in: targetIds } }
       }).catch(() => ({ count: 0 }));
 
-      // Clean audit log entries
+      // Clean audit log entries strictly for this tenant
       await (prisma as any).adminAuditLog.deleteMany({
         where: {
+          ...(currentTenant?.slug ? { tenantSlug: currentTenant.slug } : {}),
           OR: [
             { entityId: { in: targetIds } },
             { id: { in: targetIds } }

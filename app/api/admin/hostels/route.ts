@@ -19,30 +19,16 @@ export async function GET(request: NextRequest) {
         try {
             hostels = await db.hostels.getAll();
         } catch (dbErr: any) {
-            console.warn("⚠️ [API GET HOSTELS] db.hostels.getAll() failed, using fallback:", dbErr?.message);
+            console.warn("⚠️ [API GET HOSTELS] db.hostels.getAll() failed:", dbErr?.message);
         }
 
-        if (!Array.isArray(hostels) || hostels.length === 0) {
-            hostels = [
-                { _id: "1", id: "1", name: "GANGOTRI HOSTEL", totalRooms: 0, attendanceMode: "strict" },
-                { _id: "2", id: "2", name: "GAYTRI HOSTEL", totalRooms: 0, attendanceMode: "strict" },
-                { _id: "3", id: "3", name: "BOYS HOSTEL", totalRooms: 0, attendanceMode: "strict" },
-            ];
-        }
-
-        console.log("=== API GET HOSTELS ===", hostels.length);
-        const mappedHostels = hostels.map((h: any) => {
+        const mappedHostels = (hostels || []).map((h: any) => {
             return redactHostelSecrets(h, revealSecrets);
         });
         return createCachedResponse({ success: true, hostels: mappedHostels }, request, 60);
     } catch (error: any) {
         console.error("Error in GET /api/admin/hostels:", error);
-        const fallbackHostels = [
-            { _id: "1", id: "1", name: "GANGOTRI HOSTEL", totalRooms: 0, attendanceMode: "strict" },
-            { _id: "2", id: "2", name: "GAYTRI HOSTEL", totalRooms: 0, attendanceMode: "strict" },
-            { _id: "3", id: "3", name: "BOYS HOSTEL", totalRooms: 0, attendanceMode: "strict" },
-        ];
-        return createCachedResponse({ success: true, hostels: fallbackHostels }, request, 60);
+        return createCachedResponse({ success: true, hostels: [] }, request, 0);
     }
 }
 

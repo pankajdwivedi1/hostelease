@@ -2,19 +2,34 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
-import { assertTenantActive } from "@/lib/tenant";
+import { assertTenantActive, getTenantFromRequest } from "@/lib/tenant";
 import { sendMSG91_WidgetOTP, verifyMSG91_WidgetOTP } from "@/lib/msg91";
 import { otpCache } from "@/lib/otpCache";
 import { setAuthSessionCookie } from "@/lib/authSession";
+import { recordGateHeartbeat, resolveHeartbeatTenantContext } from "@/lib/gateHeartbeatStore";
 
-const resolveConfiguredPassword = (value: string | null | undefined, envKey: string) => {
+const resolveConfiguredPassword = (value: string | null | undefined, envKey: string, tenantSlug: string, schemaDefault = "") => {
+    const dbValue = (value || "").trim();
+    if (tenantSlug !== "ogi") {
+        return dbValue;
+    }
     const envValue = (process.env[envKey] || "").trim();
-    if (envValue) return envValue;
-    return (value || "").trim();
+    if (envValue && (!dbValue || (schemaDefault && dbValue === schemaDefault))) {
+        return envValue;
+    }
+    return dbValue || envValue;
 };
 
 export async function POST(request: NextRequest) {
     try {
+        const tenant = await getTenantFromRequest();
+        if (!tenant) {
+            return NextResponse.json(
+                { error: "College / tenant not found. Please access via your registered campus portal link." },
+                { status: 404 }
+            );
+        }
+
         // 🔒 Subscription Guard: Prevent warden login if subscription has ended
         const subCheck = await assertTenantActive();
         if (!subCheck.allowed) {
@@ -22,7 +37,7 @@ export async function POST(request: NextRequest) {
         }
 
         const body = await request.json();
-        const { password, hostelId, phoneNumber, otp } = body;
+        const { password, hostelId, phoneNumber, otp, deviceId, deviceName } = body;
 
         if (!password) {
             return NextResponse.json(
@@ -57,9 +72,9 @@ export async function POST(request: NextRequest) {
                 targetGate = gates[0];
             }
 
-            const gatePassword = targetGate?.password 
-                ? targetGate.password.trim() 
-                : resolveConfiguredPassword(settings?.getpassPassword, "GETPASS_LOGIN_PASSWORD");
+            const gatePassword = targetGate?.password
+                ? targetGate.password.trim()
+                : resolveConfiguredPassword(settings?.getpassPassword, "GETPASS_LOGIN_PASSWORD", tenant.slug, "GET456");
 
             if (!gatePassword) {
                 return NextResponse.json(
@@ -71,16 +86,30 @@ export async function POST(request: NextRequest) {
             if (password.trim() === gatePassword.trim()) {
                 const gateName = targetGate?.name || 'MAIN GATE';
                 const gateMode = targetGate?.mode || (settings?.enableGateCameraScan ? 'camera' : 'qr');
+                const gateId = targetGate?.id || 'main-gate';
+                try {
+                    const { slug } = await resolveHeartbeatTenantContext();
+                    await recordGateHeartbeat({
+                        tenantSlug: slug,
+                        gateId,
+                        gateName,
+                        mode: gateMode,
+                        deviceId: deviceId ? String(deviceId).trim() : undefined,
+                        deviceName: deviceName ? String(deviceName).trim() : undefined,
+                        status: "online",
+                        ip: request.headers.get("x-forwarded-for") || undefined,
+                    });
+                } catch (_) {}
                 const response = NextResponse.json({
                     success: true,
                     type: 'getpass',
-                    gateId: targetGate?.id || 'main-gate',
+                    gateId,
                     gateName: gateName,
                     gateMode: gateMode,
                     hostelName: gateName,
                     authorizedHostels: []
                 }, { status: 200 });
-                setAuthSessionCookie(response, { role: "getpass" });
+                setAuthSessionCookie(response, { role: "getpass", tenantId: tenant._id, tenantSlug: tenant.slug });
                 return response;
             } else {
                 return NextResponse.json(
@@ -90,46 +119,46 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        // 2. Try to find the specific hostel
+        // 2. Try to find the specific hostel strictly within this tenant
         const hostel = await db.hostels.getById(hostelId);
-        if (!hostel) {
+        if (!hostel || (hostel.tenantId && hostel.tenantId !== tenant._id)) {
             return NextResponse.json(
                 { error: "Invalid hostel selected" },
                 { status: 404 }
             );
         }
 
-        // 3. Fetch Global Settings & Warden Accounts
+        // 3. Fetch Global Settings & Warden Accounts for this tenant
         const settings = await db.settings.get();
-        const globalPassword = resolveConfiguredPassword(settings?.wardenPassword, "WARDEN_LOGIN_PASSWORD");
+        const globalPassword = resolveConfiguredPassword(settings?.wardenPassword, "WARDEN_LOGIN_PASSWORD", tenant.slug, "warden456");
         const wardenAccounts = settings?.wardenAccounts || [];
-
-        if (!globalPassword) {
-            return NextResponse.json(
-                { error: "Warden authentication is not configured. Set WARDEN_LOGIN_PASSWORD in the environment." },
-                { status: 503 }
-            );
-        }
 
         // 4. Check for dedicated Multi-Hostel Account first
         const matchedAccount = wardenAccounts.find((acc: any) => {
             const hasHostel = acc.hostels && Array.isArray(acc.hostels) && acc.hostels.includes(hostel.name);
-            const passwordMatches = password.trim() === (resolveConfiguredPassword(acc.password, "WARDEN_LOGIN_PASSWORD") || globalPassword).trim();
-            return hasHostel && passwordMatches;
+            const accPass = (acc.password || "").trim() || globalPassword;
+            return hasHostel && accPass && password.trim() === accPass;
         });
 
         const validPassword = matchedAccount
-            ? (resolveConfiguredPassword(matchedAccount.password, "WARDEN_LOGIN_PASSWORD") || globalPassword)
-            : (resolveConfiguredPassword(hostel.wardenPassword, "WARDEN_LOGIN_PASSWORD") || globalPassword);
+            ? ((matchedAccount.password || "").trim() || globalPassword)
+            : (resolveConfiguredPassword(hostel.wardenPassword, "WARDEN_LOGIN_PASSWORD", tenant.slug) || globalPassword);
 
-        if (!validPassword || password.trim() !== validPassword.trim()) {
+        if (!validPassword) {
+            return NextResponse.json(
+                { error: "Warden authentication is not configured for this hostel." },
+                { status: 503 }
+            );
+        }
+
+        if (password.trim() !== validPassword.trim()) {
             return NextResponse.json(
                 { error: "Invalid authentication key for this hostel" },
                 { status: 401 }
             );
         }
 
-        // 5. Match Registered Warden Mobile Number (from hostel.wardenUsername)
+        // 5. Match Registered Warden Mobile Number (from hostel.wardenUsername or matchedAccount)
         let cleanInputPhone = (phoneNumber || "").replace(/\D/g, "");
         if (cleanInputPhone.length > 10) {
             cleanInputPhone = cleanInputPhone.slice(-10);
@@ -148,8 +177,11 @@ export async function POST(request: NextRequest) {
             return Array.from(new Set(matches));
         };
 
-        const registeredPhones = extractNumbers(hostel.wardenUsername || "");
-        const isMatchedPhone = registeredPhones.includes(cleanInputPhone) || 
+        const registeredPhones = [
+            ...extractNumbers(hostel.wardenUsername || ""),
+            ...(matchedAccount ? extractNumbers(matchedAccount.phone || matchedAccount.username || "") : [])
+        ];
+        const isMatchedPhone = registeredPhones.includes(cleanInputPhone) ||
             (hostel.wardenUsername && hostel.wardenUsername.replace(/\D/g, "").includes(cleanInputPhone));
 
         if (!isMatchedPhone) {
@@ -158,7 +190,7 @@ export async function POST(request: NextRequest) {
             }, { status: 400 });
         }
 
-        const cacheKey = `warden_${hostel._id}_${cleanInputPhone}`;
+        const cacheKey = `warden_${tenant._id}_${hostel._id}_${cleanInputPhone}`;
 
         // 6. Handle OTP Verification if OTP is supplied
         if (otp && typeof otp === "string" && otp.trim().length === 6) {
@@ -191,10 +223,14 @@ export async function POST(request: NextRequest) {
                 hostelId: hostel._id,
                 authorizedHostels: matchedAccount ? matchedAccount.hostels : [hostel.name],
                 wardenUsername: hostel.wardenUsername,
-                wardenPhone: cleanInputPhone
+                wardenPhone: cleanInputPhone,
+                tenantSlug: tenant.slug,
+                tenantId: tenant._id
             }, { status: 200 });
             setAuthSessionCookie(response, {
                 role: "warden",
+                tenantId: tenant._id,
+                tenantSlug: tenant.slug,
                 phone: cleanInputPhone,
                 hostelNames: matchedAccount ? matchedAccount.hostels : [hostel.name],
             });

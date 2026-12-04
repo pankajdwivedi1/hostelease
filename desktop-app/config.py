@@ -63,7 +63,7 @@ COLORS = {
 }
 
 # --- App Window ---
-APP_TITLE    = "Hosteleaze — Campus Gatepass"
+APP_TITLE    = "Hosteleaze — Campus Outing System"
 APP_WIDTH    = 1380
 APP_HEIGHT   = 840
 APP_MIN_W    = 1180

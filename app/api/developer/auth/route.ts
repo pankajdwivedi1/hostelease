@@ -1,14 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
-import { db } from "@/lib/dbAdapter";
+import { prisma } from "@/lib/prisma";
 import { createSuperAdminQRChallenge } from "@/lib/superAdminQRStore";
-
-const resolveConfiguredPassword = (value: string | undefined, envKey: string) => {
-    const envValue = (process.env[envKey] || "").trim();
-    if (envValue) return envValue;
-    return (value || "").trim();
-};
 
 export async function POST(request: Request) {
     try {
@@ -21,12 +15,21 @@ export async function POST(request: Request) {
             );
         }
 
-        let allowedPassword = "";
-        try {
-            const settings = await db.settings.get();
-            allowedPassword = resolveConfiguredPassword(settings?.developerPassword, "DEVELOPER_LOGIN_PASSWORD");
-        } catch (dbError) {
-            console.warn("Could not fetch tenant settings; using environment configuration only.");
+        let allowedPassword = (process.env.DEVELOPER_LOGIN_PASSWORD || process.env.SUPERADMIN_LOGIN_PASSWORD || "").trim();
+        if (!allowedPassword) {
+            try {
+                // Only check OGI (platform owner) settings, never an arbitrary tenant's settings
+                const ogiTenant = await prisma.tenant.findUnique({ where: { slug: "ogi" }, select: { id: true } });
+                if (ogiTenant) {
+                    const ogiSettings = await prisma.adminSettings.findFirst({
+                        where: { tenantId: ogiTenant.id },
+                        select: { developerPassword: true }
+                    });
+                    allowedPassword = (ogiSettings?.developerPassword || "").trim();
+                }
+            } catch (dbError) {
+                console.warn("Could not fetch platform settings; using environment configuration only.");
+            }
         }
 
         if (!allowedPassword) {

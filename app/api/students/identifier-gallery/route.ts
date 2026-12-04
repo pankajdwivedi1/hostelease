@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { db } from "@/lib/dbAdapter";
+import { requireStaff } from "@/lib/authSession";
+import { getTenantFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -12,14 +14,17 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: NextRequest) {
   try {
-    let tenantId: string | null = null;
-    try {
-      tenantId = await db.getTenantIdOrThrow();
-    } catch (_) {}
+    const authErr = requireStaff(request, { allowGetpass: true });
+    if (authErr) return authErr;
+
+    const [tenantId, tenant] = await Promise.all([
+      db.getTenantIdOrThrow(),
+      getTenantFromRequest().catch(() => null),
+    ]);
 
     const students = await prisma.student.findMany({
       where: {
-        ...(tenantId ? { tenantId } : {})
+        tenantId
       },
       select: {
         id: true,
@@ -68,6 +73,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      tenantId,
+      tenantSlug: tenant?.slug || null,
       count: gallery.length,
       students: gallery
     });

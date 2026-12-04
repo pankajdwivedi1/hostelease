@@ -6,6 +6,7 @@
  */
 
 import prisma from "@/lib/prisma";
+import { getTenantFromRequest } from "@/lib/tenant";
 
 export interface AuditLogEntry {
   action: string;            // e.g. "STUDENT_DELETED", "STUDENT_EDITED", "GATEPASS_APPROVED"
@@ -14,11 +15,18 @@ export interface AuditLogEntry {
   entityName?: string;       // Human-readable name (e.g. student name)
   details?: Record<string, any>; // Additional context
   performedBy?: string;      // Admin email or UID
+  tenantId?: string;         // Tenant UUID
   tenantSlug?: string;       // Tenant identifier
 }
 
 export async function writeAdminAuditLog(entry: AuditLogEntry): Promise<void> {
   try {
+    const resolvedTenant = (!entry.tenantId || !entry.tenantSlug)
+      ? await getTenantFromRequest().catch(() => null)
+      : null;
+    const tenantId = entry.tenantId || (resolvedTenant?._id ? String(resolvedTenant._id) : null);
+    const tenantSlug = entry.tenantSlug || resolvedTenant?.slug || null;
+
     await (prisma as any).adminAuditLog.create({
       data: {
         action: entry.action,
@@ -27,7 +35,8 @@ export async function writeAdminAuditLog(entry: AuditLogEntry): Promise<void> {
         entityName: entry.entityName || null,
         details: entry.details || {},
         performedBy: entry.performedBy || "admin",
-        tenantSlug: entry.tenantSlug || null,
+        tenantId,
+        tenantSlug,
         createdAt: new Date(),
       }
     });
@@ -43,7 +52,9 @@ export async function writeHostelActivityLog({
   studentName,
   erpId,
   operator,
-  changeSummary
+  changeSummary,
+  tenantId: explicitTenantId,
+  tenantSlug: explicitTenantSlug,
 }: {
   hostelName: string;
   actionType: 'ADD' | 'DELETE' | 'UPDATE' | 'ONBOARD';
@@ -51,8 +62,16 @@ export async function writeHostelActivityLog({
   erpId: string;
   operator: string;
   changeSummary?: string;
+  tenantId?: string;
+  tenantSlug?: string;
 }): Promise<void> {
   try {
+    const resolvedTenant = (!explicitTenantId || !explicitTenantSlug)
+      ? await getTenantFromRequest().catch(() => null)
+      : null;
+    const tenantId = explicitTenantId || (resolvedTenant?._id ? String(resolvedTenant._id) : null);
+    const tenantSlug = explicitTenantSlug || resolvedTenant?.slug || null;
+
     const action = actionType === 'ONBOARD' ? 'STUDENT_ONBOARDED' : actionType === 'ADD' ? 'STUDENT_CREATED' : actionType === 'DELETE' ? 'STUDENT_DELETED' : 'STUDENT_EDITED';
     const cleanSummary = changeSummary || "";
     const details = {
@@ -63,7 +82,9 @@ export async function writeHostelActivityLog({
       actionType,
       changeSummary: cleanSummary,
       timestamp: new Date().toISOString(),
-      isHostelActivity: true
+      isHostelActivity: true,
+      tenantId,
+      tenantSlug,
     };
 
     await (prisma as any).adminAuditLog.create({
@@ -73,6 +94,8 @@ export async function writeHostelActivityLog({
         entityName: studentName,
         details,
         performedBy: operator,
+        tenantId,
+        tenantSlug,
         createdAt: new Date(),
       }
     });
@@ -81,6 +104,7 @@ export async function writeHostelActivityLog({
     try {
       const { broadcastHostelActivity } = await import("@/lib/eventEmitter");
       broadcastHostelActivity({
+        tenantId: tenantId || undefined,
         hostelName,
         actionType,
         studentName,

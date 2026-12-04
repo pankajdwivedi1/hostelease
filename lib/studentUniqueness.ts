@@ -198,16 +198,19 @@ export async function checkStudentUniqueness(
     }
   }
 
-  // 5. CHECK STUDENT EMAIL ID
+  // 5. CHECK STUDENT EMAIL ID (Global unique constraint on students.email for Google/Firebase login)
   if (email && typeof email === "string") {
     const cleanEmail = email.trim().toLowerCase();
     if (cleanEmail && cleanEmail.includes("@")) {
       try {
+        const emailWhere: any = {
+          email: { equals: cleanEmail, mode: "insensitive" }
+        };
+        if (notCurrentConditions.length > 0) {
+          emailWhere.AND = notCurrentConditions;
+        }
         const conflict = await prisma.student.findFirst({
-          where: {
-            ...baseWhere,
-            email: { equals: cleanEmail, mode: "insensitive" }
-          },
+          where: emailWhere,
           select: { id: true, name: true, registrationId: true, hostelName: true, roomNumber: true }
         });
 

@@ -201,22 +201,23 @@ export async function POST(request: NextRequest) {
         if (body.enforceUniqueFace !== undefined) updateData.enforceUniqueFace = body.enforceUniqueFace;
 
         // Manual registration delegation rules
+        const tenantId = await db.getTenantIdOrThrow();
         if (body.allowWardenAddStudent !== undefined) {
             updateData.allowWardenAddStudent = body.allowWardenAddStudent;
             const { prisma } = await import("@/lib/prisma");
-            await prisma.hostel.updateMany({ data: { allowWardenAddStudent: body.allowWardenAddStudent } }).catch(() => {});
+            await prisma.hostel.updateMany({ where: { tenantId }, data: { allowWardenAddStudent: body.allowWardenAddStudent } }).catch(() => {});
         }
         if (body.allowDeanAddStudent !== undefined) updateData.allowDeanAddStudent = body.allowDeanAddStudent;
         if (body.allowWardenEditProfile !== undefined) {
             updateData.allowWardenEditProfile = body.allowWardenEditProfile;
             const { prisma } = await import("@/lib/prisma");
-            await prisma.hostel.updateMany({ data: { allowWardenEditProfile: body.allowWardenEditProfile } }).catch(() => {});
+            await prisma.hostel.updateMany({ where: { tenantId }, data: { allowWardenEditProfile: body.allowWardenEditProfile } }).catch(() => {});
         }
         if (body.allowDeanEditProfile !== undefined) updateData.allowDeanEditProfile = body.allowDeanEditProfile;
         if (body.allowWardenRemoveStudent !== undefined) {
             updateData.allowWardenRemoveStudent = body.allowWardenRemoveStudent;
             const { prisma } = await import("@/lib/prisma");
-            await prisma.hostel.updateMany({ data: { allowWardenRemoveStudent: body.allowWardenRemoveStudent } }).catch(() => {});
+            await prisma.hostel.updateMany({ where: { tenantId }, data: { allowWardenRemoveStudent: body.allowWardenRemoveStudent } }).catch(() => {});
         }
         if (body.allowDeanRemoveStudent !== undefined) updateData.allowDeanRemoveStudent = body.allowDeanRemoveStudent;
         if (body.allowBulkStudentUpdates !== undefined) updateData.allowBulkStudentUpdates = body.allowBulkStudentUpdates;
@@ -261,6 +262,7 @@ export async function POST(request: NextRequest) {
             : (Array.isArray(broadcastGates) ? broadcastGates.some((g: any) => g.mode === 'camera') : false);
 
         broadcastGateSettingsUpdate({
+            tenantId,
             gatepassGates: broadcastGates,
             enableGateCameraScan: broadcastIsCam,
             qrScanCooldownMinutes: settings?.qrScanCooldownMinutes ?? 3,

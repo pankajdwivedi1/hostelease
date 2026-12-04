@@ -69,6 +69,7 @@ export async function POST(request: NextRequest) {
     const { checkStudentUniqueness } = await import("@/lib/studentUniqueness");
     const uniquenessCheck = await checkStudentUniqueness({
       currentStudentId: existingStudent?._id || existingStudent?.id || existingStudent?.firebaseUID || null,
+      tenantId,
       phoneNumber: phoneNumber,
       erpInformation: erpInformation,
       email: email,
@@ -415,8 +416,10 @@ export async function PUT(request: NextRequest) {
     // Prevents duplicate Student Mobile Number, ERP ID, Registration ID, and Email from mistakenly overwriting another student.
     // Parent mobile numbers (fatherNumber, motherNumber) are deliberately permitted to be identical.
     const { checkStudentUniqueness } = await import("@/lib/studentUniqueness");
+    const currentTenantId = await db.getTenantIdOrThrow();
     const uniquenessCheck = await checkStudentUniqueness({
       currentStudentId: targetId,
+      tenantId: currentTenantId,
       phoneNumber: updateFields.phoneNumber,
       erpInformation: updateFields.erpInformation,
       email: updateFields.email,

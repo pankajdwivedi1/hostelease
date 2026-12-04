@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getCurrentTenantId } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +16,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. Clear any duplicate records using the exact same endpoint
+    const tenantId = await getCurrentTenantId().catch(() => null);
+
+    // 1. Clear any duplicate records using the exact same endpoint within this tenant
     try {
       if (subscription.endpoint) {
         await db.pushSubscription.deleteMany({
-          endpoint: subscription.endpoint
+          endpoint: subscription.endpoint,
+          ...(tenantId ? { tenantId } : {})
         });
       }
     } catch (e) {}
@@ -48,6 +52,7 @@ export async function POST(request: NextRequest) {
     for (const cId of Array.from(candidateIds)) {
       try {
         const sub = await db.pushSubscription.create({
+          tenantId,
           userId: cId,
           userType,
           subscription

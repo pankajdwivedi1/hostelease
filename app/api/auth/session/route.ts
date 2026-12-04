@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminAuth } from "@/lib/firebase-admin";
 import { clearAuthSessionCookie, setAuthSessionCookie } from "@/lib/authSession";
-import { db } from "@/lib/dbAdapter";
+import { prisma } from "@/lib/prisma";
+import { getTenantById, getTenantFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -13,25 +14,60 @@ export async function POST(request: NextRequest) {
   try {
     const decoded = await adminAuth.verifyIdToken(idToken);
     const cleanEmail = (decoded.email || "").toLowerCase().trim();
+    const requestTenant = await getTenantFromRequest().catch(() => null);
 
     let studentDbId: string | undefined;
     let registrationId: string | undefined;
+    let sessionTenantId: string | undefined = requestTenant?._id;
+    let sessionTenantSlug: string | undefined = requestTenant?.slug;
 
-    if (cleanEmail) {
-      try {
-        const student = await db.students.findOne({ email: cleanEmail });
-        if (student) {
-          studentDbId = String(student._id || student.id || "");
-          registrationId = student.registrationId || (student as any).registration_id;
-        }
-      } catch (dbErr) {
-        console.warn("[AUTH_SESSION] Database student lookup notice:", dbErr);
+    try {
+      let student = await prisma.student.findFirst({
+        where: {
+          ...(requestTenant?._id ? { tenantId: requestTenant._id } : {}),
+          OR: [
+            { firebaseUid: decoded.uid },
+            ...(cleanEmail ? [{ email: { equals: cleanEmail, mode: "insensitive" as const } }] : []),
+          ],
+        },
+        select: { id: true, registrationId: true, tenantId: true },
+      });
+
+      if (!student) {
+        student = await prisma.student.findFirst({
+          where: {
+            OR: [
+              { firebaseUid: decoded.uid },
+              ...(cleanEmail ? [{ email: { equals: cleanEmail, mode: "insensitive" as const } }] : []),
+            ],
+          },
+          select: { id: true, registrationId: true, tenantId: true },
+        });
       }
+
+      if (student) {
+        studentDbId = String(student.id || "");
+        registrationId = student.registrationId || undefined;
+        if (student.tenantId) {
+          sessionTenantId = student.tenantId;
+          const t = await getTenantById(student.tenantId).catch(() => null);
+          if (t?.slug) sessionTenantSlug = t.slug;
+        }
+      }
+    } catch (dbErr) {
+      console.warn("[AUTH_SESSION] Database student lookup notice:", dbErr);
     }
 
-    const response = NextResponse.json({ success: true, studentId: studentDbId, registrationId });
+    const response = NextResponse.json({
+      success: true,
+      studentId: studentDbId,
+      registrationId,
+      tenantSlug: sessionTenantSlug,
+    });
     setAuthSessionCookie(response, {
       role: "student",
+      tenantId: sessionTenantId,
+      tenantSlug: sessionTenantSlug,
       studentId: studentDbId,
       registrationId: registrationId,
       email: cleanEmail,

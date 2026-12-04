@@ -549,8 +549,9 @@ export default function FaceIdentifierModal({
     let isMounted = true;
     setIsLoadingGallery(true);
 
-    loadBiometricGalleryWithSync((students) => {
-      if (isMounted && Array.isArray(students) && students.length > 0) {
+    loadBiometricGalleryWithSync((students, fromCache) => {
+      if (!isMounted || !Array.isArray(students)) return;
+      if (students.length > 0 || !fromCache) {
         setGallery(students);
         setIsLoadingGallery(false);
       }

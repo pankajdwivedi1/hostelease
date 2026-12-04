@@ -7,8 +7,9 @@ import { prisma } from './prisma';
  * Resolves the current tenant from the request headers
  * injected by the global Next.js middleware.
  */
-// ⚡ IN-MEMORY CACHE for resolved tenants (Reduces DB load and speeds up every request)
+// ⚡ IN-MEMORY CACHE + SINGLEFLIGHT LOCK for resolved tenants (Prevents DB pool spikes when TTL expires)
 const tenantCache = new Map<string, { tenant: any, expires: number }>();
+const tenantPendingMap = new Map<string, Promise<any>>();
 const TENANT_CACHE_TTL = 60 * 1000; // 1 minute cache
 
 /**
@@ -29,24 +30,38 @@ export const getTenantFromRequest = cache(async () => {
         const headersList = await (headers as any)();
         slug = headersList.get('x-tenant-slug');
 
-        // 1. ⚡ FIRST FALLBACK: Check if a query parameter was passed in the URL (via x-url header)
+        // 1. ⚡ FIRST FALLBACK: Check if a query parameter was passed in the URL (via x-url or referer header)
         if (!slug || slug === 'default') {
             const fullUrl = headersList.get('x-url');
             if (fullUrl) {
-                const url = new URL(fullUrl);
-                const urlTenant = url.searchParams.get('tenant');
-                if (urlTenant) {
-                    slug = urlTenant;
-                }
+                try {
+                    const url = new URL(fullUrl);
+                    const urlTenant = url.searchParams.get('tenant');
+                    if (urlTenant) {
+                        slug = urlTenant;
+                    }
+                } catch {}
+            }
+        }
+
+        if (!slug || slug === 'default') {
+            const referer = headersList.get('referer');
+            if (referer) {
+                try {
+                    const refTenant = new URL(referer).searchParams.get('tenant');
+                    if (refTenant) {
+                        slug = refTenant;
+                    }
+                } catch {}
             }
         }
 
         // 2. ⚡ SECOND FALLBACK: Resolve from cookies if still missing
         if (!slug || slug === 'default') {
             const cookiesList = headersList.get('cookie') || '';
-            const match = cookiesList.match(/tenant-slug=([^;]+)/);
+            const match = cookiesList.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
             if (match) {
-                slug = match[1];
+                slug = decodeURIComponent(match[1]);
             }
         }
 
@@ -88,63 +103,81 @@ export const getTenantFromRequest = cache(async () => {
         return cached.tenant;
     }
 
-    let tenant: any = null;
-    try {
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalizedSlug);
-        tenant = await prisma.tenant.findFirst({
-            where: {
-                OR: [
-                    { slug: normalizedSlug },
-                    ...(isUuid ? [{ id: normalizedSlug }] : [])
-                ],
-                isDeleted: false
-            }
-        });
-    } catch (prismaErr: any) {
-        console.warn(`⚠️ [Tenant] Prisma lookup failed for "${normalizedSlug}":`, prismaErr?.message);
+    // Coalesce concurrent cold lookups for the same tenant slug onto one DB query
+    const pending = tenantPendingMap.get(normalizedSlug);
+    if (pending) {
+        return pending;
     }
 
-    // Default fallback for OGI / OIST tenant if database server is unreachable during startup
-    if (!tenant && (normalizedSlug === 'ogi' || normalizedSlug === 'oist' || normalizedSlug === '26739d24-0214-409b-aa81-42e628e88c2b')) {
-        tenant = {
-            id: "26739d24-0214-409b-aa81-42e628e88c2b",
-            name: "ORIENTAL GROUP OF INSTITUTES",
-            slug: "ogi",
-            logoUrl: "https://cdn.hosteleaze.in/tenants/ogi/logo.png",
-            subscriptionStatus: "active",
-            subscriptionEndDate: "2028-12-31T23:59:59.999Z",
-            isActive: true
+    const resolvePromise = (async () => {
+        let tenant: any = null;
+        let dbLookupFailed = false;
+        try {
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalizedSlug);
+            tenant = await prisma.tenant.findFirst({
+                where: {
+                    OR: [
+                        { slug: normalizedSlug },
+                        ...(isUuid ? [{ id: normalizedSlug }] : [])
+                    ],
+                    isDeleted: false
+                }
+            });
+        } catch (prismaErr: any) {
+            dbLookupFailed = true;
+            console.warn(`⚠️ [Tenant] Prisma lookup failed for "${normalizedSlug}":`, prismaErr?.message);
+        }
+
+        // Default fallback ONLY for OGI / OIST tenant when database server is unreachable
+        if (dbLookupFailed && !tenant && (normalizedSlug === 'ogi' || normalizedSlug === 'oist' || normalizedSlug === '26739d24-0214-409b-aa81-42e628e88c2b')) {
+            tenant = {
+                id: "26739d24-0214-409b-aa81-42e628e88c2b",
+                name: "ORIENTAL GROUP OF INSTITUTES",
+                slug: "ogi",
+                logoUrl: "https://cdn.hosteleaze.in/tenants/ogi/logo.png",
+                subscriptionStatus: "active",
+                subscriptionEndDate: "2028-12-31T23:59:59.999Z",
+                isActive: true
+            };
+        }
+
+        if (!tenant) {
+            return null;
+        }
+
+        // Map tenant to camelCase structure expected by app
+        const resolvedTenant = {
+            _id: tenant.id,
+            name: tenant.name,
+            slug: tenant.slug,
+            campusCode: (tenant as any).campusCode || null,
+            logo: tenant.logoUrl || tenant.logo,
+            logoUrl: tenant.logoUrl || tenant.logo,
+            primaryColor: tenant.primaryColor,
+            secondaryColor: tenant.secondaryColor,
+            subscriptionStatus: tenant.subscriptionStatus,
+            subscriptionEndDate: tenant.subscriptionEndDate,
+            isActive: tenant.isActive,
+            adminEmail: tenant.adminEmail,
+            createdAt: tenant.createdAt,
+            defaultCountryCode: (tenant as any).defaultCountryCode || (tenant as any).default_country_code || "+91",
         };
+
+        // Store in cache
+        tenantCache.set(normalizedSlug, {
+            tenant: resolvedTenant,
+            expires: Date.now() + TENANT_CACHE_TTL
+        });
+
+        return resolvedTenant;
+    })();
+
+    tenantPendingMap.set(normalizedSlug, resolvePromise);
+    try {
+        return await resolvePromise;
+    } finally {
+        tenantPendingMap.delete(normalizedSlug);
     }
-
-    if (!tenant) {
-        return null;
-    }
-
-    // Map tenant to camelCase structure expected by app
-    const resolvedTenant = {
-        _id: tenant.id,
-        name: tenant.name,
-        slug: tenant.slug,
-        logo: tenant.logoUrl || tenant.logo,
-        logoUrl: tenant.logoUrl || tenant.logo,
-        primaryColor: tenant.primaryColor,
-        secondaryColor: tenant.secondaryColor,
-        subscriptionStatus: tenant.subscriptionStatus,
-        subscriptionEndDate: tenant.subscriptionEndDate,
-        isActive: tenant.isActive,
-        adminEmail: tenant.adminEmail,
-        createdAt: tenant.createdAt,
-        defaultCountryCode: (tenant as any).defaultCountryCode || (tenant as any).default_country_code || "+91",
-    };
-
-    // Store in cache
-    tenantCache.set(normalizedSlug, {
-        tenant: resolvedTenant,
-        expires: Date.now() + TENANT_CACHE_TTL
-    });
-
-    return resolvedTenant;
 });
 
 /**
@@ -154,6 +187,35 @@ export const getTenantFromRequest = cache(async () => {
 export async function getCurrentTenantId() {
     const tenant = await getTenantFromRequest();
     return tenant ? tenant._id.toString() : null;
+}
+
+/**
+ * Resolves tenant ID directly from an incoming NextRequest, honoring an explicit
+ * `?tenant=<slug>` query param first (preventing cross-tab cookie collisions)
+ * before falling back to `getCurrentTenantId()`.
+ */
+export async function resolveRequestTenantId(request?: { nextUrl?: { searchParams: URLSearchParams } } | null): Promise<string | null> {
+    const rawSlug = request?.nextUrl?.searchParams?.get('tenant')?.trim().toLowerCase();
+    if (rawSlug && rawSlug !== 'default') {
+        const normalizedSlug = rawSlug === 'oist' ? 'ogi' : rawSlug;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalizedSlug);
+        try {
+            const tenant = await prisma.tenant.findFirst({
+                where: {
+                    OR: [
+                        { slug: normalizedSlug },
+                        ...(isUuid ? [{ id: normalizedSlug }] : [])
+                    ],
+                    isDeleted: false
+                },
+                select: { id: true }
+            });
+            return tenant?.id ? tenant.id.toString() : null;
+        } catch {
+            return null;
+        }
+    }
+    return await getCurrentTenantId().catch(() => null);
 }
 
 /**
@@ -181,6 +243,8 @@ export async function getTenantConfig() {
 
     return {
         name: tenant.name,
+        slug: tenant.slug,
+        campusCode: (tenant as any).campusCode || null,
         logo: tenant.logo,
         primaryColor: tenant.primaryColor,
         secondaryColor: tenant.secondaryColor,
@@ -273,7 +337,7 @@ export async function getSubscriptionStatus() {
         logoUrl: logo,
         tenantId: tenantId,
         daysRemaining: daysRemaining,
-        studentCount: studentCount > 0 ? studentCount : (fallbackStudentCount > 0 ? fallbackStudentCount : 524),
+        studentCount: studentCount > 0 ? studentCount : (fallbackStudentCount > 0 ? fallbackStudentCount : 0),
         isWarning,
         isExpired,
         renewalUtr,

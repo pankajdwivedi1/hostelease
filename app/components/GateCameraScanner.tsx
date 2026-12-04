@@ -16,11 +16,13 @@ import {
   assessPhotoQuality 
 } from "@/lib/faceMatching";
 import { loadPhoneDetector, detectMobilePhone } from "@/lib/objectDetection";
-import { loadBiometricGalleryWithSync } from "@/lib/localFaceGallery";
+import { loadBiometricGalleryWithSync, updateLocalStudentStatusInCache } from "@/lib/localFaceGallery";
 import { initClientMiniFASNet, checkLivenessClient } from "@/lib/clientMiniFASNet";
+import { playGateChime, playGateWarningBuzz, speakGateStatus, warmupGateVoices } from "@/lib/gatepassAudio";
 
 interface IdentifiedStudent {
     id: string;
+    _id?: string;
     name: string;
     registrationId: string;
     erpId: string;
@@ -452,6 +454,7 @@ interface GateCameraScannerProps {
     standbyMinutes?: number;
     cooldownMinutes?: number;
     onPassProcessed?: (student: any, action: "in" | "out", passType: string) => void;
+    onPassRollback?: () => void;
 }
 
 export default function GateCameraScanner({
@@ -459,6 +462,7 @@ export default function GateCameraScanner({
     standbyMinutes: propStandbyMinutes = 3,
     cooldownMinutes: propCooldownMinutes = 3,
     onPassProcessed,
+    onPassRollback,
 }: GateCameraScannerProps) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
@@ -567,62 +571,18 @@ export default function GateCameraScanner({
     }, []);
     const [standbyClock, setStandbyClock] = useState({ time: "", date: "", day: "" });
 
-    // Sound feedback - Identical to Gatepass QR Scan sound & announcement
-    const playSuccessChime = useCallback(() => {
-        try {
-            const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-            const now = ctx.currentTime;
-            const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 identical arpeggio chord
-            notes.forEach((freq, index) => {
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = "sine";
-                osc.frequency.setValueAtTime(freq, now + index * 0.08);
-                gain.gain.setValueAtTime(0.12, now + index * 0.08);
-                gain.gain.exponentialRampToValueAtTime(0.01, now + index * 0.08 + 0.25);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(now + index * 0.08);
-                osc.stop(now + index * 0.08 + 0.3);
-            });
-        } catch (_) {}
-    }, []);
-
-    const speak = useCallback((text: string) => {
-        try {
-            if ("speechSynthesis" in window) {
-                window.speechSynthesis.cancel();
-                const utter = new SpeechSynthesisUtterance(text);
-                utter.rate = 1.25;
-                utter.volume = 1.0;
-                window.speechSynthesis.speak(utter);
-            }
-        } catch (_) {}
-    }, []);
-
-    const playWarningBuzz = useCallback(() => {
-        try {
-            const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-            const now = ctx.currentTime;
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = "sawtooth";
-            osc.frequency.setValueAtTime(120, now);
-            osc.frequency.linearRampToValueAtTime(70, now + 0.35);
-            gain.gain.setValueAtTime(0.18, now);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.38);
-        } catch (_) {}
-    }, []);
+    // Sound feedback - Shared crisp AudioContext & natural voice helper
+    const playSuccessChime = playGateChime;
+    const speak = speakGateStatus;
+    const playWarningBuzz = playGateWarningBuzz;
 
     // 1. Load Biometric Gallery into RAM
     useEffect(() => {
         let isMounted = true;
-        loadBiometricGalleryWithSync((students) => {
-            if (isMounted && Array.isArray(students) && students.length > 0) {
+        warmupGateVoices();
+        loadBiometricGalleryWithSync((students, fromCache) => {
+            if (!isMounted || !Array.isArray(students)) return;
+            if (students.length > 0 || !fromCache) {
                 setGallery(students);
             }
         });
@@ -634,7 +594,23 @@ export default function GateCameraScanner({
                 setGallery(students);
             }
         };
+        const handleLocalStatusUpdate = (e: any) => {
+            const { studentId, newStatus, registrationId } = e?.detail || {};
+            if (!isMounted || !newStatus) return;
+            const targetId = String(studentId || "").trim();
+            const targetReg = String(registrationId || "").trim().toLowerCase();
+            if (!targetId && !targetReg) return;
+            setGallery((prev) => prev.map((st) => {
+                const stId = String(st?.id || st?._id || "").trim();
+                const stReg = String(st?.registrationId || "").trim().toLowerCase();
+                if ((targetId && stId === targetId) || (targetReg && stReg === targetReg)) {
+                    return { ...st, studentStatus: newStatus };
+                }
+                return st;
+            }));
+        };
         window.addEventListener("hosteleaze:gallery_synced", handleSyncEvent);
+        window.addEventListener("hosteleaze:student_status_updated", handleLocalStatusUpdate);
 
         const initAI = async () => {
             try {
@@ -651,6 +627,7 @@ export default function GateCameraScanner({
         return () => {
             isMounted = false;
             window.removeEventListener("hosteleaze:gallery_synced", handleSyncEvent);
+            window.removeEventListener("hosteleaze:student_status_updated", handleLocalStatusUpdate);
         };
     }, []);
 
@@ -729,7 +706,7 @@ export default function GateCameraScanner({
         };
     }, [startCamera, stopCamera]);
 
-    // 3. Process Gatepass Action
+    // 3. Process Gatepass Action (Server-Confirmed Exact Millisecond Sync across Server & Local Memory)
     const handleGatepassAction = async (student: IdentifiedStudent) => {
         const studentId = student.id || student._id || student.registrationId;
         if (!studentId || inFlightStudentsRef.current.has(studentId)) return;
@@ -737,18 +714,22 @@ export default function GateCameraScanner({
         inFlightStudentsRef.current.add(studentId);
         setIsProcessingPass(true);
 
-        const now = new Date();
-        const timeStr = now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
-
         try {
-            // 🔒 Send request to enforce the strict Anti-Spoof Cooldown & Emergency Outing rules
+            const activeUserType = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "getpass";
+            const activeGateName = (typeof window !== "undefined" ? localStorage.getItem("activeGateName") : null) || "Main Gate";
+            // 🔒 Save on server FIRST so server DB, SSE, and local cache share the exact same millisecond & status
             const res = await fetch("/api/getpass/manual-toggle", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-user-type": activeUserType,
+                },
                 body: JSON.stringify({
                     studentId: studentId,
                     userType: "gatekeeper",
                     requestType: "GATE-PASS",
+                    gateName: activeGateName,
                     source: "face_camera"
                 }),
             });
@@ -756,46 +737,52 @@ export default function GateCameraScanner({
             const data = await res.json();
 
             if (data.success) {
-                // ✅ PASS ALLOWED: Cooldown rules passed, state updated in database
-                const effectiveAction: "in" | "out" = data.newStatus === "out" ? "out" : (data.newStatus === "in" ? "in" : (student.studentStatus === "out" ? "in" : "out"));
+                const effectiveAction: "in" | "out" = data.newStatus === "out"
+                    ? "out"
+                    : (data.newStatus === "in" ? "in" : (student.studentStatus === "out" ? "in" : "out"));
                 const isEffectiveOut = effectiveAction === "out";
                 const badgeType = isEffectiveOut
-                    ? (student.outingType?.toLowerCase().includes("leave") ? "HOME-LEAVE" : "GATE-PASS")
+                    ? (String(data.outingType || student.outingType || "").toLowerCase().includes("leave") ? "HOME-LEAVE" : "GATE-PASS")
                     : "RETURNED";
+                const serverTimeLabel = data.istTime || new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
 
-                // Update in-memory student status in the gallery
                 student.studentStatus = effectiveAction;
-
-                // Record cooldown timestamp for this student
                 cooldownMapRef.current.set(studentId, { timestamp: Date.now(), action: effectiveAction });
+                updateLocalStudentStatusInCache(studentId, effectiveAction, student.registrationId).catch(() => {});
 
                 setRecentEvent({
                     student: { ...student, studentStatus: effectiveAction },
                     action: effectiveAction,
                     badge: badgeType,
-                    time: timeStr,
+                    time: serverTimeLabel,
                 });
 
-                const actionText = isEffectiveOut ? "Check out" : "Check in";
                 const eventKey = `${studentId}_${isEffectiveOut ? "checkout" : "checkin"}`;
                 if (typeof window !== "undefined") {
                     (window as any).__lastGatepassSpoken = { key: eventKey, time: Date.now() };
                 }
 
                 if (onPassProcessed) {
-                    onPassProcessed({ ...student, studentStatus: effectiveAction }, effectiveAction, badgeType);
+                    onPassProcessed({
+                        ...student,
+                        studentStatus: effectiveAction,
+                        istTime: data.istTime,
+                        checkOutTime: data.checkOutTime,
+                        checkOutISTTime: data.checkOutISTTime,
+                        checkInTime: data.checkInTime,
+                        checkInISTTime: data.checkInISTTime,
+                    }, effectiveAction, badgeType);
                 } else {
                     playSuccessChime();
-                    speak(actionText);
+                    speak(isEffectiveOut ? "Check out" : "Check in");
                 }
 
-                // Auto-dismiss the floating notification badge after 2.5s without halting video stream
                 setTimeout(() => {
-                    setRecentEvent(null);
+                    setRecentEvent((curr) => (curr?.student?.id === student.id ? null : curr));
                 }, 2500);
             } else {
-                // 🚫 COOLDOWN OR VALIDATION REJECTED:
                 setRecentEvent(null);
+                onPassRollback?.();
                 playWarningBuzz();
 
                 if (data.action === "cooldown_blocked" || data.isDuplicate) {
@@ -815,6 +802,8 @@ export default function GateCameraScanner({
             }
         } catch (err) {
             console.error("Failed to sync gatepass toggle:", err);
+            setRecentEvent(null);
+            onPassRollback?.();
             playWarningBuzz();
             speak("Network error.");
         } finally {
@@ -1337,7 +1326,7 @@ export default function GateCameraScanner({
                             <FastAvatar
                                 src={recentEvent.student.profilePicture}
                                 name={recentEvent.student.name}
-                                size={56}
+                                sizeClass="text-lg"
                                 className="w-full h-full object-cover"
                             />
                         </div>

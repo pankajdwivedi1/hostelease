@@ -2,16 +2,26 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getTenantFromRequest } from "@/lib/tenant";
 import { verifyMSG91_WidgetOTP } from "@/lib/msg91";
 import { otpCache } from "@/lib/otpCache";
 
 export async function POST(request: Request) {
   try {
+    const tenant = await getTenantFromRequest();
+    if (!tenant) {
+      return NextResponse.json({ success: false, error: "College / tenant not found." }, { status: 404 });
+    }
+
     const body = await request.json();
     const { role, hostelId, phoneNumber, otp, newPassword } = body;
 
     if (!role || (role !== "warden" && role !== "dean" && role !== "superadmin")) {
       return NextResponse.json({ success: false, error: "Valid role ('warden', 'dean', or 'superadmin') is required." }, { status: 400 });
+    }
+
+    if (role === "superadmin" && tenant.slug !== "ogi") {
+      return NextResponse.json({ success: false, error: "Super Admin password reset is only permitted from the primary platform portal." }, { status: 403 });
     }
 
     let cleanPhone = (phoneNumber || "").replace(/\D/g, "");
@@ -29,7 +39,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: "New password must be at least 4 characters." }, { status: 400 });
     }
 
-    const cacheKey = `staff_reset_${role}_${hostelId || (role === "superadmin" ? "superadmin" : "dean")}_${cleanPhone}`;
+    const cacheKey = `staff_reset_${tenant._id}_${role}_${hostelId || (role === "superadmin" ? "superadmin" : "dean")}_${cleanPhone}`;
     const cachedData: any = otpCache.get(cacheKey);
 
     if (!cachedData) {

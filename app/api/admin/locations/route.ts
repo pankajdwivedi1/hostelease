@@ -1,26 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
 export const dynamic = "force-dynamic";
 
 // GET - Fetch all locations
 export async function GET(request: NextRequest) {
     try {
-        let settings = null;
-        try {
-            settings = await db.settings.get();
-        } catch (err) {
+        // ⚡ CONCURRENT EXECUTION: Query settings and hostels in parallel instead of sequentially
+        const [settingsRes, hostelsRes] = await Promise.allSettled([
+            db.settings.get(),
+            db.hostels.getAll()
+        ]);
+
+        const settings = settingsRes.status === "fulfilled" ? settingsRes.value : null;
+        if (settingsRes.status === "rejected") {
             console.warn("Locations API: Could not resolve tenant settings, returning empty locations array.");
         }
 
         const locations = settings?.hostelLocations || [];
-
-        // ⚡ LIVE SYNC: Merge attendanceMode from hostels table into each location
-        let liveHostels: any[] = [];
-        try {
-            liveHostels = await db.hostels.getAll();
-        } catch (hErr) {
-            console.warn("Could not fetch hostels in locations API:", hErr);
+        const liveHostels: any[] = hostelsRes.status === "fulfilled" && Array.isArray(hostelsRes.value)
+            ? hostelsRes.value
+            : [];
+        if (hostelsRes.status === "rejected") {
+            console.warn("Could not fetch hostels in locations API:", hostelsRes.reason);
         }
 
         const enrichedLocations = locations.map((loc: any) => {
@@ -50,21 +53,13 @@ export async function GET(request: NextRequest) {
     }
 }
 
-// Helper to sync updated location list across all database adminSettings records
-const syncAllSettings = async (hostelLocations: any[]) => {
-    try {
-        const { prisma } = await import("@/lib/prisma");
-        await prisma.adminSettings.updateMany({
-            data: { hostelLocations }
-        });
-    } catch (e) {
-        console.error("Failed to sync locations across all settings rows:", e);
-    }
-};
-
 // POST - Add a new location
 export async function POST(request: NextRequest) {
     try {
+        if (!isPrivilegedSession(getAuthSession(request))) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const body = await request.json();
         const { name, lat, lng, radius } = body;
 
@@ -89,7 +84,6 @@ export async function POST(request: NextRequest) {
         hostelLocations.push({ name, lat, lng, radius });
 
         await db.settings.update({ hostelLocations });
-        await syncAllSettings(hostelLocations);
 
         return NextResponse.json({
             success: true,
@@ -109,6 +103,10 @@ export async function POST(request: NextRequest) {
 // PUT - Update an existing location
 export async function PUT(request: NextRequest) {
     try {
+        if (!isPrivilegedSession(getAuthSession(request))) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const body = await request.json();
         const { index, name, lat, lng, radius } = body;
 
@@ -140,7 +138,6 @@ export async function PUT(request: NextRequest) {
         const hostelLocations = settings.hostelLocations.slice();
         hostelLocations[index] = { name, lat, lng, radius };
         await db.settings.update({ hostelLocations });
-        await syncAllSettings(hostelLocations);
 
         return NextResponse.json({
             success: true,
@@ -160,6 +157,10 @@ export async function PUT(request: NextRequest) {
 // DELETE - Remove a location
 export async function DELETE(request: NextRequest) {
     try {
+        if (!isPrivilegedSession(getAuthSession(request))) {
+            return unauthorizedJson("Administrator access required", 403);
+        }
+
         const { searchParams } = new URL(request.url);
         const indexStr = searchParams.get('index');
 
@@ -192,7 +193,6 @@ export async function DELETE(request: NextRequest) {
         const hostelLocations = settings.hostelLocations.slice();
         const deletedLocation = hostelLocations.splice(index, 1)[0];
         await db.settings.update({ hostelLocations });
-        await syncAllSettings(hostelLocations);
 
         return NextResponse.json({
             success: true,
