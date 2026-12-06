@@ -107,13 +107,13 @@ export function generateOfficialInvoicePDF(
 
   const logoUrl = typeof window !== "undefined" ? `${window.location.origin}/logo.jpeg` : "/logo.jpeg";
 
-  // Client Details resolution with consistent defaults
-  const clientName = tx.collegeDetails?.name || tx.tenantName || fallbackCollegeInfo?.name || "Oriental Group of Institutes (OGI)";
-  const clientAddress = tx.collegeDetails?.address || fallbackCollegeInfo?.address || "Oriental Campus, Raisen Road, Bhopal, MP - 462021";
-  const clientEmail = tx.collegeDetails?.email || fallbackCollegeInfo?.email || "pankajdwivedi81@gmail.com";
-  const clientPhone = tx.collegeDetails?.phone || fallbackCollegeInfo?.phone || "+91 9981414729 / 0755-2529015";
-  const clientCoordinator = tx.collegeDetails?.contactName || fallbackCollegeInfo?.contactName || "Dr Pankaj Dwivedi";
-  const clientCoordinatorPhone = tx.collegeDetails?.contactPhone || fallbackCollegeInfo?.contactPhone || "7974704918";
+  // Client Details resolution without hardcoded third-party campus defaults
+  const clientName = tx.collegeDetails?.name || tx.tenantName || fallbackCollegeInfo?.name || "Campus Administration";
+  const clientAddress = tx.collegeDetails?.address || fallbackCollegeInfo?.address || "";
+  const clientEmail = tx.collegeDetails?.email || fallbackCollegeInfo?.email || "";
+  const clientPhone = tx.collegeDetails?.phone || fallbackCollegeInfo?.phone || "";
+  const clientCoordinator = tx.collegeDetails?.contactName || fallbackCollegeInfo?.contactName || "";
+  const clientCoordinatorPhone = tx.collegeDetails?.contactPhone || fallbackCollegeInfo?.contactPhone || "";
   const clientGstin = tx.collegeDetails?.gstin || fallbackCollegeInfo?.gstin || "";
 
   printWindow.document.write(`

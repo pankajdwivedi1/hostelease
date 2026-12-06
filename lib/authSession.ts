@@ -9,6 +9,7 @@ export type AuthSessionRole = "student" | "parent" | "warden" | "dean" | "admin"
 
 export type AuthSession = {
   role: AuthSessionRole;
+  scope?: "platform" | "tenant";
   tenantId?: string;
   tenantSlug?: string;
   studentId?: string;
@@ -19,6 +20,10 @@ export type AuthSession = {
   hostelNames?: string[];
   expiresAt: number;
 };
+
+export function isPlatformSuperAdmin(session: AuthSession | null | undefined): boolean {
+  return session?.role === "superadmin" && session.scope !== "tenant";
+}
 
 function normalizeSlugHint(slug: string | null | undefined): string | null {
   const clean = (slug || "").trim().toLowerCase();
@@ -124,8 +129,8 @@ export function getAuthSession(request: NextRequest): AuthSession | null {
         return null;
       }
 
-      // 🔒 TENANT BOUNDARY CHECK: Non-superadmin sessions are strictly locked to their issued tenant.
-      if (session.role !== "superadmin" && session.tenantSlug) {
+      // 🔒 TENANT BOUNDARY CHECK: Non-platform sessions (including tenant-scoped superadmin) are strictly locked to their issued tenant.
+      if (!isPlatformSuperAdmin(session) && session.tenantSlug) {
         const requestSlug = getRequestTenantSlugHint(request);
         const sessionSlug = normalizeSlugHint(session.tenantSlug);
         if (requestSlug && sessionSlug && requestSlug !== sessionSlug) {
@@ -144,7 +149,7 @@ export function getAuthSession(request: NextRequest): AuthSession | null {
 
 export function isSessionValidForTenant(session: AuthSession | null, tenantId: string | null | undefined): boolean {
   if (!session) return false;
-  if (session.role === "superadmin") return true;
+  if (isPlatformSuperAdmin(session)) return true;
   if (!tenantId) return false;
   if (session.tenantId && session.tenantId !== tenantId) return false;
   return true;
@@ -159,7 +164,7 @@ export function isStaffSession(session: AuthSession | null) {
 }
 
 export function isSuperAdminSession(request: NextRequest) {
-  return getAuthSession(request)?.role === "superadmin";
+  return isPlatformSuperAdmin(getAuthSession(request));
 }
 
 /** Null if OK; otherwise a 403 response. Dean/admin/superadmin only. */
@@ -203,7 +208,7 @@ export function canAccessStudent(
   }
 ) {
   if (!session) return false;
-  if (session.role === "superadmin") return true;
+  if (isPlatformSuperAdmin(session)) return true;
   if (session.tenantId && student.tenantId && session.tenantId !== student.tenantId) {
     return false;
   }
@@ -275,7 +280,7 @@ export function canEditStudent(
   }
 ) {
   if (!session) return false;
-  if (session.role === "superadmin") return true;
+  if (isPlatformSuperAdmin(session)) return true;
   if (session.tenantId && student.tenantId && session.tenantId !== student.tenantId) {
     return false;
   }

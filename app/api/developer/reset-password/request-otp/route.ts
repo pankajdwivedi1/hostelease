@@ -2,11 +2,17 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getTenantFromRequest } from "@/lib/tenant";
 import { sendMSG91_WidgetOTP } from "@/lib/msg91";
-import { otpCache } from "@/lib/otpCache";
+import { saveOtpEntry } from "@/lib/otpCache";
 
 export async function POST(request: Request) {
     try {
+        const tenant = await getTenantFromRequest();
+        if (!tenant) {
+            return NextResponse.json({ success: false, error: "College / tenant not found." }, { status: 404 });
+        }
+
         const body = await request.json();
         const { phoneNumber } = body;
 
@@ -15,15 +21,15 @@ export async function POST(request: Request) {
         }
 
         let inputPhone = phoneNumber.replace(/\D/g, "");
-        if (inputPhone.length === 12 && inputPhone.startsWith("91")) {
-            inputPhone = inputPhone.substring(2);
+        if (inputPhone.length > 10) {
+            inputPhone = inputPhone.slice(-10);
         }
 
         if (inputPhone.length !== 10) {
             return NextResponse.json({ success: false, error: "Please enter a valid 10-digit mobile number." }, { status: 400 });
         }
 
-        const tenantId = await db.getTenantIdOrThrow();
+        const tenantId = tenant._id;
         const settings = await db.settings.get();
 
         if (!settings) {
@@ -35,8 +41,8 @@ export async function POST(request: Request) {
         if (registeredPhone.length > 10) registeredPhone = registeredPhone.slice(-10);
 
         if (!registeredPhone) {
-            // Fallback to contactPhone if not configured
-            let fallback = (bankDetails.contactPhone || "").replace(/\D/g, "");
+            // Fallback to deanPhone / contactPhone if dedicated superAdminPhone is not configured
+            let fallback = (settings.deanPhone || bankDetails.deanPhone || bankDetails.contactPhone || "").replace(/\D/g, "");
             if (fallback.length > 10) fallback = fallback.slice(-10);
             registeredPhone = fallback;
         }
@@ -66,7 +72,7 @@ export async function POST(request: Request) {
         }
 
         const expires = Date.now() + 5 * 60 * 1000; // 5 minutes validity
-        otpCache.set("super_admin_reset_" + tenantId, {
+        await saveOtpEntry("super_admin_reset_" + tenantId, {
             reqId: smsResponse.reqId,
             expires,
             phone: inputPhone

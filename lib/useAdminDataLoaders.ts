@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { auth } from "@/lib/firebase";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
-import { CACHE_KEYS, CACHE_DURATION, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, CACHE_DURATION, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
 
 interface UseAdminDataLoadersProps {
   [key: string]: any;
@@ -111,7 +111,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         }
       }
 
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
 
       // 2. Query admin hostels first; only hit /api/hostels as fallback if primary request fails
@@ -209,7 +209,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       // ⚡ OPTIMIZED: Fetch lightweight data (no big images) to save bandwidth
 
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const url = new URL("/api/students?light=true", window.location.origin);
       url.searchParams.set("tenant", targetSlug);
 
@@ -326,7 +326,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       const limitQuery = fetchAll ? '' : '&limit=5';
       const offsetQuery = !fetchAll && targetOffset > 0 ? `&offset=${targetOffset}` : '';
       const url = new URL(`/api/permissions?light=true&status=${status}${limitQuery}${offsetQuery}`, window.location.origin);
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       url.searchParams.set("tenant", targetSlug);
 
       // ⚡ WARDEN FILTER: Automatically scope permissions to warden's assigned hostels
@@ -408,7 +408,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
   const fetchAttendanceSummary = async () => {
     try {
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
       const url = new URL(`/api/admin/attendance-summary?date=${selectedDate}`, window.location.origin);
       url.searchParams.set("tenant", targetSlug);
@@ -463,7 +463,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
       // Fetch default attendance logs and render instantly
 
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
       const logsUrl = new URL(`/api/admin/attendance?date=${selectedDate}&hostelName=${activeFilter}`, window.location.origin);
       logsUrl.searchParams.set("tenant", targetSlug);
@@ -577,7 +577,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
   const fetchAdminNotifications = async () => {
     try {
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
       const response = await fetch(`/api/admin/notifications?tenant=${targetSlug}`, {
         cache: "no-store",
@@ -720,20 +720,17 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     const loadData = () => {
       if (typeof window !== "undefined") {
         const urlTenant = new URLSearchParams(window.location.search).get("tenant");
+        const activeSlug = getActiveTenantSlug();
 
-        if (!urlTenant || urlTenant.toLowerCase() === "ogi") {
-          const cookieMatch = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
-
-          if (!cookieMatch || cookieMatch[1].toLowerCase() !== "ogi") {
-            document.cookie = "tenant-slug=ogi; path=/; max-age=15552000; SameSite=Lax";
-            document.cookie = "tenant-expired=false; path=/; max-age=15552000; SameSite=Lax";
-
-            try {
-              sessionStorage.removeItem("bossProxySession");
-              localStorage.setItem("lastTenantSlug", "ogi");
-              localStorage.removeItem("bossImpersonatedTenant");
-            } catch (e) {}
+        if (urlTenant) {
+          const cleanUrlTenant = urlTenant.trim().toLowerCase() === "oist" ? "ogi" : urlTenant.trim().toLowerCase();
+          if (cleanUrlTenant && cleanUrlTenant !== "default" && cleanUrlTenant !== "hosteleaze") {
+            document.cookie = `tenant-slug=${cleanUrlTenant}; path=/; max-age=15552000; SameSite=Lax`;
+            localStorage.setItem("lastTenantSlug", cleanUrlTenant);
           }
+        } else if (activeSlug) {
+          document.cookie = `tenant-slug=${activeSlug}; path=/; max-age=15552000; SameSite=Lax`;
+          localStorage.setItem("lastTenantSlug", activeSlug);
         }
       }
 
@@ -940,7 +937,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
             if (typeof window !== "undefined") {
               try {
-                const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+                const targetSlug = getActiveTenantSlug();
                 const cacheKey = `cached_admin_sys_settings_${targetSlug}`;
                 const cached = localStorage.getItem(cacheKey);
 

@@ -3,6 +3,7 @@ import { db } from "@/lib/dbAdapter";
 import { createCachedResponse } from "@/lib/cacheHelper";
 import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 import { broadcastGateSettingsUpdate } from "@/lib/eventEmitter";
+import { invalidateTenantWhitelistCache } from "@/lib/wifiWhitelistCache";
 
 export const dynamic = "force-dynamic";
 
@@ -253,6 +254,7 @@ export async function POST(request: NextRequest) {
         }
 
         const settings = await db.settings.update(updateData);
+        invalidateTenantWhitelistCache(tenantId);
 
         // ⚡ INSTANT REALTIME BROADCAST: Notify all active gatepass screens across campus immediately on any change
         const notif = (settings?.notificationSettings as any) || (updateData?.notificationSettings as any) || {};

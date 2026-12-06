@@ -65,27 +65,7 @@ I certify that my ward will abide by the above undertaking.
 Name of the Parent: {parent}          Signature: ________________
 Place: ________________               Date: ________________`;
 
-const OGI_UNDERTAKING_FOOTER = `
-
-For hostel related enquiry please contact:
-Dr Vijendra Singh (Dean Hostel) Mob no: 9981414729
-email: vijendrasinghthakur@oriental.ac.in
-
-1. Rahul Yadav - Hostel Warden (Boys) Mob no: 9039761287
-2. Anita Khabse - Hostel Warden (Girls) Mob no: 8305493461
-3. Anjali Mishra - Hostel Warden (Girls) Mob no: 9131804631`;
-
 const getDefaultUndertakingText = () => {
-  if (typeof window !== "undefined") {
-    const slug = (
-      new URLSearchParams(window.location.search).get("tenant") ||
-      localStorage.getItem("lastTenantSlug") ||
-      ""
-    ).trim().toLowerCase();
-    if (!slug || slug === "ogi" || slug === "oist") {
-      return DEFAULT_UNDERTAKING_TEXT + OGI_UNDERTAKING_FOOTER;
-    }
-  }
   return DEFAULT_UNDERTAKING_TEXT;
 };
 

@@ -85,31 +85,37 @@ export const HOME_LEAVE_REASONS = [
   "Other (Please Specify)"
 ];
 
+const normalizeTenantSlug = (raw: string | null | undefined): string => {
+  const clean = (raw || "").trim().toLowerCase();
+  if (!clean || clean === "default" || clean === "www" || clean === "localhost" || clean === "hosteleaze" || clean.includes(":")) {
+    return "";
+  }
+  return clean === "oist" ? "ogi" : clean;
+};
+
+export const getActiveTenantSlug = (): string => {
+  if (typeof window === "undefined") return "ogi";
+
+  try {
+    const urlSlug = normalizeTenantSlug(new URLSearchParams(window.location.search).get("tenant"));
+    if (urlSlug) return urlSlug;
+
+    const proxySlug = normalizeTenantSlug(sessionStorage.getItem("bossProxyTenant"));
+    if (proxySlug) return proxySlug;
+
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
+    const cookieSlug = normalizeTenantSlug(cookieMatch?.[1] ? decodeURIComponent(cookieMatch[1]) : "");
+    if (cookieSlug) return cookieSlug;
+
+    const storedSlug = normalizeTenantSlug(localStorage.getItem("lastTenantSlug"));
+    if (storedSlug) return storedSlug;
+  } catch (e) {}
+
+  return "ogi";
+};
+
 // Strictly isolate cache to the main OGI tenant. All other tenants (e.g., opened from Boss Control) stop caching completely.
 export const isOgiTenantSession = (): boolean => {
   if (typeof window === "undefined") return true;
-
-  try {
-    const urlParam = new URLSearchParams(window.location.search).get("tenant");
-
-    if (urlParam) {
-      return urlParam.toLowerCase() === "ogi";
-    }
-
-    const proxyTenant = sessionStorage.getItem("bossProxyTenant");
-
-    if (proxyTenant && proxyTenant.toLowerCase() !== "ogi") {
-      return false;
-    }
-
-    const cookieMatch = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
-
-    if (cookieMatch && cookieMatch[1] && decodeURIComponent(cookieMatch[1]).toLowerCase() !== "ogi") {
-      return false;
-    }
-
-    return true;
-  } catch (e) {}
-
-  return true;
+  return getActiveTenantSlug() === "ogi";
 };

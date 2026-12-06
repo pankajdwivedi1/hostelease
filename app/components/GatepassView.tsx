@@ -1812,9 +1812,7 @@ export default function GatepassView({
 
     const formatHostelDisplay = (name: string) => {
         if (!name) return name;
-        const n = name.toUpperCase().trim();
-        if (n.includes("GUEST") || n.includes("GHB")) return "GHB HOSTEL";
-        return n;
+        return name.toUpperCase().trim();
     };
 
     const formatStudentSubtitle = (record: any) => {

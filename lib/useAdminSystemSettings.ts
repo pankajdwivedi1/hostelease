@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { isOgiTenantSession, DEFAULT_UNDERTAKING_TEXT, DEFAULT_REGISTRATION_FIELDS } from "@/lib/adminConstants";
+import { getActiveTenantSlug, isOgiTenantSession, DEFAULT_UNDERTAKING_TEXT, DEFAULT_REGISTRATION_FIELDS } from "@/lib/adminConstants";
 
 interface UseAdminSystemSettingsProps {
   title?: string;
@@ -113,7 +113,7 @@ export function useAdminSystemSettings({
   const [enableVideoVoiceCall, setEnableVideoVoiceCall] = useState(true);
 
   const fetchHostelLocations = async () => {
-    const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+    const targetSlug = getActiveTenantSlug();
     const locCacheKey = `cached_admin_locations_${targetSlug}`;
     const sysCacheKey = `cached_admin_sys_settings_${targetSlug}`;
     let hasCachedLocations = false;
@@ -183,7 +183,7 @@ export function useAdminSystemSettings({
 
   const fetchAttendanceTimeSettings = async (forceFresh = false) => {
     try {
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
       const cacheKey = `cached_att_time_${targetSlug}`;
 
@@ -268,7 +268,7 @@ export function useAdminSystemSettings({
 
       if (typeof window !== "undefined") {
         try {
-          const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+          const targetSlug = getActiveTenantSlug();
           localStorage.setItem(`cached_att_time_${targetSlug}`, JSON.stringify({ data: confirmedTimes, ts: Date.now() }));
           localStorage.removeItem(`cached_admin_sys_settings_${targetSlug}`);
           localStorage.removeItem("cached_sys_settings_v1");
@@ -401,7 +401,7 @@ export function useAdminSystemSettings({
 
   const fetchTenantConfig = async () => {
     try {
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
       const res = await fetch(`/api/admin/tenant?tenant=${targetSlug}`, {
         cache: "no-store",
@@ -433,7 +433,7 @@ export function useAdminSystemSettings({
   const handleUpdateTenantConfig = async () => {
     try {
       setIsUpdatingTenant(true);
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const res = await fetch(`/api/admin/tenant?tenant=${targetSlug}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -572,7 +572,7 @@ export function useAdminSystemSettings({
 
   const fetchSystemSettings = async (includeHostels = false) => {
     try {
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
 
       // ⚡ FAST HYDRATION BEFORE NETWORK: Read cached settings at 0ms without blocking behind fetchTenantConfig()
@@ -686,7 +686,7 @@ export function useAdminSystemSettings({
 
     if (typeof window !== "undefined") {
       try {
-        const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+        const targetSlug = getActiveTenantSlug();
         const cacheKey = `cached_admin_sys_settings_${targetSlug}`;
         const cached = localStorage.getItem(cacheKey);
 
@@ -716,7 +716,7 @@ export function useAdminSystemSettings({
 
         if (typeof window !== "undefined") {
           try {
-            const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+            const targetSlug = getActiveTenantSlug();
             const cacheKey = `cached_admin_sys_settings_${targetSlug}`;
             const cached = localStorage.getItem(cacheKey);
 

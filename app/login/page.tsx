@@ -183,6 +183,9 @@ function LoginForm() {
         if (prevTenant && prevTenant !== cleanUrlSlug) {
           localStorage.removeItem("hosteleaze_students_cache_v4");
           localStorage.removeItem("hosteleaze_hostels_cache_v4");
+          localStorage.removeItem("hosteleaze_permissions_cache");
+          localStorage.removeItem("hosteleaze_permissions_total");
+          sessionStorage.removeItem("hosteleaze_permissions_cache");
           localStorage.removeItem("hosteleaze_cache_timestamp");
           localStorage.removeItem("cached_gate_settings_v2");
           localStorage.removeItem("lastTenantName");
@@ -198,11 +201,7 @@ function LoginForm() {
       if (tenantParam) {
         const cleanSlug = tenantParam.toLowerCase();
 
-        if (cleanSlug === "ogi" || cleanSlug === "oist") {
-          setTenantName("Oriental Group of Institutes (OGI)");
-
-          setTenantLogo(localStorage.getItem("lastTenantLogo") || "");
-        } else if (
+        if (
           localStorage.getItem("lastTenantSlug") === cleanSlug &&
           localStorage.getItem("lastTenantName")
         ) {
@@ -678,7 +677,7 @@ function LoginForm() {
 
       localStorage.setItem("parentPhone", parentPhone);
 
-      router.push("/");
+      router.push(`/${getTenantQuery()}`);
     } catch (err: any) {
       console.error("Verify OTP error:", err);
 
@@ -772,11 +771,12 @@ function LoginForm() {
 
       if (tenantSlugRes) {
         document.cookie = `tenant-slug=${tenantSlugRes}; path=/; max-age=${60 * 60 * 24 * 180}; SameSite=Lax`; // 6 months
+        localStorage.setItem("lastTenantSlug", tenantSlugRes);
       }
 
       setLoadingText("Opening your dashboard...");
 
-      window.location.href = "/";
+      window.location.href = tenantSlugRes ? `/?tenant=${encodeURIComponent(tenantSlugRes)}` : `/${getTenantQuery()}`;
 
       return;
     } else {
@@ -1081,7 +1081,7 @@ function LoginForm() {
 
         showToast("Welcome Dean! Portal unlocked successfully.", "success");
 
-        window.location.href = "/";
+        window.location.href = `/${getTenantQuery()}`;
       }
     } catch (error: any) {
       console.error("Admin login error:", error);
@@ -1307,7 +1307,7 @@ router.push("/getpass");
 
         showToast(`Welcome! Logged into ${data.hostelName}`, "success");
 
-        window.location.href = "/";
+        window.location.href = `/${getTenantQuery()}`;
       }
     } catch (error: any) {
       console.error("Warden login error:", error);
@@ -1347,7 +1347,7 @@ router.push("/getpass");
       if (!isDeveloperSetup) {
         // Initial setup flow
 
-        const response = await fetch("/api/developer/initialize", {
+        const response = await fetch(`/api/developer/initialize${getTenantQuery()}`, {
           method: "POST",
 
           headers: { "Content-Type": "application/json" },
@@ -1366,12 +1366,12 @@ router.push("/getpass");
 
         localStorage.setItem("userType", "superadmin");
 
-        router.push("/");
+        router.push(`/${getTenantQuery()}`);
 
         return;
       }
 
-      const response = await fetch("/api/developer/auth", {
+      const response = await fetch(`/api/developer/auth${getTenantQuery()}`, {
         method: "POST",
 
         headers: {
@@ -1407,7 +1407,7 @@ router.push("/getpass");
 
         localStorage.setItem("userType", "superadmin");
 
-        router.push("/");
+        router.push(`/${getTenantQuery()}`);
       }
     } catch (error: any) {
       console.error("Developer login error:", error);
@@ -1441,7 +1441,7 @@ router.push("/getpass");
       setError("");
 
       const response = await fetch(
-        "/api/developer/reset-password/request-otp",
+        `/api/developer/reset-password/request-otp${getTenantQuery()}`,
         {
           method: "POST",
 
@@ -1507,7 +1507,7 @@ router.push("/getpass");
 
       setError("");
 
-      const response = await fetch("/api/developer/reset-password/verify-otp", {
+      const response = await fetch(`/api/developer/reset-password/verify-otp${getTenantQuery()}`, {
         method: "POST",
 
         headers: { "Content-Type": "application/json" },

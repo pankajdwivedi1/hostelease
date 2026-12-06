@@ -22,9 +22,9 @@ export default function DeanDisciplinaryAlertsConsole({
 
                   <div>
 
-                    <h2 className="text-sm sm:text-base md:text-xl font-black text-foreground tracking-tight leading-snug">Dean Disciplinary & Security Alerts Console</h2>
+                    <h2 className="text-xs sm:text-sm md:text-sm font-bold text-foreground tracking-tight leading-snug">Dean Disciplinary & Security Alerts Console</h2>
 
-                    <p className="text-[10px] sm:text-xs md:text-sm text-secondary leading-tight mt-0.5">Audit system-wide security alerts, failed face matches, and device resets</p>
+                    <p className="text-[10px] sm:text-xs text-secondary leading-tight mt-0.5">Audit system-wide security alerts, failed face matches, and device resets</p>
 
                   </div>
 

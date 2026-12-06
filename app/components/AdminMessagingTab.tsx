@@ -48,7 +48,7 @@ export default function AdminMessagingTab({
 
                     <div>
 
-                      <h2 className="text-sm sm:text-base font-bold text-foreground">{isWarden ? "Warden Messaging System" : "Dean Messaging System"}</h2>
+                      <h2 className="text-xs sm:text-sm md:text-sm font-bold text-foreground tracking-tight leading-snug">{isWarden ? "Warden Messaging System" : "Dean Messaging System"}</h2>
 
                       <p className="hidden sm:block text-sm text-secondary">Broadcast messages to students or individuals</p>
 

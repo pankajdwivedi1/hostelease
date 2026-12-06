@@ -1,16 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveRequestTenantId } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { getCachedTenantWhitelist, setCachedTenantWhitelist } from "@/lib/wifiWhitelistCache";
 
 export const dynamic = "force-dynamic";
 
 // In-memory cache for server outbound public IP during local development
 let cachedServerPublicIp: string | null = null;
 let lastPublicIpFetch = 0;
-
-// In-memory per-tenant cache for WiFi whitelist to prevent DB hammering without cross-tenant leakage
-const tenantWhitelistCache = new Map<string, { whitelist: any[]; expires: number }>();
-const WHITELIST_CACHE_TTL = 60 * 1000;
 
 async function getServerPublicIp(): Promise<string | null> {
     const now = Date.now();
@@ -77,14 +74,13 @@ export async function GET(request: NextRequest) {
             ""
         ).toUpperCase().trim();
 
-        // 3. Fetch WiFi whitelist strictly for the active tenant (Cached in memory per tenantId for 60s)
+        // 3. Fetch WiFi whitelist strictly for the active tenant (Cached in memory per tenantId for 60s, invalidated on settings update)
         const tenantId = await resolveRequestTenantId(request);
         let combinedWhitelist: any[] = [];
-        const now = Date.now();
         if (tenantId) {
-            const cachedEntry = tenantWhitelistCache.get(tenantId);
-            if (cachedEntry && cachedEntry.expires > now) {
-                combinedWhitelist = cachedEntry.whitelist;
+            const cachedEntry = getCachedTenantWhitelist(tenantId);
+            if (cachedEntry) {
+                combinedWhitelist = cachedEntry;
             } else {
                 try {
                     const tenantSettingsRows = await prisma.adminSettings.findMany({
@@ -98,10 +94,7 @@ export async function GET(request: NextRequest) {
                     }
                 } catch (err) {}
 
-                tenantWhitelistCache.set(tenantId, {
-                    whitelist: combinedWhitelist,
-                    expires: now + WHITELIST_CACHE_TTL
-                });
+                setCachedTenantWhitelist(tenantId, combinedWhitelist);
             }
         }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { isOgiTenantSession } from "@/lib/adminConstants";
+import { getActiveTenantSlug } from "@/lib/adminConstants";
 
 interface SuperAdminCampusLocationsPanelProps {
   hostelLocations: any[];
@@ -45,32 +45,12 @@ function findMatchingWifiEntry(ip: string, whitelist: any[]): { name?: string; i
 }
 
 function resolveTenantSlug(): string {
-  if (typeof window === "undefined") return "ogi";
-  const urlTenant = new URLSearchParams(window.location.search).get("tenant");
-  let tenant =
-    urlTenant ||
-    localStorage.getItem("lastTenantSlug") ||
-    localStorage.getItem("savedTenantSlug") ||
-    localStorage.getItem("tenantSlug") ||
-    "";
-  if (!tenant && isOgiTenantSession()) {
-    tenant = "ogi";
-  }
-  return (tenant || "ogi").toLowerCase();
+  return getActiveTenantSlug();
 }
 
 function resolveTenantQuery(includeQuestionMark = true): string {
   if (typeof window === "undefined") return "";
-  const urlTenant = new URLSearchParams(window.location.search).get("tenant");
-  let tenant =
-    urlTenant ||
-    localStorage.getItem("lastTenantSlug") ||
-    localStorage.getItem("savedTenantSlug") ||
-    localStorage.getItem("tenantSlug") ||
-    "";
-  if (!tenant && isOgiTenantSession()) {
-    tenant = "ogi";
-  }
+  const tenant = getActiveTenantSlug();
   if (!tenant) return "";
   return includeQuestionMark
     ? `?tenant=${encodeURIComponent(tenant)}`
@@ -164,34 +144,50 @@ export default function SuperAdminCampusLocationsPanel({
       }
 
       // Same verification pipeline as Student Dashboard:
-      // 1) Direct /api/check-network -> 2) api.ipify.org fallback ONLY if public IP not resolved
+      // 1) Direct /api/check-network -> 2) api.ipify.org IPv4 check whenever server check is not whitelisted
+      //    (crucial on Railway/Cloudflare where incoming proxy IP may be IPv6 while saved whitelist is IPv4)
       let serverData: any = null;
+      let serverIp = "";
       let resolvedIp = "";
 
       try {
-        const res = await fetch(`/api/check-network${resolveTenantQuery(true)}`, { cache: "no-store" });
+        const res = await fetch(`/api/check-network${resolveTenantQuery(true)}`, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(5000),
+        });
         if (res.ok) {
           serverData = await res.json();
           if (serverData?.ip && !["127.0.0.1", "::1", "localhost"].includes(String(serverData.ip))) {
-            resolvedIp = normalizeIpAddress(serverData.ip);
+            serverIp = normalizeIpAddress(serverData.ip);
+            resolvedIp = serverIp;
           }
         }
       } catch {}
 
-      if (!serverData?.isWhitelisted && !resolvedIp) {
+      const locallyMatchedServerIp = serverIp ? findMatchingWifiEntry(serverIp, currentList) : null;
+
+      if (!serverData?.isWhitelisted && !locallyMatchedServerIp) {
         try {
-          const ipRes = await fetch("https://api.ipify.org?format=json", { cache: "no-store" });
+          const ipRes = await fetch("https://api.ipify.org?format=json", {
+            cache: "no-store",
+            signal: AbortSignal.timeout(4000),
+          });
           if (ipRes.ok) {
             const ipData = await ipRes.json();
             const clientIp = normalizeIpAddress(ipData?.ip || "");
             if (clientIp) {
               resolvedIp = clientIp;
-              const verifyRes = await fetch(
-                `/api/check-network?ip=${encodeURIComponent(clientIp)}${resolveTenantQuery(false)}`,
-                { cache: "no-store" }
-              );
-              if (verifyRes.ok) {
-                serverData = await verifyRes.json();
+              if (clientIp !== serverIp || !serverData) {
+                const verifyRes = await fetch(
+                  `/api/check-network?ip=${encodeURIComponent(clientIp)}${resolveTenantQuery(false)}`,
+                  {
+                    cache: "no-store",
+                    signal: AbortSignal.timeout(4000),
+                  }
+                );
+                if (verifyRes.ok) {
+                  serverData = await verifyRes.json();
+                }
               }
             }
           }
@@ -344,11 +340,17 @@ export default function SuperAdminCampusLocationsPanel({
                                 {isOnCampusWifi ? "ONLINE" : "OFFLINE"}
                               </span>
                               <span
-                                className={`font-semibold whitespace-nowrap ${
+                                className={`font-semibold whitespace-nowrap inline-flex items-center gap-1 ${
                                   isOnCampusWifi ? "text-emerald-700" : "text-red-600"
                                 }`}
                               >
-                                - {isWifiChecking ? "Checking..." : isOnCampusWifi ? "Connected" : "Not connected"}
+                                - {isOnCampusWifi ? "Connected" : "Not connected"}
+                                {isWifiChecking && (
+                                  <span
+                                    className="inline-block w-2 h-2 border border-current border-t-transparent rounded-full animate-spin opacity-60"
+                                    aria-label="Refreshing WiFi status"
+                                  />
+                                )}
                               </span>
                             </>
                           )}

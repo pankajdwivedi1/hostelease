@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { getOutingBadgeMeta } from "@/lib/leaveRules";
 
 interface AdminAllStudentsViewProps {
   setShowAllStudents: React.Dispatch<React.SetStateAction<boolean>>;
@@ -142,7 +143,7 @@ export default function AdminAllStudentsView({
 
                   <div>
 
-                    <h1 className="text-base font-semibold text-foreground">All Students</h1>
+                    <h1 className="text-xs sm:text-sm md:text-sm font-bold text-foreground tracking-tight leading-snug">All Students</h1>
 
                     <p className="mt-1 md:mt-2 text-sm text-secondary">View and search all students</p>
 
@@ -220,15 +221,11 @@ export default function AdminAllStudentsView({
 
                       <option value="all">All Colleges</option>
 
-                      <option value="OIST">OIST</option>
-
-                      <option value="OCT">OCT</option>
-
-                      <option value="OCP">OCP</option>
-
-                      <option value="OPM">OPM</option>
-
-                      <option value="OIPR">OIPR</option>
+                      {Array.from(new Set(students.map((s: any) => String(s?.collegeName || "").trim()).filter(Boolean)))
+                        .sort((a, b) => a.localeCompare(b))
+                        .map((collegeOpt) => (
+                          <option key={collegeOpt} value={collegeOpt}>{collegeOpt}</option>
+                        ))}
 
                     </select>
 
@@ -528,17 +525,7 @@ export default function AdminAllStudentsView({
 
                     })
 
-                    .sort((a, b) => {
-
-                      const order = ["boys hostel", "gangotri hostel", "gaytri hostel"];
-
-                      const aIdx = order.indexOf(a.name.toLowerCase());
-
-                      const bIdx = order.indexOf(b.name.toLowerCase());
-
-                      return (aIdx === -1 ? 99 : aIdx) - (bIdx === -1 ? 99 : bIdx);
-
-                    })
+                    .sort((a, b) => a.name.localeCompare(b.name))
 
                     .map((h) => {
 
@@ -694,7 +681,7 @@ export default function AdminAllStudentsView({
 
                         {/* Row 3: HOME-LEAVE */}
 
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between border-b border-[rgba(0,0,0,0.08)] pb-0.5">
 
                           <span className={statusFilter === "out" ? "text-white opacity-95" : "text-slate-600"}>
 
@@ -705,6 +692,24 @@ export default function AdminAllStudentsView({
                           <span className="text-[10px] sm:text-xs font-black tabular-nums">
 
                             {statusCounts.leave}
+
+                          </span>
+
+                        </div>
+
+                        {/* Row 4: SHORT-LEAVE */}
+
+                        <div className="flex items-center justify-between">
+
+                          <span className={statusFilter === "out" ? "text-white opacity-95" : "text-slate-600"}>
+
+                            SHORT-LEAVE
+
+                          </span>
+
+                          <span className="text-[10px] sm:text-xs font-black tabular-nums">
+
+                            {statusCounts.shortLeave || 0}
 
                           </span>
 
@@ -1272,17 +1277,15 @@ export default function AdminAllStudentsView({
 
                                           {(() => {
 
-                                            const oType = String(student.outingType || '').toLowerCase().trim();
-
-                                            const isHomeleave = oType === 'leave' || oType === 'home-leave' || oType === 'hleave';
-
                                             if (student.studentStatus === 'out') {
+
+                                              const badge = getOutingBadgeMeta(student.outingType);
 
                                               return (
 
-                                                <span className={`sm:hidden flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border ${isHomeleave ? 'bg-orange-50 text-orange-600 border-orange-100' : 'bg-yellow-50 text-yellow-700 border-yellow-100'}`}>
+                                                <span className={`sm:hidden flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border ${badge.className}`}>
 
-                                                  {isHomeleave ? '🏠 H-LEAVE' : '🚪 G-PASS'}
+                                                  {badge.mobileLabel}
 
                                                 </span>
 
@@ -1340,17 +1343,15 @@ export default function AdminAllStudentsView({
 
                                       {(() => {
 
-                                        const oType = String(student.outingType || '').toLowerCase().trim();
-
-                                        const isHomeleave = oType === 'leave' || oType === 'home-leave' || oType === 'hleave';
-
                                         if (student.studentStatus === 'out') {
+
+                                          const badge = getOutingBadgeMeta(student.outingType);
 
                                           return (
 
-                                            <span className={`hidden sm:inline-block flex-shrink-0 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border ${isHomeleave ? 'bg-orange-50 text-orange-600 border-orange-100' : 'bg-yellow-50 text-yellow-700 border-yellow-100'}`}>
+                                            <span className={`hidden sm:inline-block flex-shrink-0 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border ${badge.className}`}>
 
-                                              {isHomeleave ? '🏠 HOME-LEAVE' : '🚪 GATE-PASS'}
+                                              {badge.desktopLabel}
 
                                             </span>
 

@@ -118,42 +118,6 @@ export default function SuperAdminViewAsModal({
 
 
 
-                const colorThemes: Record<string, { bg: string, hoverBg: string, border: string, hoverBorder: string, iconBg: string, iconText: string, hoverText: string, btnText: string, btnBg: string, btnHoverBg: string }> = {
-
-                  'GAYTRI HOSTEL': {
-
-                    bg: 'bg-gray-50', hoverBg: 'hover:bg-pink-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-pink-200',
-
-                    iconBg: 'bg-pink-100', iconText: 'text-pink-700', hoverText: 'group-hover:text-pink-700',
-
-                    btnText: 'text-pink-600', btnBg: 'bg-pink-50', btnHoverBg: 'group-hover:bg-pink-600'
-
-                  },
-
-                  'GANGOTRI HOSTEL': {
-
-                    bg: 'bg-gray-50', hoverBg: 'hover:bg-purple-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-purple-200',
-
-                    iconBg: 'bg-purple-100', iconText: 'text-purple-700', hoverText: 'group-hover:text-purple-700',
-
-                    btnText: 'text-purple-600', btnBg: 'bg-purple-50', btnHoverBg: 'group-hover:bg-purple-600'
-
-                  },
-
-                  'BOYS HOSTEL': {
-
-                    bg: 'bg-gray-50', hoverBg: 'hover:bg-emerald-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-emerald-200',
-
-                    iconBg: 'bg-emerald-100', iconText: 'text-emerald-700', hoverText: 'group-hover:text-emerald-700',
-
-                    btnText: 'text-emerald-600', btnBg: 'bg-emerald-50', btnHoverBg: 'group-hover:bg-emerald-600'
-
-                  }
-
-                };
-
-
-
                 const palette = [
 
                   { bg: 'bg-gray-50', hoverBg: 'hover:bg-teal-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-teal-200', iconBg: 'bg-teal-100', iconText: 'text-teal-700', hoverText: 'group-hover:text-teal-700', btnText: 'text-teal-600', btnBg: 'bg-teal-50', btnHoverBg: 'group-hover:bg-teal-600' },
@@ -161,6 +125,10 @@ export default function SuperAdminViewAsModal({
                   { bg: 'bg-gray-50', hoverBg: 'hover:bg-indigo-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-indigo-200', iconBg: 'bg-indigo-100', iconText: 'text-indigo-700', hoverText: 'group-hover:text-indigo-700', btnText: 'text-indigo-600', btnBg: 'bg-indigo-50', btnHoverBg: 'group-hover:bg-indigo-600' },
 
                   { bg: 'bg-gray-50', hoverBg: 'hover:bg-cyan-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-cyan-200', iconBg: 'bg-cyan-100', iconText: 'text-cyan-700', hoverText: 'group-hover:text-cyan-700', btnText: 'text-cyan-600', btnBg: 'bg-cyan-50', btnHoverBg: 'group-hover:bg-cyan-600' },
+
+                  { bg: 'bg-gray-50', hoverBg: 'hover:bg-purple-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-purple-200', iconBg: 'bg-purple-100', iconText: 'text-purple-700', hoverText: 'group-hover:text-purple-700', btnText: 'text-purple-600', btnBg: 'bg-purple-50', btnHoverBg: 'group-hover:bg-purple-600' },
+
+                  { bg: 'bg-gray-50', hoverBg: 'hover:bg-emerald-50/60', border: 'border-gray-100', hoverBorder: 'hover:border-emerald-200', iconBg: 'bg-emerald-100', iconText: 'text-emerald-700', hoverText: 'group-hover:text-emerald-700', btnText: 'text-emerald-600', btnBg: 'bg-emerald-50', btnHoverBg: 'group-hover:bg-emerald-600' },
 
                 ];
 
@@ -172,23 +140,9 @@ export default function SuperAdminViewAsModal({
 
                   const upperName = rawName.toUpperCase();
 
-                  const theme = colorThemes[upperName] || palette[idx % palette.length];
+                  const theme = palette[idx % palette.length];
 
-
-
-                  let displayTitle = upperName;
-
-                  if (upperName.includes("GAYTRI")) displayTitle = "Gaytri";
-
-                  else if (upperName.includes("GANGOTRI")) displayTitle = "Gangotri";
-
-                  else if (upperName.includes("BOYS")) displayTitle = "Boys Hostel";
-
-                  else {
-
-                    displayTitle = rawName.replace(/hostel/gi, '').trim() || rawName;
-
-                  }
+                  const displayTitle = rawName.replace(/hostel/gi, '').trim() || rawName;
 
 
 
@@ -200,9 +154,9 @@ export default function SuperAdminViewAsModal({
 
                   }
 
-                  const category = upperName.includes("BOYS") ? "Boys Hostel" : (upperName.includes("GAYTRI") || upperName.includes("GANGOTRI") ? "Girls Hostel" : "Hostel");
+                  const category = "Hostel";
 
-                  const subtitle = wardenSub ? `${wardenSub} • ${category}` : (upperName.includes("GAYTRI") ? "Anita • Girls Hostel" : upperName.includes("GANGOTRI") ? "Anjali Mishra • Girls Hostel" : upperName.includes("BOYS") ? "Rahul Yadav • Boys Hostel" : category);
+                  const subtitle = wardenSub ? `${wardenSub} • ${category}` : category;
 
 
 

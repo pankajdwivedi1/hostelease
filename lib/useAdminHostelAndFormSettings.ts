@@ -3,7 +3,7 @@
 import React from "react";
 import * as XLSX from "xlsx";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
-import { CACHE_KEYS, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
 
 interface UseAdminHostelAndFormSettingsProps {
   showToast: (msg: string, type?: "success" | "error" | "info" | "warning") => void;
@@ -90,19 +90,42 @@ export function useAdminHostelAndFormSettings({
   setDraggedColumnIndex = () => {},
   students = [],
 }: UseAdminHostelAndFormSettingsProps) {
-  const handleUpdateSettings = async (updateData: any) => {
+  const handleUpdateSettings = async (updateData: any): Promise<boolean> => {
     try {
       setIsUpdatingSettings(true);
+      const targetSlug = getActiveTenantSlug();
 
-      const res = await fetch("/api/admin/settings", {
+      const res = await fetch(`/api/admin/settings?tenant=${encodeURIComponent(targetSlug)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updateData)
       });
       const data = await res.json();
-      if (!data.success) alert("Update failed: " + data.error);
-    } catch (e) {
+      if (!res.ok || !data?.success) {
+        showToast("Update failed: " + (data?.error || `HTTP ${res.status}`), "error");
+        return false;
+      }
+
+      if (typeof window !== "undefined") {
+        try {
+          const cacheKey = `cached_admin_sys_settings_${targetSlug}`;
+          const cached = localStorage.getItem(cacheKey);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (parsed?.data) {
+              Object.assign(parsed.data, updateData);
+              parsed.ts = Date.now();
+              localStorage.setItem(cacheKey, JSON.stringify(parsed));
+            }
+          }
+        } catch (_) {}
+      }
+
+      return true;
+    } catch (e: any) {
       console.error("Error updating settings:", e);
+      showToast("Error updating settings: " + (e?.message || "Network error"), "error");
+      return false;
     } finally {
       setIsUpdatingSettings(false);
     }

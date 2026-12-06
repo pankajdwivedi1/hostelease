@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { getActiveTenantSlug } from "@/lib/adminConstants";
 
 interface AdminRoomsTabProps {
   currentTab: string;
@@ -68,7 +69,7 @@ export default function AdminRoomsTab({
 
                       <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
 
-                        <h2 className="text-xs sm:text-lg font-black sm:font-bold text-foreground tracking-tight sm:tracking-normal">Warden Visual Room Grid</h2>
+                        <h2 className="text-xs sm:text-sm md:text-sm font-bold text-foreground tracking-tight leading-snug">Warden Visual Room Grid</h2>
 
                         {showAttendanceStatusUntilMidnight && (
 
@@ -106,7 +107,7 @@ export default function AdminRoomsTab({
 
                           if (typeof window !== "undefined") {
 
-                            localStorage.setItem("hosteleaze_active_visual_hostel", val);
+                            localStorage.setItem(`hosteleaze_active_visual_hostel_${getActiveTenantSlug()}`, val);
 
                           }
 
@@ -152,7 +153,9 @@ export default function AdminRoomsTab({
 
                     <div className="text-center py-12 bg-slate-50 rounded-2xl border border-slate-100 font-bold text-slate-400">
 
-                      No rooms found for {activeVisualHostel}. Make sure students are registered in this hostel.
+                      {activeVisualHostel
+                        ? `No rooms found for ${activeVisualHostel}. Make sure students are registered in this hostel.`
+                        : 'No hostels configured yet. Click "Manage Hostels" to add one.'}
 
                     </div>
 

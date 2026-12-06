@@ -2,6 +2,7 @@
 
 import React from "react";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
+import { getActiveTenantSlug } from "@/lib/adminConstants";
 
 interface AdminWifiSyncTabProps {
   currentTab: string;
@@ -28,6 +29,18 @@ export default function AdminWifiSyncTab({
   handleUpdateSettings,
   students = [],
 }: AdminWifiSyncTabProps) {
+  const persistWhitelist = async (updated: any[]): Promise<boolean> => {
+    const previous = Array.isArray(wifiWhitelist) ? wifiWhitelist : [];
+    setWifiWhitelist(updated);
+    if (!handleUpdateSettings) return true;
+    const result = await handleUpdateSettings({ wifiWhitelist: updated });
+    if (result === false) {
+      setWifiWhitelist(previous);
+      return false;
+    }
+    return true;
+  };
+
   return (
     <div className={currentTab === 'wifi_sync' ? 'block space-y-6' : 'hidden'}>
 
@@ -129,11 +142,11 @@ export default function AdminWifiSyncTab({
 
                                   : [...wl, { name: `${targetName} IP (${isWarden ? 'Warden' : 'Admin'} Synced)`, ip }];
 
-                                setWifiWhitelist(updated);
+                                const ok = await persistWhitelist(updated);
 
-                                await handleUpdateSettings({ wifiWhitelist: updated });
-
-                                showToast(`✅ IP ${ip} saved successfully for ${targetName}!`, "success");
+                                if (ok) {
+                                  showToast(`✅ IP ${ip} saved successfully for ${targetName}!`, "success");
+                                }
 
                               }
 
@@ -179,7 +192,7 @@ export default function AdminWifiSyncTab({
 
                             } catch (e) {
 
-                              const res = await fetch("/api/check-network");
+                              const res = await fetch(`/api/check-network?tenant=${encodeURIComponent(getActiveTenantSlug())}`);
 
                               const data = await res.json();
 
@@ -287,7 +300,7 @@ export default function AdminWifiSyncTab({
 
                               } catch (e) {
 
-                                const res = await fetch("/api/check-network");
+                                const res = await fetch(`/api/check-network?tenant=${encodeURIComponent(getActiveTenantSlug())}`);
 
                                 const data = await res.json();
 
@@ -305,11 +318,11 @@ export default function AdminWifiSyncTab({
 
                                   const updated = [...wifiWhitelist, { name: label, ip }];
 
-                                  setWifiWhitelist(updated);
+                                  const ok = await persistWhitelist(updated);
 
-                                  await handleUpdateSettings({ wifiWhitelist: updated });
-
-                                  showToast(`✅ IP ${ip} added: ${label}`, "success");
+                                  if (ok) {
+                                    showToast(`✅ IP ${ip} added: ${label}`, "success");
+                                  }
 
                                 }
 
@@ -565,13 +578,13 @@ export default function AdminWifiSyncTab({
 
                                                 }
 
-                                                setWifiWhitelist(updated);
+                                                const ok = await persistWhitelist(updated);
 
-                                                await handleUpdateSettings({ wifiWhitelist: updated });
+                                                if (ok) {
+                                                  await fetchSystemSettings();
 
-                                                await fetchSystemSettings();
-
-                                                showToast(`IP updated for ${hostel.name}`, "success");
+                                                  showToast(`IP updated for ${hostel.name}`, "success");
+                                                }
 
                                               }
 
@@ -607,13 +620,13 @@ export default function AdminWifiSyncTab({
 
                                                 
 
-                                                setWifiWhitelist(updated);
+                                                const ok = await persistWhitelist(updated);
 
-                                                await handleUpdateSettings({ wifiWhitelist: updated });
+                                                if (ok) {
+                                                  await fetchSystemSettings();
 
-                                                await fetchSystemSettings();
-
-                                                showToast(`IP removed for ${hostel.name}`, "success");
+                                                  showToast(`IP removed for ${hostel.name}`, "success");
+                                                }
 
                                               }
 
@@ -659,13 +672,13 @@ export default function AdminWifiSyncTab({
 
                                               }
 
-                                              setWifiWhitelist(updated);
+                                              const ok = await persistWhitelist(updated);
 
-                                              await handleUpdateSettings({ wifiWhitelist: updated });
+                                              if (ok) {
+                                                await fetchSystemSettings();
 
-                                              await fetchSystemSettings();
-
-                                              showToast(`IP configured for ${hostel.name}`, "success");
+                                                showToast(`IP configured for ${hostel.name}`, "success");
+                                              }
 
                                             }
 
@@ -735,11 +748,11 @@ export default function AdminWifiSyncTab({
 
                                                 );
 
-                                                setWifiWhitelist(updated);
+                                                const ok = await persistWhitelist(updated);
 
-                                                await handleUpdateSettings({ wifiWhitelist: updated });
-
-                                                showToast(`BSSIDs updated for ${hostel.name}`, "success");
+                                                if (ok) {
+                                                  showToast(`BSSIDs updated for ${hostel.name}`, "success");
+                                                }
 
                                               }
 
@@ -775,11 +788,11 @@ export default function AdminWifiSyncTab({
 
                                                 
 
-                                                setWifiWhitelist(updated);
+                                                const ok = await persistWhitelist(updated);
 
-                                                await handleUpdateSettings({ wifiWhitelist: updated });
-
-                                                showToast(`BSSIDs removed for ${hostel.name}`, "success");
+                                                if (ok) {
+                                                  showToast(`BSSIDs removed for ${hostel.name}`, "success");
+                                                }
 
                                               }
 
@@ -835,11 +848,11 @@ export default function AdminWifiSyncTab({
 
                                               }
 
-                                              setWifiWhitelist(updated);
+                                              const ok = await persistWhitelist(updated);
 
-                                              await handleUpdateSettings({ wifiWhitelist: updated });
-
-                                              showToast(`BSSIDs configured for ${hostel.name}`, "success");
+                                              if (ok) {
+                                                showToast(`BSSIDs configured for ${hostel.name}`, "success");
+                                              }
 
                                             }
 

@@ -309,7 +309,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                           className="w-full p-4 rounded-2xl border-2 border-gray-100 text-sm font-bold focus:border-blue-500 outline-none transition-all"
 
-                          placeholder="e.g. Oriental Group of Institutes (OGI)"
+                          placeholder="e.g. Apex University"
 
                         />
 
@@ -333,7 +333,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
-                            placeholder="e.g. Oriental Campus, Raisen Road, Bhopal, MP - 462021"
+                            placeholder="e.g. University Campus, Main Road, City - 400001"
 
                           />
 
@@ -355,7 +355,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
-                            placeholder="e.g. info@oriental.ac.in"
+                            placeholder="e.g. admin@university.edu"
 
                           />
 
@@ -377,7 +377,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
-                            placeholder="e.g. +91 9981414729 / 0755-2529015"
+                            placeholder="e.g. +91 9876543210"
 
                           />
 
@@ -399,7 +399,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
-                            placeholder="e.g. Dr Pankaj Dwivedi"
+                            placeholder="e.g. Campus Coordinator"
 
                           />
 
@@ -421,7 +421,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
-                            placeholder="e.g. 7974704918"
+                            placeholder="e.g. 9876543210"
 
                           />
 
@@ -2061,164 +2061,6 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                       </div>
 
-
-
-                      {/* Pair 2: QR Scan Cooldown & Emergency Immediate Outing (Side-by-Side on Mobile & Desktop) */}
-
-                      <div className="grid grid-cols-2 gap-1.5 sm:gap-3">
-
-                        {/* ⏱️ QR Scan Anti-Spoof Cooldown Minutes */}
-
-                        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border sm:border-2 border-emerald-100 flex items-center justify-between gap-1 sm:gap-2 shadow-sm hover:border-emerald-200 transition-all min-w-0">
-
-                          <div className="flex items-center gap-1 sm:gap-2.5 min-w-0">
-
-                            <div className="p-1 sm:p-2 bg-emerald-50 rounded-lg text-emerald-600 font-bold text-xs sm:text-base shrink-0">
-
-                              ⏱️
-
-                            </div>
-
-                            <div className="min-w-0">
-
-                              <h3 className="text-[9.5px] sm:text-xs font-bold text-slate-900 leading-tight line-clamp-2">Anti-Spoof Cooldown (QR & Face)</h3>
-
-                              <p className="hidden sm:block text-[8.5px] sm:text-[9.5px] text-slate-500 font-medium leading-tight truncate mt-0.5">Wait between scans (QR & Face)</p>
-
-                            </div>
-
-                          </div>
-
-                          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-
-                            <input
-
-                              type="number"
-
-                              min="1"
-
-                              max="60"
-
-                              value={qrScanCooldownMinutes}
-
-                              onChange={(e) => {
-
-                                const val = Math.max(1, Math.min(60, parseInt(e.target.value) || 1));
-
-                                setQrScanCooldownMinutes(val);
-
-                              }}
-
-                              onBlur={(e) => {
-
-                                const val = Math.max(1, Math.min(60, parseInt(e.target.value) || 1));
-
-                                handleUpdateQrCooldown(val);
-
-                              }}
-
-                              className="w-8 sm:w-14 px-0.5 sm:px-1 py-0.5 sm:py-1 bg-slate-50 border border-slate-200 rounded sm:rounded-lg text-center text-[10px] sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-
-                            />
-
-                            <span className="text-[8.5px] sm:text-xs font-bold text-slate-600">Min</span>
-
-                          </div>
-
-                        </div>
-
-
-
-                        {/* ⚡ Emergency Immediate Outing Toggle */}
-
-                        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border sm:border-2 border-emerald-100 flex items-center justify-between gap-1 sm:gap-2 shadow-sm hover:border-emerald-200 transition-all min-w-0">
-
-                          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-
-                            <div className="p-1 sm:p-2 bg-emerald-50 rounded-lg text-emerald-600 font-bold text-xs sm:text-base shrink-0">
-
-                              🚪
-
-                            </div>
-
-                            <div className="min-w-0">
-
-                              <h3 className="text-[9.5px] sm:text-xs font-bold text-slate-900 leading-tight line-clamp-2">Emergency Outing</h3>
-
-                              <p className="hidden sm:block text-[8.5px] sm:text-[9.5px] text-slate-500 font-medium leading-tight truncate mt-0.5">Bypass cooldown on exit</p>
-
-                            </div>
-
-                          </div>
-
-                          <label className="relative inline-flex items-center cursor-pointer shrink-0 scale-75 sm:scale-100 origin-right">
-
-                            <input
-
-                              type="checkbox"
-
-                              checked={allowEmergencyExitWithoutCooldown}
-
-                              onChange={(e) => handleToggleDeveloperSetting('allowEmergencyExitWithoutCooldown', e.target.checked)}
-
-                              className="sr-only peer"
-
-                            />
-
-                            <div className="w-9 sm:w-10 h-5 sm:h-5.5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 sm:after:h-4.5 sm:after:w-4.5 after:transition-all peer-checked:bg-emerald-600"></div>
-
-                          </label>
-
-                        </div>
-
-                      </div>
-
-
-
-                      {/* 📸 Gate Face Camera Scanner Toggle */}
-
-                      <div className="bg-white p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border sm:border-2 border-emerald-100 flex items-center justify-between shadow-sm hover:border-emerald-200 transition-all gap-2">
-
-                        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-
-                          <div className="p-1 sm:p-2 bg-emerald-50 rounded-lg text-emerald-600 font-bold text-xs sm:text-base shrink-0">
-
-                            📸
-
-                          </div>
-
-                          <div className="min-w-0">
-
-                            <h3 className="text-[10px] sm:text-sm font-bold text-slate-900 leading-tight">Gate Face Camera Scanner</h3>
-
-                            <p className="hidden sm:block text-[9px] sm:text-[10px] text-slate-500 font-medium mt-0.5">Enable instant camera face recognition for campus gate outings & returns</p>
-
-                          </div>
-
-                        </div>
-
-                        <label className="relative inline-flex items-center cursor-pointer shrink-0 scale-75 sm:scale-100 origin-right">
-
-                          <input
-
-                            type="checkbox"
-
-                            checked={enableGateCameraScan}
-
-                            onChange={(e) => handleToggleDeveloperSetting('enableGateCameraScan', e.target.checked)}
-
-                            className="sr-only peer"
-
-                          />
-
-                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-
-                        </label>
-
-                      </div>
-
-
-
                       {/* WiFi IP Whitelist Management */}
 
                       <div className="bg-white p-4 sm:p-6 rounded-2xl border-2 border-amber-100 shadow-sm hover:border-amber-200 transition-all space-y-4">
@@ -2625,7 +2467,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                           className="w-full px-2.5 py-1.5 sm:p-3 rounded-lg sm:rounded-xl border border-gray-200 text-[11px] sm:text-sm font-bold focus:border-indigo-500 outline-none placeholder:text-[8.5px] sm:placeholder:text-xs placeholder:font-normal"
 
-                          placeholder="e.g. ORIENTAL INSTITUTE OF SCIENCE"
+                          placeholder="e.g. UNIVERSITY HOSTEL ACCOUNT"
 
                         />
 
@@ -4071,7 +3913,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             { id: "erpInformation", label: "ERP ID", type: "text", section: "Academic", required: true, visible: true },
 
-                            { id: "collegeName", label: "College Name", type: "select", section: "Academic", required: true, visible: true, options: ["OIST", "OCT", "OIM", "Pharmacy", "MCA"] },
+                            { id: "collegeName", label: "College Name", type: "text", section: "Academic", required: true, visible: true },
 
                             { id: "branch", label: "Branch", type: "select", section: "Academic", required: true, visible: true, options: ["CSE", "AIML", "DS", "IT", "EC", "EX", "ME", "CE", "AU"] },
 

@@ -8,6 +8,7 @@ import { getCurrentTenantId, getTenantById, assertTenantActive } from "@/lib/ten
 import { writeHostelActivityLog } from "@/lib/auditLog";
 import { Prisma } from "@prisma/client";
 import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
+import { classifyOutingBadge, isShortLeaveType } from "@/lib/leaveRules";
 
 export async function POST(request: NextRequest) {
   try {
@@ -507,8 +508,7 @@ export async function GET(request: NextRequest) {
         const openPass = await db.gatePasses.findOne({ studentId: sId, status: "out" });
         if (openPass) {
           stud.studentStatus = "out";
-          const pType = String(openPass.type || '').toLowerCase();
-          stud.outingType = (pType === 'leave' || pType === 'home-leave' || pType === 'hleave') ? 'leave' : 'outing';
+          stud.outingType = classifyOutingBadge(openPass.type);
           stud.leaveReason = openPass.reason;
           stud.leaveFrom = openPass.checkOutIstDate ? `${openPass.checkOutIstDate} ${openPass.checkOutIstTime || ''}` : openPass.checkOutTime;
           stud.leaveTo = (openPass as any).expectedReturnDate || (openPass as any).expectedReturnIstDate || null;
@@ -849,11 +849,10 @@ export async function GET(request: NextRequest) {
       const nowMs = Date.now();
       openPasses.forEach((p: any) => {
         const sId = typeof p.studentId === 'object' ? (p.studentId?._id || p.studentId?.id) : p.studentId;
-        const pType = String(p.type || '').toLowerCase();
-        const normalizedType = (pType === 'leave' || pType === 'home-leave' || pType === 'hleave') ? 'leave' : 'outing';
+        const normalizedType = classifyOutingBadge(p.type);
         const permissionId = p.permissionId || p.permission_id;
         const studentPermissions = sId ? (permissionsByStudentId.get(sId.toString()) || []) : [];
-        const hasApprovedPermission = studentPermissions.some((perm: any) => {
+        const matchedActivePerm = studentPermissions.find((perm: any) => {
           const isApproved = ['allowed', 'approved'].includes(String(perm.status || '').toLowerCase()) ||
             ['allowed', 'approved'].includes(String(perm.wardenStatus || '').toLowerCase()) ||
             ['allowed', 'approved'].includes(String(perm.deanStatus || '').toLowerCase());
@@ -862,11 +861,21 @@ export async function GET(request: NextRequest) {
           const toMs = perm.toDateTime ? new Date(perm.toDateTime).getTime() : 0;
           return fromMs > 0 && toMs > 0 && fromMs <= nowMs && nowMs <= toMs;
         });
+        const hasApprovedPermission = Boolean(matchedActivePerm);
         const pCheckOutMs = new Date(p.checkOutTime || p.createdAt).getTime();
         const matchedPermForPass = permissionId ? studentPermissions.find((perm: any) => String(perm.id) === String(permissionId)) : null;
         const pLeaveEndMs = matchedPermForPass?.toDateTime ? new Date(matchedPermForPass.toDateTime).getTime() : (p.toDateTime || p.expectedReturnDate ? new Date(p.toDateTime || p.expectedReturnDate).getTime() : 0);
         const isLeavePassExpired = pLeaveEndMs > 0 ? pCheckOutMs > pLeaveEndMs : false;
-        const effectiveOutingType = (!isLeavePassExpired && (hasApprovedPermission || normalizedType === 'leave')) ? 'leave' : 'outing';
+        const isShortLeavePass =
+          isShortLeaveType(p.type) ||
+          isShortLeaveType(matchedPermForPass?.requestType) ||
+          isShortLeaveType(matchedActivePerm?.requestType);
+        const effectiveOutingType = (!isLeavePassExpired && isShortLeavePass)
+          ? 'short_leave'
+          : (!isLeavePassExpired && (hasApprovedPermission || normalizedType === 'leave'))
+            ? 'leave'
+            : 'outing';
+        const isAnyLeaveType = effectiveOutingType === 'leave' || effectiveOutingType === 'short_leave';
 
         const passDetails = {
           id: p.id || p._id,
@@ -874,11 +883,11 @@ export async function GET(request: NextRequest) {
           permissionId: permissionId || null,
           hasApprovedPermission,
           outingType: effectiveOutingType,
-          reason: effectiveOutingType === 'leave' ? (p.reason || p.destination || null) : (p.reason || 'Gate Pass (Outing)'),
+          reason: isAnyLeaveType ? (p.reason || p.destination || null) : (p.reason || 'Gate Pass (Outing)'),
           checkOutTime: p.checkOutTime || null,
           checkInTime: p.checkInTime || null,
-          fromDateTime: effectiveOutingType === 'leave' ? (p.fromDateTime || (p.checkOutIstDate ? `${p.checkOutIstDate} ${p.checkOutIstTime || ''}` : p.checkOutTime)) : p.checkOutTime,
-          toDateTime: effectiveOutingType === 'leave' ? (p.toDateTime || p.expectedReturnDate || p.expectedReturnIstDate || null) : null,
+          fromDateTime: isAnyLeaveType ? (p.fromDateTime || (p.checkOutIstDate ? `${p.checkOutIstDate} ${p.checkOutIstTime || ''}` : p.checkOutTime)) : p.checkOutTime,
+          toDateTime: isAnyLeaveType ? (p.toDateTime || p.expectedReturnDate || p.expectedReturnIstDate || null) : null,
           checkOutIstDate: p.checkOutIstDate,
           checkOutIstTime: p.checkOutIstTime,
         };

@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import * as XLSX from "xlsx";
 import { showConfirm, showPrompt } from "@/lib/toast";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
-import { CACHE_KEYS, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
 
 interface UseAdminPaymentsAndLocationsProps {
   showToast: (msg: string, type?: "success" | "error" | "info" | "warning") => void;
@@ -142,7 +142,8 @@ export function useAdminPaymentsAndLocations({
   const fetchAdminPayments = async () => {
     try {
       setPaymentsLoading(true);
-      const res = await fetch(`/api/admin/payments?status=${paymentStatusFilter}&search=${paymentSearch}`);
+      const targetSlug = getActiveTenantSlug();
+      const res = await fetch(`/api/admin/payments?tenant=${encodeURIComponent(targetSlug)}&status=${paymentStatusFilter}&search=${paymentSearch}`);
       const data = await res.json();
       if (data.success) setPayments(data.payments);
     } catch (e) {
@@ -154,7 +155,7 @@ export function useAdminPaymentsAndLocations({
 
   const fetchBankSettings = async () => {
     try {
-      const targetSlug = isOgiTenantSession() ? "ogi" : (new URLSearchParams(window.location.search).get("tenant") || "ogi").toLowerCase();
+      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
       const res = await fetch(`/api/admin/settings?tenant=${targetSlug}`, {
         headers: { "x-user-type": userTypeHeader }

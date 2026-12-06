@@ -142,56 +142,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             }
         }
 
-        // 3. Fallbacks based on assigned hostel in OGI system
-        // GHB Hostel is assigned to Rahul Yadav (9039761287)
-        if (hostel.includes('ghb') || hostel.includes('guest')) {
-            return {
-                name: "Rahul Yadav",
-                phone: p.wardenPhone || p.wardenNumber || "9039761287",
-                designation: "Hostel Warden (GHB Hostel)"
-            };
-        }
-
-        // Gangotri Hostel -> Anjali Mishra (9131804631)
-        if (hostel.includes('gangotri')) {
-            return {
-                name: "Anjali Mishra",
-                phone: p.wardenPhone || p.wardenNumber || "9131804631",
-                designation: "Hostel Warden (Gangotri Hostel)"
-            };
-        }
-
-        // Gaytri Hostel -> Anita Khabse (8305493461)
-        if (hostel.includes('gaytri') || hostel.includes('gayatri')) {
-            return {
-                name: "Anita Khabse",
-                phone: p.wardenPhone || p.wardenNumber || "8305493461",
-                designation: "Hostel Warden (Gaytri Hostel)"
-            };
-        }
-
-        // Boys Hostel -> Rahul Yadav (9039761287)
-        if (hostel.includes('boys') || hostel.includes('boy') || hostel.startsWith('bh')) {
-            return {
-                name: "Rahul Yadav",
-                phone: p.wardenPhone || p.wardenNumber || "9039761287",
-                designation: "Hostel Warden (Boys Hostel)"
-            };
-        }
-
-        // 4. Fallback based on gender
-        if (isFemale) {
-            return {
-                name: "Anita Khabse",
-                phone: p.wardenPhone || p.wardenNumber || "8305493461",
-                designation: "Hostel Warden (Girls Hostel)"
-            };
-        }
-
+        // 3. No hardcoded staff fallbacks for other campuses
         return {
-            name: "Rahul Yadav",
-            phone: p.wardenPhone || p.wardenNumber || "9039761287",
-            designation: "Hostel Warden (Boys Hostel)"
+            name: "Hostel Warden",
+            phone: p.wardenPhone || p.wardenNumber || "",
+            designation: `Hostel Warden (${p.hostelName || 'Hostel'})`
         };
     }, [studentProfile, serverHostelConfigs]);
 
@@ -199,10 +154,12 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     const deanContactInfo = useMemo(() => {
         const p = (studentProfile as any) || {};
+        const cachedSettings = settingsCacheRef.current?.data || {};
+        const bankDetails = cachedSettings?.universityBankDetails || {};
         return {
-            name: p.deanName || "Dr Vijendra Singh",
-            phone: p.deanPhone || p.deanNumber || "9981414729",
-            email: p.deanEmail || "vijendrasinghthakur@oriental.ac.in",
+            name: p.deanName || bankDetails?.deanName || bankDetails?.contactName || "Dean Hostel",
+            phone: p.deanPhone || p.deanNumber || cachedSettings?.deanPhone || bankDetails?.deanPhone || bankDetails?.contactPhone || "",
+            email: p.deanEmail || bankDetails?.email || "",
             designation: "Dean Hostel"
         };
     }, [studentProfile, serverHostelConfigs]);
@@ -228,11 +185,18 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         return `Hosteleaze ID-${isFemale ? 'GIRLS-0001' : 'BOYS-0001'}`;
     }, [studentProfile]);
 
-    // Early fetch of server hostel configs to bind warden username/phone instantly (Cached)
+    // Early fetch of server hostel configs scoped by active tenant (Cached)
     useEffect(() => {
+        const activeTenant = (
+            searchParams.get('tenant') ||
+            (typeof window !== 'undefined' ? (localStorage.getItem('lastTenantSlug') || localStorage.getItem('savedTenantSlug') || localStorage.getItem('tenantSlug')) : '') ||
+            ''
+        ).trim().toLowerCase();
+        const hostelCacheKey = `cached_server_hostels_${activeTenant || 'default'}`;
+
         if (typeof window !== 'undefined') {
             try {
-                const cached = localStorage.getItem("cached_server_hostels_v1");
+                const cached = localStorage.getItem(hostelCacheKey);
                 if (cached) {
                     const parsed = JSON.parse(cached);
                     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -242,12 +206,12 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 }
             } catch {}
         }
-        fetch('/api/hostels', { cache: 'no-store' })
+        fetch(`/api/hostels${activeTenant ? `?tenant=${encodeURIComponent(activeTenant)}` : ''}`, { cache: 'no-store' })
             .then(res => res.ok ? res.json() : null)
             .then(data => {
                 if (data?.hostels && Array.isArray(data.hostels)) {
                     setServerHostelConfigs(data.hostels);
-                    try { localStorage.setItem("cached_server_hostels_v1", JSON.stringify(data.hostels)); } catch {}
+                    try { localStorage.setItem(hostelCacheKey, JSON.stringify(data.hostels)); } catch {}
                 }
             })
             .catch(() => {});
@@ -278,7 +242,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
         const resolvedName = p.name || p.fullName || "Student";
         const resolvedParent = p.fatherName || p.motherName || "Parent / Guardian";
-        const resolvedCollege = p.collegeName || "OIST";
+        const resolvedCollege = p.collegeName || p.tenant?.name || "Campus";
         let resolvedEmail = p.email || "";
         if (!resolvedEmail && p.dynamicFields) {
             for (const [k, v] of Object.entries(p.dynamicFields)) {
@@ -304,19 +268,19 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             .replace(/S\/o\s*[\/\\]\s*D\/o/gi, parentRelation)
             .replace(/S\/o\s+or\s+D\/o/gi, parentRelation);
 
-        // Respective Warden contact line (shows only the assigned warden for this student's hostel)
-        const assignedWardenLine = `${wardenContactInfo.name} - ${wardenContactInfo.designation} Mob no: ${wardenContactInfo.phone}`;
-        const deanBlock = `${deanContactInfo.name} (${deanContactInfo.designation}) Mob no: ${deanContactInfo.phone}\nemail: ${deanContactInfo.email}`;
+        // Respective Warden & Dean contact lines (only show configured phone/email)
+        const assignedWardenLine = wardenContactInfo.phone
+            ? `${wardenContactInfo.name} - ${wardenContactInfo.designation} Mob no: ${wardenContactInfo.phone}`
+            : `${wardenContactInfo.name} - ${wardenContactInfo.designation}`;
+        const deanContactParts = [
+            `${deanContactInfo.name} (${deanContactInfo.designation})${deanContactInfo.phone ? ` Mob no: ${deanContactInfo.phone}` : ""}`,
+            deanContactInfo.email ? `email: ${deanContactInfo.email}` : ""
+        ].filter(Boolean);
+        const deanBlock = deanContactParts.join("\n");
 
         // Replace placeholders if present
         formatted = formatted.replace(/{dean_contact}/g, deanBlock);
         formatted = formatted.replace(/{warden_contact}/g, assignedWardenLine);
-
-        // Replace any multi-warden list lines (1. Rahul Yadav..., 2. Anita Khabse..., 3. Anjali Mishra...) with ONLY the student's assigned warden
-        const multiWardenListRegex = /(?:1\.\s*Rahul\s*Yadav[^\n]*\r?\n?)?\s*(?:2\.\s*Anita\s*Khabse[^\n]*\r?\n?)?\s*(?:3\.\s*Anjali\s*Mishra[^\n]*)?/gi;
-        formatted = formatted.replace(multiWardenListRegex, (match: string) => {
-            return match.trim() ? assignedWardenLine : match;
-        });
 
         // Remove any horizontal divider lines (e.g. ─────, -----, _____), preventing harsh black lines & mobile overflow
         formatted = formatted.replace(/\r?\n\s*[─\-_—=]{5,}\s*\r?\n/g, '\n\n').replace(/^[─\-_—=]{5,}$/gm, '');
@@ -359,13 +323,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         }
         const currentProfile = studentProfileRef.current;
         if (!tenant && currentProfile) {
-            const rawSlug = (currentProfile as any).tenantId || currentProfile.collegeName || '';
-            const upper = String(rawSlug).toUpperCase();
-            if (upper === 'OIST' || upper === 'OCT' || upper === 'OCP' || upper === 'OPM' || upper === 'OIPR' || rawSlug === '26739d24-0214-409b-aa81-42e628e88c2b') {
-                tenant = 'ogi';
-            } else {
-                tenant = rawSlug;
-            }
+            tenant = (currentProfile as any).tenantSlug || (currentProfile as any).tenant?.slug || (currentProfile as any).tenantId || '';
         }
         if (!tenant) return "";
         return includeQuestionMark ? `?tenant=${tenant}` : `&tenant=${tenant}`;

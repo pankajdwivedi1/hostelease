@@ -835,6 +835,13 @@ export default function AdminOverlays(props: any) {
             const hasCamera = updatedGates.some((g: any) => g.mode === "camera");
             setEnableGateCameraScan(hasCamera);
           }}
+          qrScanCooldownMinutes={qrScanCooldownMinutes}
+          setQrScanCooldownMinutes={setQrScanCooldownMinutes}
+          handleUpdateQrCooldown={handleUpdateQrCooldown}
+          allowEmergencyExitWithoutCooldown={allowEmergencyExitWithoutCooldown}
+          onToggleEmergencyOuting={(checked) =>
+            handleToggleDeveloperSetting("allowEmergencyExitWithoutCooldown", checked)
+          }
         />
       )}
 

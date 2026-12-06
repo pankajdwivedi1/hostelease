@@ -7,6 +7,7 @@ import { broadcastGateEvent } from "@/lib/eventEmitter";
 import { assertTenantActive } from "@/lib/tenant";
 import { parseAsIST } from "@/lib/dateFormat";
 import { getAuthSession, unauthorizedJson } from "@/lib/authSession";
+import { classifyOutingBadge, isShortLeaveType } from "@/lib/leaveRules";
 
 /**
  * Helper: Get IST time and date strings
@@ -288,18 +289,23 @@ export async function POST(request: NextRequest) {
                 const activePerms = Array.isArray(permsRes) ? permsRes : (permsRes?.records || (permsRes as any)?.permissions || []);
                 const approvedHomeLeave = activePerms.find((p: any) => {
                     const rType = String(p.requestType || '').toLowerCase();
-                    const isLeaveType = (rType === 'home-leave' || rType === 'leave' || rType === 'hleave');
+                    const isLeaveType = (rType === 'home-leave' || rType === 'leave' || rType === 'hleave' || isShortLeaveType(rType));
                     const isApproved = (p.status === 'allowed' || p.wardenStatus === 'approved' || p.deanStatus === 'approved' || p.status === 'approved') && p.status !== 'completed' && p.status !== 'rejected' && p.status !== 'cancelled';
                     const isOngoing = (new Date(p.fromDateTime).getTime() <= now.getTime()) && (!p.toDateTime || (new Date(p.toDateTime).getTime() >= now.getTime()));
                     return isLeaveType && isApproved && isOngoing;
                 });
 
+                const isShortLeavePerm = isShortLeaveType(approvedHomeLeave?.requestType || targetType);
+
                 if (approvedHomeLeave) {
-                    targetType = 'HOME-LEAVE';
+                    targetType = isShortLeavePerm ? 'SHORT-LEAVE' : 'HOME-LEAVE';
                     passReason = (reason && reason !== 'Home Leave (Manual Approval)' && reason !== 'Management Override' && reason !== 'Manual Override')
                         ? reason
-                        : (approvedHomeLeave.reason || 'Approved Home Leave');
+                        : (approvedHomeLeave.reason || (isShortLeavePerm ? 'Approved Short Leave' : 'Approved Home Leave'));
                     createdPermId = (approvedHomeLeave._id || approvedHomeLeave.id)?.toString();
+                } else if (isShortLeavePerm) {
+                    targetType = 'SHORT-LEAVE';
+                    passReason = passReason || 'Short Leave (Manual Approval)';
                 } else if (targetType === 'HOME-LEAVE' || targetType === 'leave') {
                     targetType = 'HOME-LEAVE';
                     passReason = passReason || 'Home Leave (Manual Approval)';
@@ -333,6 +339,9 @@ export async function POST(request: NextRequest) {
                     }
                 }
 
+                const isAnyLeaveTarget = targetType === 'HOME-LEAVE' || targetType === 'SHORT-LEAVE' || targetType === 'leave';
+                const resolvedOutingType = classifyOutingBadge(targetType);
+
                 await db.gatePasses.create({
                     studentId: id.toString(),
                     firebaseUID: student.firebaseUID,
@@ -344,8 +353,8 @@ export async function POST(request: NextRequest) {
                     checkOutISTTime: initialIstTime,
                     checkOutISTDate: initialIstDate,
                     fromDateTime: fromDateToUse,
-                    toDateTime: (targetType === 'HOME-LEAVE' || targetType === 'leave') ? leaveToDateToUse : (toDateTime ? new Date(toDateTime) : undefined),
-                    expectedReturnDate: (targetType === 'HOME-LEAVE' || targetType === 'leave') ? leaveToDateToUse : (toDateTime ? new Date(toDateTime) : undefined),
+                    toDateTime: isAnyLeaveTarget ? leaveToDateToUse : (toDateTime ? new Date(toDateTime) : undefined),
+                    expectedReturnDate: isAnyLeaveTarget ? leaveToDateToUse : (toDateTime ? new Date(toDateTime) : undefined),
                     status: "out",
                     type: targetType,
                     reason: passReason,
@@ -356,10 +365,10 @@ export async function POST(request: NextRequest) {
 
                 const updatedDynamicFields = {
                     ...((student as any).dynamicFields || {}),
-                    outingType: targetType === 'HOME-LEAVE' ? 'leave' : 'outing',
-                    leaveFrom: (targetType === 'HOME-LEAVE' || targetType === 'leave') ? fromDateToUse.toISOString() : null,
-                    leaveTo: (targetType === 'HOME-LEAVE' || targetType === 'leave') ? leaveToDateToUse.toISOString() : null,
-                    leaveReason: (targetType === 'HOME-LEAVE' || targetType === 'leave') ? passReason : null,
+                    outingType: resolvedOutingType,
+                    leaveFrom: isAnyLeaveTarget ? fromDateToUse.toISOString() : null,
+                    leaveTo: isAnyLeaveTarget ? leaveToDateToUse.toISOString() : null,
+                    leaveReason: isAnyLeaveTarget ? passReason : null,
                 };
 
                 await db.students.update(id.toString(), { 
@@ -368,7 +377,6 @@ export async function POST(request: NextRequest) {
                 });
                 
                 // ⚡ REAL-TIME BROADCAST: Notify all connected Warden/Dean/Gate terminals immediately
-                const resolvedOutingType = (targetType === 'HOME-LEAVE' || targetType === 'leave') ? 'leave' : 'outing';
                 broadcastGateEvent({
                     tenantId: (student as any).tenantId || (await db.getTenantIdOrThrow().catch(() => undefined)),
                     studentId: id.toString(),

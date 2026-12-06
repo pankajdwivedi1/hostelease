@@ -89,7 +89,7 @@ export default function AdminMainHeader({
   return (
     <>
 
-              {((typeof window !== "undefined" && sessionStorage.getItem("bossProxySession") === "true") || userType === "superadmin") && tenantFormData.slug && tenantFormData.slug !== 'ogi' && (
+              {typeof window !== "undefined" && sessionStorage.getItem("bossProxySession") === "true" && tenantFormData.slug && tenantFormData.slug !== 'ogi' && (
                 <div className="bg-slate-900 text-white p-3 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg border border-slate-700 animate-in fade-in">
 
                   <div className="flex items-center gap-2.5">

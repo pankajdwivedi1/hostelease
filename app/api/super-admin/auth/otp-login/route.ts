@@ -2,28 +2,40 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getTenantFromRequest } from "@/lib/tenant";
 import { sendMSG91_WidgetOTP, verifyMSG91_WidgetOTP } from "@/lib/msg91";
-import { otpCache } from "@/lib/otpCache";
+import { deleteOtpEntry, getOtpEntry, saveOtpEntry } from "@/lib/otpCache";
 import { setAuthSessionCookie } from "@/lib/authSession";
-import { activeQRSessions } from "@/lib/superAdminQRStore";
+import { getSuperAdminQRChallenge, saveSuperAdminQRChallenge } from "@/lib/superAdminQRStore";
 
 export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
         const { action, otp, challengeId } = body;
 
-        // 1. Resolve registered Super Admin Phone
+        const tenant = await getTenantFromRequest().catch(() => null);
+        const isPlatformTenant = !tenant || tenant.slug === "ogi";
+
+        // 1. Resolve registered Super Admin / Dean / Contact Phone for this tenant
         let registeredPhone = "";
         try {
             const settings = await db.settings.get();
             const bankDetails = (settings?.universityBankDetails as any) || {};
-            const rawPhone = (settings?.superAdminPhone || bankDetails.superAdminPhone || bankDetails.contactPhone || process.env.SUPERADMIN_PHONE || "").replace(/\D/g, "");
+            const rawPhone = (
+                settings?.superAdminPhone ||
+                bankDetails.superAdminPhone ||
+                settings?.deanPhone ||
+                bankDetails.deanPhone ||
+                bankDetails.contactPhone ||
+                (isPlatformTenant ? process.env.SUPERADMIN_PHONE : "") ||
+                ""
+            ).replace(/\D/g, "");
             registeredPhone = rawPhone.length > 10 ? rawPhone.slice(-10) : rawPhone;
         } catch (dbErr) {
             console.warn("DB settings fetch failed in otp-login:", dbErr);
         }
 
-        if (!registeredPhone && process.env.SUPERADMIN_PHONE) {
+        if (!registeredPhone && isPlatformTenant && process.env.SUPERADMIN_PHONE) {
             registeredPhone = process.env.SUPERADMIN_PHONE.replace(/\D/g, "").slice(-10);
         }
 
@@ -34,7 +46,7 @@ export async function POST(request: NextRequest) {
             }, { status: 400 });
         }
 
-        const cacheKey = `superadmin_login_otp_${registeredPhone}`;
+        const cacheKey = `superadmin_login_otp_${tenant?._id || "platform"}_${registeredPhone}`;
 
         // ACTION A: REQUEST OTP
         if (action === "request-otp") {
@@ -48,7 +60,7 @@ export async function POST(request: NextRequest) {
             }
 
             const expires = Date.now() + 5 * 60 * 1000; // 5 min
-            otpCache.set(cacheKey, {
+            await saveOtpEntry(cacheKey, {
                 reqId: smsResponse.reqId,
                 expires
             });
@@ -71,7 +83,7 @@ export async function POST(request: NextRequest) {
                 }, { status: 400 });
             }
 
-            const cached = otpCache.get(cacheKey);
+            const cached = await getOtpEntry(cacheKey);
             if (!cached) {
                 return NextResponse.json({
                     success: false,
@@ -80,7 +92,7 @@ export async function POST(request: NextRequest) {
             }
 
             if (Date.now() > cached.expires) {
-                otpCache.delete(cacheKey);
+                await deleteOtpEntry(cacheKey);
                 return NextResponse.json({
                     success: false,
                     error: "OTP has expired. Please request a fresh OTP."
@@ -96,24 +108,41 @@ export async function POST(request: NextRequest) {
             }
 
             // OTP valid! Clear cache
-            otpCache.delete(cacheKey);
+            await deleteOtpEntry(cacheKey);
 
-            // If this was paired with a QR challenge on screen, mark the challenge approved
-            if (challengeId && activeQRSessions.has(challengeId)) {
-                const session = activeQRSessions.get(challengeId);
+            // If this was paired with a QR challenge on screen, mark the challenge approved (memory + DB)
+            if (challengeId) {
+                const session = await getSuperAdminQRChallenge(challengeId);
                 if (session) {
                     session.status = "APPROVED";
                     session.approvedBy = "SuperAdminOTPAuth";
+                    await saveSuperAdminQRChallenge(session);
                 }
             }
 
-            // Issue authenticated session cookies
+            // Issue authenticated session cookies scoped appropriately
             const response = NextResponse.json({
                 success: true,
+                tenantSlug: tenant?.slug,
                 message: "Super Admin authenticated successfully via OTP"
             });
 
-            setAuthSessionCookie(response, { role: "superadmin" });
+            setAuthSessionCookie(response, {
+                role: "superadmin",
+                scope: isPlatformTenant ? "platform" : "tenant",
+                tenantId: tenant?._id,
+                tenantSlug: tenant?.slug,
+                phone: registeredPhone
+            });
+
+            if (tenant?.slug) {
+                response.cookies.set("tenant-slug", tenant.slug, {
+                    path: "/",
+                    maxAge: 60 * 60 * 24 * 180,
+                    sameSite: "lax",
+                    httpOnly: false
+                });
+            }
 
             response.cookies.set("userType", "superadmin", {
                 path: "/",

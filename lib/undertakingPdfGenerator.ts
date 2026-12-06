@@ -22,6 +22,7 @@ export interface UndertakingPDFData {
   deanContactInfo?: { name: string; phone: string; email?: string; designation?: string };
   hosteleazeId?: string;
   tenantLogo?: string;
+  tenantName?: string;
   customWindow?: Window | null;
 }
 
@@ -30,6 +31,7 @@ interface ResolvedUndertakingInfo {
   parentRelation: string;
   resolvedParent: string;
   resolvedCollege: string;
+  resolvedInstitutionTitle: string;
   resolvedBranch: string;
   resolvedHostel: string;
   resolvedRoom: string;
@@ -75,7 +77,8 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
 
   const resolvedName = p.name || p.fullName || "Student";
   const resolvedParent = p.fatherName || p.motherName || "Parent / Guardian";
-  const resolvedCollege = p.collegeName || "Oriental Institute of Science & Technology (OIST)";
+  const resolvedCollege = p.collegeName || data.tenantName || p.tenant?.name || "Campus Hostel";
+  const resolvedInstitutionTitle = (data.tenantName || p.tenant?.name || resolvedCollege || "HOSTEL ADMINISTRATION").toUpperCase();
   const resolvedBranch = p.branch || "";
   const resolvedHostel = p.hostelName || p.hostel || "Hostel";
   const resolvedRoom = p.room || p.roomNumber || p.roomNo || "N/A";
@@ -91,25 +94,25 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
   }
   const resolvedPhone = p.phoneNumber || p.phone || p.studentPhone || "N/A";
   const resolvedDate = p.joiningDate ? formatDateDDMMYYYY(p.joiningDate) : formatDateDDMMYYYY(new Date());
-  const resolvedPlace = p.permanentAddress || p.homeState || "Bhopal";
+  const resolvedPlace = p.permanentAddress || p.homeState || "Campus";
 
   // ID Resolution
   const rawReg = (p.registrationId || "").trim();
   const isGuest = !rawReg || rawReg.toUpperCase().includes("GUEST") || rawReg.toUpperCase() === "SEC";
   const cleanReg = !isGuest 
     ? rawReg.replace(/^hostel[e|a]z?e[\s-_]*id[\s-_]*/i, "").trim() 
-    : (isFemale ? "GIRLS-0001" : "BOYS-0001");
+    : "PENDING";
   const displayId = data.hosteleazeId || `Hosteleaze ID-${cleanReg}`;
 
-  // Authority Contacts
-  const deanName = data.deanContactInfo?.name || "Dr. Vijendra Singh";
+  // Authority Contacts (no hardcoded campus contacts)
+  const deanName = data.deanContactInfo?.name || "Dean Hostel";
   const deanDesig = data.deanContactInfo?.designation || "Dean Hostel";
-  const deanPhone = data.deanContactInfo?.phone || "9981414729";
-  const deanEmail = data.deanContactInfo?.email || "vijendrasinghthakur@oriental.ac.in";
+  const deanPhone = data.deanContactInfo?.phone || "";
+  const deanEmail = data.deanContactInfo?.email || "";
 
-  const wardenName = data.wardenContactInfo?.name || "Rahul Yadav";
+  const wardenName = data.wardenContactInfo?.name || "Hostel Warden";
   const rawWardenDesig = data.wardenContactInfo?.designation || "Hostel Warden";
-  const wardenPhone = data.wardenContactInfo?.phone || "9039761287";
+  const wardenPhone = data.wardenContactInfo?.phone || "";
 
   // Clean deduplication for warden designation (avoids "GHB HOSTEL (GHB HOSTEL)")
   let wardenDisplayDesig = rawWardenDesig;
@@ -120,7 +123,7 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
   // Tenant Logo resolution with UVW default fallback
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const uvwFallbackLogo = `${origin}/uvw_logo.jpg`;
-  let tenantLogoCandidate = (
+  const tenantLogoCandidate = (
     data.tenantLogo ||
     p.tenantLogo ||
     p.collegeLogo ||
@@ -129,27 +132,6 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
     (typeof window !== "undefined" ? (localStorage.getItem("lastTenantLogo") || localStorage.getItem("tenantLogo")) : null) ||
     ""
   ).trim();
-
-  // If candidate is missing, check if student belongs to OGI / Oriental group
-  if (!tenantLogoCandidate) {
-    const college = String(p.collegeName || "").toUpperCase();
-    const hostel = String(p.hostelName || p.hostel || "").toUpperCase();
-    if (
-      college.includes("OIST") ||
-      college.includes("OCT") ||
-      college.includes("OCP") ||
-      college.includes("OPM") ||
-      college.includes("OIPR") ||
-      college.includes("ORIENTAL") ||
-      hostel.includes("GHB") ||
-      hostel.includes("GANGOTRI") ||
-      hostel.includes("GAYTRI") ||
-      hostel.includes("GAYATRI") ||
-      hostel.includes("BOYS HOSTEL")
-    ) {
-      tenantLogoCandidate = "https://cdn.hosteleaze.in/tenants/ogi/logo.png";
-    }
-  }
 
   let resolvedLogo = uvwFallbackLogo;
   if (tenantLogoCandidate) {
@@ -174,6 +156,7 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
     parentRelation,
     resolvedParent,
     resolvedCollege,
+    resolvedInstitutionTitle,
     resolvedBranch,
     resolvedHostel,
     resolvedRoom,
@@ -557,9 +540,9 @@ function getUndertakingBodyHtml(info: ResolvedUndertakingInfo): string {
       <div class="header-left">
         <img class="header-logo" src="${info.resolvedLogo}" alt="College / Hosteleaze Logo" onerror="if (this.src !== '${info.uvwFallbackLogo}') { this.src = '${info.uvwFallbackLogo}'; }" />
         <div>
-          <div class="inst-title">ORIENTAL GROUP OF INSTITUTES, BHOPAL</div>
+          <div class="inst-title">${info.resolvedInstitutionTitle}</div>
           <div class="undertaking-title">HOSTEL ADMISSION & DISCIPLINARY UNDERTAKING</div>
-          <div class="inst-sub">Hosteleaze Smart Campus Automation System • Academic Session 2024–2026</div>
+          <div class="inst-sub">Hosteleaze Smart Campus Automation System</div>
         </div>
       </div>
       <div style="text-align: right; flex-shrink: 0;">
@@ -641,12 +624,12 @@ function getUndertakingBodyHtml(info: ResolvedUndertakingInfo): string {
       <div class="contact-col">
         <div class="contact-head">Hostel Administration & Grievances</div>
         <div class="contact-title">${info.deanName} (${info.deanDesig})</div>
-        <div class="contact-detail">Mob: <strong>${info.deanPhone}</strong> • Email: ${info.deanEmail}</div>
+        <div class="contact-detail">${[info.deanPhone ? `Mob: <strong>${info.deanPhone}</strong>` : "", info.deanEmail ? `Email: ${info.deanEmail}` : ""].filter(Boolean).join(" • ") || "Contact Campus Administration"}</div>
       </div>
       <div class="contact-col" style="border-left: 1px solid #bfdbfe; padding-left: 14px;">
         <div class="contact-head">Respective Hostel Warden</div>
         <div class="contact-title">${info.wardenName} - ${info.wardenDisplayDesig}</div>
-        <div class="contact-detail">Mob: <strong>${info.wardenPhone}</strong></div>
+        <div class="contact-detail">${info.wardenPhone ? `Mob: <strong>${info.wardenPhone}</strong>` : "Contact Hostel Office"}</div>
       </div>
     </div>
 

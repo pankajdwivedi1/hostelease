@@ -195,7 +195,7 @@ export default function CampusLocationModal({
                 onChange={(e) =>
                   setLocationForm({ ...locationForm, name: e.target.value })
                 }
-                placeholder="e.g. Gangotri Hostel"
+                placeholder="e.g. North Campus Hostel"
                 className="flex-1 h-7 sm:h-9 px-2.5 sm:px-3 rounded-lg sm:rounded-xl border border-gray-200 focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 text-xs sm:text-sm"
               />
             </div>

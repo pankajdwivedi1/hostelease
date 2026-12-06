@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
 import { getTenantFromRequest } from "@/lib/tenant";
 import { verifyMSG91_WidgetOTP } from "@/lib/msg91";
-import { otpCache } from "@/lib/otpCache";
+import { deleteOtpEntry, getOtpEntry } from "@/lib/otpCache";
 
 export async function POST(request: Request) {
   try {
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     }
 
     const cacheKey = `staff_reset_${tenant._id}_${role}_${hostelId || (role === "superadmin" ? "superadmin" : "dean")}_${cleanPhone}`;
-    const cachedData: any = otpCache.get(cacheKey);
+    const cachedData: any = await getOtpEntry(cacheKey);
 
     if (!cachedData) {
       return NextResponse.json({
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     }
 
     if (Date.now() > cachedData.expires) {
-      otpCache.delete(cacheKey);
+      await deleteOtpEntry(cacheKey);
       return NextResponse.json({
         success: false,
         error: "OTP has expired. Please request a new OTP."
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     }
 
     // Clear verification cache
-    otpCache.delete(cacheKey);
+    await deleteOtpEntry(cacheKey);
 
     // Update password in database
     if (role === "warden") {

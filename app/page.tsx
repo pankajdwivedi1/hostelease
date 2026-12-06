@@ -102,6 +102,22 @@ export default function Dashboard() {
           savedTenantSlug = tenantCookie;
         }
 
+        if (tenantParam) {
+          const cleanParam = tenantParam.trim().toLowerCase();
+          if (cleanParam && cleanParam !== 'default' && cleanParam !== 'hosteleaze') {
+            if (savedTenantSlug && savedTenantSlug !== cleanParam) {
+              localStorage.removeItem("hosteleaze_students_cache_v4");
+              localStorage.removeItem("hosteleaze_hostels_cache_v4");
+              localStorage.removeItem("hosteleaze_permissions_cache");
+              localStorage.removeItem("hosteleaze_permissions_total");
+              sessionStorage.removeItem("hosteleaze_permissions_cache");
+            }
+            localStorage.setItem("lastTenantSlug", cleanParam);
+            document.cookie = `tenant-slug=${cleanParam}; path=/; max-age=${60 * 60 * 24 * 180}; SameSite=Lax`;
+            savedTenantSlug = cleanParam;
+          }
+        }
+
         if (storedUserType === "admin") { setUserType("admin"); setLoading(false); return; }
         if (storedUserType === "warden") { setUserType("warden"); setLoading(false); return; }
         if (storedUserType === "superadmin") { setUserType("superadmin"); setLoading(false); return; }

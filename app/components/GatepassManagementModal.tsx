@@ -19,12 +19,22 @@ interface GatepassManagementModalProps {
     isOpen: boolean;
     onClose: () => void;
     onGatesUpdated?: (gates: CampusGate[]) => void;
+    qrScanCooldownMinutes?: number;
+    setQrScanCooldownMinutes?: (val: number) => void;
+    handleUpdateQrCooldown?: (val: number) => void;
+    allowEmergencyExitWithoutCooldown?: boolean;
+    onToggleEmergencyOuting?: (checked: boolean) => void;
 }
 
 export default function GatepassManagementModal({
     isOpen,
     onClose,
     onGatesUpdated,
+    qrScanCooldownMinutes = 5,
+    setQrScanCooldownMinutes,
+    handleUpdateQrCooldown,
+    allowEmergencyExitWithoutCooldown = true,
+    onToggleEmergencyOuting,
 }: GatepassManagementModalProps) {
     const [gates, setGates] = useState<CampusGate[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -712,17 +722,69 @@ export default function GatepassManagementModal({
                                             </div>
                                         </div>
 
-                                        {/* Unified Equal 3-Column Container: Operating Mode (Left) + Standby Time (Center) + Credentials (Right) */}
-                                        <div className="p-2 sm:p-3 rounded-lg sm:rounded-2xl border border-slate-200/90 bg-slate-50/70 grid grid-cols-3 gap-1.5 sm:gap-3 items-stretch">
+                                        {/* Scan Cooldown & Emergency Outing row placed cleanly without outer box */}
+                                        {index === 0 && (
+                                            <div className="pt-1.5 border-t border-slate-100 grid grid-cols-2 gap-1.5 sm:gap-3">
+                                                {/* Cooldown (QR & Face) */}
+                                                <div className="px-0.5 py-0.5 flex items-center justify-between gap-1 sm:gap-2 min-w-0">
+                                                    <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                                                        <span className="text-emerald-600 text-[10px] sm:text-xs shrink-0">⏱️</span>
+                                                        <h3 className="text-[8.5px] sm:text-[11px] font-bold text-slate-900 leading-tight truncate">
+                                                            Cooldown (QR & Face)
+                                                        </h3>
+                                                    </div>
+                                                    <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                                                        <input
+                                                            type="number"
+                                                            min="1"
+                                                            max="60"
+                                                            value={qrScanCooldownMinutes}
+                                                            onChange={(e) => {
+                                                                const val = Math.max(1, Math.min(60, parseInt(e.target.value, 10) || 1));
+                                                                setQrScanCooldownMinutes?.(val);
+                                                            }}
+                                                            onBlur={(e) => {
+                                                                const val = Math.max(1, Math.min(60, parseInt(e.target.value, 10) || 1));
+                                                                handleUpdateQrCooldown?.(val);
+                                                            }}
+                                                            className="w-7 sm:w-10 px-0.5 sm:px-1 py-0.5 bg-slate-50 border border-slate-200 rounded text-center text-[8.5px] sm:text-[11px] font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                                        />
+                                                        <span className="text-[8.5px] sm:text-[11px] font-bold text-slate-600">Min</span>
+                                                    </div>
+                                                </div>
+
+                                                {/* Emergency Outing */}
+                                                <div className="px-0.5 py-0.5 flex items-center justify-between gap-1 sm:gap-2 min-w-0">
+                                                    <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                                                        <span className="text-emerald-600 text-[10px] sm:text-xs shrink-0">🚪</span>
+                                                        <h3 className="text-[8.5px] sm:text-[11px] font-bold text-slate-900 leading-tight truncate">
+                                                            Emergency Outing
+                                                        </h3>
+                                                    </div>
+                                                    <label className="relative inline-flex items-center cursor-pointer shrink-0 scale-75 sm:scale-90 origin-right">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={allowEmergencyExitWithoutCooldown}
+                                                            onChange={(e) => onToggleEmergencyOuting?.(e.target.checked)}
+                                                            className="sr-only peer"
+                                                        />
+                                                        <div className="w-9 sm:w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600" />
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Equal 3-Column Row: Operating Mode (Left) + Standby Time (Center) + Credentials (Right) */}
+                                        <div className="pt-1 grid grid-cols-3 gap-1.5 sm:gap-3 items-stretch">
                                             {/* Column 1: Operating Gate Mode (Left-aligned) */}
                                             <div className="flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
-                                                <span className="text-left text-[6px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider text-slate-600 truncate">
+                                                <span className="text-left text-[8.5px] sm:text-[11px] font-bold uppercase tracking-tight text-slate-600 truncate">
                                                     OPERATING GATE MODE
                                                 </span>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleToggleMode(gate.id, "qr")}
-                                                    className={`w-full h-7 sm:h-8 px-1 sm:px-2 rounded sm:rounded-md text-[6.5px] sm:text-[9.5px] font-black uppercase transition-all flex items-center justify-center gap-0.5 sm:gap-1 border min-w-0 ${
+                                                    className={`w-full h-7 sm:h-8 px-1 sm:px-2 rounded sm:rounded-md text-[8.5px] sm:text-[11px] font-bold uppercase transition-all flex items-center justify-center gap-0.5 sm:gap-1 border min-w-0 ${
                                                         gate.mode === "qr"
                                                             ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
                                                             : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
@@ -734,7 +796,7 @@ export default function GatepassManagementModal({
                                                 <button
                                                     type="button"
                                                     onClick={() => handleToggleMode(gate.id, "camera")}
-                                                    className={`w-full h-7 sm:h-8 px-1 sm:px-2 rounded sm:rounded-md text-[6.5px] sm:text-[9.5px] font-black uppercase transition-all flex items-center justify-center gap-0.5 sm:gap-1 border min-w-0 ${
+                                                    className={`w-full h-7 sm:h-8 px-1 sm:px-2 rounded sm:rounded-md text-[8.5px] sm:text-[11px] font-bold uppercase transition-all flex items-center justify-center gap-0.5 sm:gap-1 border min-w-0 ${
                                                         gate.mode === "camera"
                                                             ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
                                                             : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
@@ -747,19 +809,19 @@ export default function GatepassManagementModal({
 
                                             {/* Column 2: Standby Time (Center-aligned) */}
                                             <div className="flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
-                                                <span className="text-center text-[6px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider text-slate-600 truncate">
+                                                <span className="text-center text-[8.5px] sm:text-[11px] font-bold uppercase tracking-tight text-slate-600 truncate">
                                                     Standby time
                                                 </span>
                                                 <div
                                                     className="w-full h-7 sm:h-8 flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-2 bg-white hover:bg-slate-100 rounded sm:rounded-md border border-slate-200 text-slate-700 shadow-2xs transition-all min-w-0"
                                                     title="Configure QR Rotation Interval"
                                                 >
-                                                    <span className="text-[8px] sm:text-[9px] shrink-0">⏱️</span>
-                                                    <span className="text-[6.5px] sm:text-[8.5px] uppercase font-black text-slate-500 shrink-0">QR:</span>
+                                                    <span className="text-[8.5px] sm:text-[11px] shrink-0">⏱️</span>
+                                                    <span className="text-[8.5px] sm:text-[11px] uppercase font-bold text-slate-500 shrink-0">QR:</span>
                                                     <select
                                                         value={gate.qrSeconds || 15}
                                                         onChange={(e) => handleUpdateQrSeconds(gate.id, Number(e.target.value))}
-                                                        className="bg-transparent font-black text-indigo-700 text-[7px] sm:text-[9.5px] focus:outline-none cursor-pointer py-0"
+                                                        className="bg-transparent font-bold text-indigo-700 text-[8.5px] sm:text-[11px] focus:outline-none cursor-pointer py-0"
                                                     >
                                                         <option value={5}>5s</option>
                                                         <option value={10}>10s</option>
@@ -774,12 +836,12 @@ export default function GatepassManagementModal({
                                                     className="w-full h-7 sm:h-8 flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-2 bg-white hover:bg-slate-100 rounded sm:rounded-md border border-slate-200 text-slate-700 shadow-2xs transition-all min-w-0"
                                                     title="Camera Standby / Sleep Mode timeout when idle (1 to 10 minutes)"
                                                 >
-                                                    <span className="text-[8px] sm:text-[9px] shrink-0">💤</span>
-                                                    <span className="text-[6.5px] sm:text-[8.5px] uppercase font-black text-slate-500 shrink-0">SLEEP:</span>
+                                                    <span className="text-[8.5px] sm:text-[11px] shrink-0">💤</span>
+                                                    <span className="text-[8.5px] sm:text-[11px] uppercase font-bold text-slate-500 shrink-0">SLEEP:</span>
                                                     <select
                                                         value={gate.standbyMinutes || 3}
                                                         onChange={(e) => handleUpdateStandbyMinutes(gate.id, Number(e.target.value))}
-                                                        className="bg-transparent font-black text-indigo-700 text-[7px] sm:text-[9.5px] focus:outline-none cursor-pointer py-0"
+                                                        className="bg-transparent font-bold text-indigo-700 text-[8.5px] sm:text-[11px] focus:outline-none cursor-pointer py-0"
                                                     >
                                                         {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((m) => (
                                                             <option key={m} value={m}>
@@ -792,7 +854,7 @@ export default function GatepassManagementModal({
 
                                             {/* Column 3: Gatepass Credentials (Right-aligned) */}
                                             <div className="flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
-                                                <span className="text-right text-[6px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider text-slate-600 truncate">
+                                                <span className="text-right text-[8.5px] sm:text-[11px] font-bold uppercase tracking-tight text-slate-600 truncate">
                                                     GATEPASS CREDENTIALS
                                                 </span>
                                                 <div className="relative w-full h-7 sm:h-8">
@@ -800,7 +862,7 @@ export default function GatepassManagementModal({
                                                         type={isPasswordVisible ? "text" : "password"}
                                                         defaultValue={gate.password}
                                                         id={`gate-pwd-${gate.id}`}
-                                                        className="w-full h-full px-1.5 sm:px-2.5 bg-white border border-slate-200 rounded sm:rounded-md text-[9px] sm:text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500 pr-6 sm:pr-7"
+                                                        className="w-full h-full px-1.5 sm:px-2.5 bg-white border border-slate-200 rounded sm:rounded-md text-[8.5px] sm:text-[11px] font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500 pr-6 sm:pr-7"
                                                     />
                                                     <button
                                                         type="button"
@@ -810,7 +872,7 @@ export default function GatepassManagementModal({
                                                                 [gate.id]: !prev[gate.id],
                                                             }))
                                                         }
-                                                        className="absolute inset-y-0 right-0 pr-1.5 sm:pr-2 flex items-center text-slate-400 hover:text-slate-600 text-[9px] sm:text-[10px]"
+                                                        className="absolute inset-y-0 right-0 pr-1.5 sm:pr-2 flex items-center text-slate-400 hover:text-slate-600 text-[8.5px] sm:text-[11px]"
                                                     >
                                                         {isPasswordVisible ? "🙈" : "👁️"}
                                                     </button>
@@ -826,7 +888,7 @@ export default function GatepassManagementModal({
                                                         }
                                                     }}
                                                     disabled={isSaving}
-                                                    className="w-full h-7 sm:h-8 px-1 sm:px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded sm:rounded-md text-[6.5px] sm:text-[9.5px] font-black uppercase tracking-tight sm:tracking-wider shadow-2xs active:scale-95 transition-all flex items-center justify-center truncate"
+                                                    className="w-full h-7 sm:h-8 px-1 sm:px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded sm:rounded-md text-[8.5px] sm:text-[11px] font-bold uppercase tracking-tight shadow-2xs active:scale-95 transition-all flex items-center justify-center truncate"
                                                 >
                                                     UPDATE PASSWORD
                                                 </button>

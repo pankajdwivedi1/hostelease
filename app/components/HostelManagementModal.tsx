@@ -1085,7 +1085,7 @@ function WardenCredentialsInput({
           value={mobile}
           onChange={(e) => setMobile(e.target.value)}
           onBlur={() => handleBlur()}
-          placeholder="e.g. 8305493461"
+          placeholder="e.g. 9876543210"
           className="font-bold sm:font-black text-slate-700 text-[10px] sm:text-xs bg-transparent border-none outline-none focus:ring-0 p-0 w-1/2 min-w-0"
         />
       </div>
@@ -1095,12 +1095,12 @@ function WardenCredentialsInput({
 
 const getHostelCategory = (hostelName: string): string | null => {
   if (!hostelName) return null;
-  const name = hostelName.toLowerCase();
-  if (name.includes("gaytri") || name.includes("hostel a")) return "GAYTRI HOSTEL";
-  if (name.includes("gangotri") || name.includes("hostel b")) return "GANGOTRI HOSTEL";
-  if (name.includes("guest") || name.includes("ghb") || name.includes("hostel d")) return "GHB HOSTEL";
-  if (name.includes("boys") || name.includes("hostel c")) return "BOYS HOSTEL";
-  return hostelName;
+  return hostelName.trim().toUpperCase();
+
+
+
+
+
 };
 
 export default function HostelManagementModal({
@@ -1397,7 +1397,7 @@ export default function HostelManagementModal({
                             </label>
                             <span className="text-[8px] font-extrabold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
                               Preview: {(() => {
-                                const fmt = matchedHostel.registrationFormat || (matchedHostel.name?.toUpperCase().includes("BOYS") ? "BOYS-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GANGOTRI") ? "GANGOTRI-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GAYTRI") ? "GAYTRI-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GHB") ? "GHB-{SEQ4}" : `${matchedHostel.name?.toUpperCase().replace(/[^A-Z]/g, "")}-{SEQ4}`);
+                                const fmt = matchedHostel.registrationFormat || `${matchedHostel.name?.toUpperCase().replace(/[^A-Z0-9]/g, "") || "HOSTEL"}-{SEQ4}`;
                                 let res = fmt;
                                 res = res.replace(/{SEQ4}/gi, "0001").replace(/{SEQ3}/gi, "001").replace(/{SEQ}/gi, "0001").replace(/{YEAR}/gi, new Date().getFullYear().toString()).replace(/{YY}/gi, new Date().getFullYear().toString().slice(-2));
                                 return !fmt.includes("{") ? `${fmt}-0001` : res;
@@ -1407,10 +1407,10 @@ export default function HostelManagementModal({
                           <div className="flex items-center gap-2">
                             <input
                               type="text"
-                              defaultValue={matchedHostel.registrationFormat || (matchedHostel.name?.toUpperCase().includes("BOYS") ? "BOYS-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GANGOTRI") ? "GANGOTRI-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GAYTRI") ? "GAYTRI-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GHB") ? "GHB-{SEQ4}" : `${matchedHostel.name?.toUpperCase().replace(/[^A-Z]/g, "")}-{SEQ4}`)}
-                              placeholder="e.g. BOYS-{SEQ4}"
+                              defaultValue={matchedHostel.registrationFormat || `${matchedHostel.name?.toUpperCase().replace(/[^A-Z0-9]/g, "") || "HOSTEL"}-{SEQ4}`}
+                              placeholder="e.g. HOSTEL-{SEQ4}"
                               onBlur={(e) => {
-                                const defaultFmt = matchedHostel.name?.toUpperCase().includes("BOYS") ? "BOYS-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GANGOTRI") ? "GANGOTRI-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GAYTRI") ? "GAYTRI-{SEQ4}" : matchedHostel.name?.toUpperCase().includes("GHB") ? "GHB-{SEQ4}" : `${matchedHostel.name?.toUpperCase().replace(/[^A-Z]/g, "")}-{SEQ4}`;
+                                const defaultFmt = `${matchedHostel.name?.toUpperCase().replace(/[^A-Z0-9]/g, "") || "HOSTEL"}-{SEQ4}`;
                                 const newFormat = e.target.value.trim() || defaultFmt;
                                 handleUpdateHostelConfig({ ...matchedHostel, id: matchedHostel._id, registrationFormat: newFormat });
                               }}

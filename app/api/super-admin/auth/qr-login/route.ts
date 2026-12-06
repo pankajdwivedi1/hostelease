@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { setAuthSessionCookie } from "@/lib/authSession";
+import { getTenantFromRequest } from "@/lib/tenant";
 import {
     createSuperAdminQRChallenge,
     deleteSuperAdminQRChallenge,
@@ -41,8 +42,22 @@ export async function GET(request: NextRequest) {
             message: "Login approved by Super Admin mobile device"
         });
 
-        // Set secure HTTP-only session cookie
-        setAuthSessionCookie(response, { role: "superadmin" });
+        // Set secure HTTP-only session cookie scoped to platform (OGI) or specific tenant
+        setAuthSessionCookie(response, {
+            role: "superadmin",
+            scope: session.scope || (session.tenantSlug && session.tenantSlug !== "ogi" ? "tenant" : "platform"),
+            tenantId: session.tenantId,
+            tenantSlug: session.tenantSlug
+        });
+
+        if (session.tenantSlug) {
+            response.cookies.set("tenant-slug", session.tenantSlug, {
+                path: "/",
+                maxAge: 60 * 60 * 24 * 180,
+                sameSite: "lax",
+                httpOnly: false
+            });
+        }
 
         // Set UI convenience cookies
         response.cookies.set("userType", "superadmin", {
@@ -84,8 +99,15 @@ export async function POST(request: NextRequest) {
             const userAgent = request.headers.get("user-agent") || "";
             const forwardedFor = request.headers.get("x-forwarded-for") || "";
             const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : "Internal";
+            const tenant = await getTenantFromRequest().catch(() => null);
 
-            const challenge = createSuperAdminQRChallenge({ userAgent, ip });
+            const challenge = createSuperAdminQRChallenge({
+                userAgent,
+                ip,
+                tenantId: tenant?._id,
+                tenantSlug: tenant?.slug,
+                scope: tenant && tenant.slug !== "ogi" ? "tenant" : "platform"
+            });
 
             return NextResponse.json({
                 success: true,

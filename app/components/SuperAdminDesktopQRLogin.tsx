@@ -45,6 +45,22 @@ export default function SuperAdminDesktopQRLogin({
     const [otpError, setOtpError] = useState<string | null>(null);
     const [otpResendCountdown, setOtpResendCountdown] = useState<number>(0);
 
+    const getTenantSlug = () => {
+        if (typeof window === "undefined") return "";
+        const raw =
+            new URLSearchParams(window.location.search).get("tenant") ||
+            localStorage.getItem("lastTenantSlug") ||
+            "";
+        const clean = raw.trim().toLowerCase();
+        if (!clean || clean === "default" || clean === "hosteleaze") return "";
+        return clean;
+    };
+
+    const getTenantQuery = (prefix: "?" | "&" = "?") => {
+        const slug = getTenantSlug();
+        return slug ? `${prefix}tenant=${encodeURIComponent(slug)}` : "";
+    };
+
     // Audio chime on desktop login success
     const playSuccessChime = () => {
         try {
@@ -149,7 +165,7 @@ export default function SuperAdminDesktopQRLogin({
         setTimeLeft(90);
 
         try {
-            const res = await fetch("/api/super-admin/auth/qr-login", {
+            const res = await fetch(`/api/super-admin/auth/qr-login${getTenantQuery("?")}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "create" })
@@ -172,7 +188,7 @@ export default function SuperAdminDesktopQRLogin({
     // Poll for mobile phone approval
     const checkApprovalStatus = async (cid: string) => {
         try {
-            const res = await fetch(`/api/super-admin/auth/qr-login?challengeId=${encodeURIComponent(cid)}`);
+            const res = await fetch(`/api/super-admin/auth/qr-login?challengeId=${encodeURIComponent(cid)}${getTenantQuery("&")}`);
             const data = await res.json();
 
             if (data.status === "APPROVED") {
@@ -182,16 +198,22 @@ export default function SuperAdminDesktopQRLogin({
 
                 // Save userType to storage and cookie
                 if (typeof window !== "undefined") {
+                    const activeSlug = data.tenantSlug || getTenantSlug();
                     localStorage.setItem("userType", "superadmin");
                     document.cookie = "userType=superadmin; path=/; max-age=315360000; SameSite=Lax";
                     document.cookie = "tenant-expired=false; path=/; max-age=315360000; SameSite=Lax";
+                    if (activeSlug) {
+                        localStorage.setItem("lastTenantSlug", activeSlug);
+                        document.cookie = `tenant-slug=${activeSlug}; path=/; max-age=15552000; SameSite=Lax`;
+                    }
                 }
 
                 if (onSuccess) {
                     onSuccess();
                 } else {
+                    const activeSlug = data.tenantSlug || getTenantSlug();
                     setTimeout(() => {
-                        router.push("/");
+                        router.push(activeSlug ? `/?tenant=${encodeURIComponent(activeSlug)}` : "/");
                     }, 1100);
                 }
             } else if (data.status === "EXPIRED") {
@@ -208,7 +230,7 @@ export default function SuperAdminDesktopQRLogin({
         setIsOtpLoading(true);
         setOtpError(null);
         try {
-            const res = await fetch("/api/super-admin/auth/otp-login", {
+            const res = await fetch(`/api/super-admin/auth/otp-login${getTenantQuery("?")}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -243,7 +265,7 @@ export default function SuperAdminDesktopQRLogin({
         setIsVerifyingOtp(true);
         setOtpError(null);
         try {
-            const res = await fetch("/api/super-admin/auth/otp-login", {
+            const res = await fetch(`/api/super-admin/auth/otp-login${getTenantQuery("?")}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -262,16 +284,22 @@ export default function SuperAdminDesktopQRLogin({
             playSuccessChime();
 
             if (typeof window !== "undefined") {
+                const activeSlug = data.tenantSlug || getTenantSlug();
                 localStorage.setItem("userType", "superadmin");
                 document.cookie = "userType=superadmin; path=/; max-age=315360000; SameSite=Lax";
                 document.cookie = "tenant-expired=false; path=/; max-age=315360000; SameSite=Lax";
+                if (activeSlug) {
+                    localStorage.setItem("lastTenantSlug", activeSlug);
+                    document.cookie = `tenant-slug=${activeSlug}; path=/; max-age=15552000; SameSite=Lax`;
+                }
             }
 
             if (onSuccess) {
                 onSuccess();
             } else {
+                const activeSlug = data.tenantSlug || getTenantSlug();
                 setTimeout(() => {
-                    router.push("/");
+                    router.push(activeSlug ? `/?tenant=${encodeURIComponent(activeSlug)}` : "/");
                 }, 1100);
             }
         } catch (err: any) {

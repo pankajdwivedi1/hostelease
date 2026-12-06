@@ -10,6 +10,9 @@ export interface QRLoginSession {
     approvedBy?: string;
     userAgent?: string;
     ip?: string;
+    tenantId?: string;
+    tenantSlug?: string;
+    scope?: "platform" | "tenant";
 }
 
 const DB_QR_PREFIX = "sa_qr_";
@@ -81,7 +84,13 @@ if (typeof setInterval !== "undefined") {
 /**
  * Creates a new secure 90-second QR login challenge (memory + DB persisted).
  */
-export function createSuperAdminQRChallenge(metadata?: { userAgent?: string; ip?: string }) {
+export function createSuperAdminQRChallenge(metadata?: {
+    userAgent?: string;
+    ip?: string;
+    tenantId?: string;
+    tenantSlug?: string;
+    scope?: "platform" | "tenant";
+}) {
     const challengeId = "qr_sa_" + crypto.randomBytes(8).toString("hex") + "_" + Date.now().toString(36);
     const token = crypto.randomBytes(16).toString("hex");
     const now = Date.now();
@@ -94,7 +103,10 @@ export function createSuperAdminQRChallenge(metadata?: { userAgent?: string; ip?
         createdAt: now,
         expiresAt,
         userAgent: metadata?.userAgent || "",
-        ip: metadata?.ip || ""
+        ip: metadata?.ip || "",
+        tenantId: metadata?.tenantId,
+        tenantSlug: metadata?.tenantSlug,
+        scope: metadata?.scope || "platform"
     };
 
     activeQRSessions.set(challengeId, sessionData);

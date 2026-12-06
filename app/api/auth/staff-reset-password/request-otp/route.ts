@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
 import { getTenantFromRequest } from "@/lib/tenant";
 import { sendMSG91_WidgetOTP } from "@/lib/msg91";
-import { otpCache } from "@/lib/otpCache";
+import { saveOtpEntry } from "@/lib/otpCache";
 
 export async function POST(request: Request) {
   try {
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
 
     const cacheKey = `staff_reset_${tenant._id}_${role}_${hostelId || (role === "superadmin" ? "superadmin" : "dean")}_${cleanPhone}`;
     const expires = Date.now() + 5 * 60 * 1000; // 5 minutes validity
-    otpCache.set(cacheKey, {
+    await saveOtpEntry(cacheKey, {
       reqId: smsResponse.reqId,
       expires,
       phone: cleanPhone,

@@ -2,25 +2,33 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
+import { getTenantFromRequest } from "@/lib/tenant";
 import { verifyMSG91_WidgetOTP } from "@/lib/msg91";
-import { otpCache } from "@/lib/otpCache";
+import { deleteOtpEntry, getOtpEntry } from "@/lib/otpCache";
 
 export async function POST(request: Request) {
     try {
+        const tenant = await getTenantFromRequest();
+        if (!tenant) {
+            return NextResponse.json({ success: false, error: "College / tenant not found." }, { status: 404 });
+        }
+
         const body = await request.json();
         const { otp, newPassword } = body;
+        const cleanOtp = typeof otp === "string" ? otp.trim() : "";
+        const cleanNewPassword = typeof newPassword === "string" ? newPassword.trim() : "";
 
-        if (!otp || otp.length !== 6) {
+        if (!cleanOtp || cleanOtp.length !== 6) {
             return NextResponse.json({ success: false, error: "A valid 6-digit OTP is required." }, { status: 400 });
         }
 
-        if (!newPassword || newPassword.length < 6) {
+        if (!cleanNewPassword || cleanNewPassword.length < 6) {
             return NextResponse.json({ success: false, error: "Password must be at least 6 characters long." }, { status: 400 });
         }
 
-        const tenantId = await db.getTenantIdOrThrow();
+        const tenantId = tenant._id;
         const cacheKey = "super_admin_reset_" + tenantId;
-        const cachedData: any = otpCache.get(cacheKey);
+        const cachedData: any = await getOtpEntry(cacheKey);
 
         if (!cachedData) {
             return NextResponse.json({
@@ -30,7 +38,7 @@ export async function POST(request: Request) {
         }
 
         if (Date.now() > cachedData.expires) {
-            otpCache.delete(cacheKey);
+            await deleteOtpEntry(cacheKey);
             return NextResponse.json({
                 success: false,
                 error: "OTP has expired. Please request a new OTP."
@@ -38,7 +46,7 @@ export async function POST(request: Request) {
         }
 
         // Verify OTP with MSG91
-        const verification = await verifyMSG91_WidgetOTP(cachedData.phone, cachedData.reqId, otp);
+        const verification = await verifyMSG91_WidgetOTP(cachedData.phone, cachedData.reqId, cleanOtp);
 
         if (!verification.success) {
             return NextResponse.json({
@@ -48,10 +56,10 @@ export async function POST(request: Request) {
         }
 
         // Clear verification cache
-        otpCache.delete(cacheKey);
+        await deleteOtpEntry(cacheKey);
 
-        // Update Developer Password in settings
-        await db.settings.update({ developerPassword: newPassword });
+        // Update Developer Password in settings for this tenant
+        await db.settings.update({ developerPassword: cleanNewPassword });
 
         return NextResponse.json({
             success: true,

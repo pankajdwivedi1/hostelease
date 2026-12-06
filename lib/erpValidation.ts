@@ -1,17 +1,10 @@
 /**
- * ERP ID Validation & College Prefix Resolver for Oriental Group of Institutes (OGI)
- *
- * Supported Colleges:
- *   - OIST  (Oriental Institute of Science & Technology) -> Prefix: STOIST
- *   - OCT   (Oriental College of Technology)             -> Prefix: STOCT
- *   - OCP   (Oriental College of Pharmacy)               -> Prefix: STOCP
- *   - OPM   (Oriental College of Management)             -> Prefix: STOPM
- *   - OIPR  (Oriental Institute of Professional Studies) -> Prefix: STOIPR
+ * Multi-Tenant ERP ID Validation & Optional College Prefix Resolver
  */
 
 export interface CollegeInfo {
-  college: "OIST" | "OCT" | "OCP" | "OPM" | "OIPR";
-  prefix: "STOIST" | "STOCT" | "STOCP" | "STOPM" | "STOIPR";
+  college: string;
+  prefix: string;
   placeholder: string;
 }
 
@@ -24,39 +17,44 @@ export const OGI_COLLEGE_CONFIG: Record<string, CollegeInfo> = {
 };
 
 /**
- * Determine the student's college and expected ERP prefix based on their profile data
+ * Determine the student's college and expected ERP prefix based on their profile data.
+ * Returns empty prefix for non-OGI colleges so any campus ERP ID format is accepted.
  */
 export function resolveCollegeAndErpPrefix(studentOrProfile: any): CollegeInfo {
   if (!studentOrProfile) {
-    return OGI_COLLEGE_CONFIG.OIST;
+    return { college: "", prefix: "", placeholder: "Enter your official College ERP ID" };
   }
 
+  const explicitCollege = String(studentOrProfile.collegeName || studentOrProfile.college || "").trim();
   const raw = [
-    studentOrProfile.collegeName || "",
-    studentOrProfile.college || "",
-    studentOrProfile.tenantId || "",
+    explicitCollege,
     studentOrProfile.registrationId || "",
-    studentOrProfile.email || "",
     JSON.stringify(studentOrProfile.dynamicFields || {}),
   ]
     .join(" ")
     .toUpperCase();
 
-  if (raw.includes("0108") || raw.includes("OCT")) {
+  if (raw.includes("0108") || /\bOCT\b/.test(raw)) {
     return OGI_COLLEGE_CONFIG.OCT;
   }
-  if (raw.includes("0107") || raw.includes("OCP") || raw.includes("PHARMA")) {
+  if (raw.includes("0107") || /\bOCP\b/.test(raw)) {
     return OGI_COLLEGE_CONFIG.OCP;
   }
-  if (raw.includes("0109") || raw.includes("OPM")) {
+  if (raw.includes("0109") || /\bOPM\b/.test(raw)) {
     return OGI_COLLEGE_CONFIG.OPM;
   }
-  if (raw.includes("OIPR")) {
+  if (/\bOIPR\b/.test(raw)) {
     return OGI_COLLEGE_CONFIG.OIPR;
   }
+  if (raw.includes("0105") || /\bOIST\b/.test(raw)) {
+    return OGI_COLLEGE_CONFIG.OIST;
+  }
 
-  // Default to OIST (0105)
-  return OGI_COLLEGE_CONFIG.OIST;
+  return {
+    college: explicitCollege,
+    prefix: "",
+    placeholder: "Enter your official College ERP ID",
+  };
 }
 
 /**
@@ -132,35 +130,28 @@ export function validateErpId(
     };
   }
 
-  // 3. OGI College Prefix check
-  const ogiPrefixes: Array<"STOIST" | "STOCT" | "STOCP" | "STOPM" | "STOIPR"> = [
-    "STOIST",
-    "STOCT",
-    "STOCP",
-    "STOPM",
-    "STOIPR",
-  ];
-  const matchedPrefix = ogiPrefixes.find((p) => cleaned.startsWith(p));
-
-  if (!matchedPrefix) {
-    return {
-      isValid: false,
-      error: "Must start with your college prefix: STOIST, STOCT, STOCP, STOPM, or STOIPR.",
-      cleanedValue: cleaned,
-    };
-  }
-
-  // 4. College match verification
+  // 3. Optional OGI College Prefix check (only when student's college matches an OGI unit)
+  const ogiPrefixes = ["STOIST", "STOCT", "STOCP", "STOPM", "STOIPR"];
+  let expectedPrefix = "";
   if (expectedCollege) {
     const exp = expectedCollege.toUpperCase();
-    let expectedPrefix = "";
-    if (exp.includes("OCT") || exp.includes("0108")) expectedPrefix = "STOCT";
-    else if (exp.includes("OCP") || exp.includes("0107") || exp.includes("PHARMA")) expectedPrefix = "STOCP";
-    else if (exp.includes("OPM") || exp.includes("0109")) expectedPrefix = "STOPM";
-    else if (exp.includes("OIPR")) expectedPrefix = "STOIPR";
-    else if (exp.includes("OIST") || exp.includes("0105")) expectedPrefix = "STOIST";
+    if (exp.includes("0108") || /\bOCT\b/.test(exp)) expectedPrefix = "STOCT";
+    else if (exp.includes("0107") || /\bOCP\b/.test(exp)) expectedPrefix = "STOCP";
+    else if (exp.includes("0109") || /\bOPM\b/.test(exp)) expectedPrefix = "STOPM";
+    else if (/\bOIPR\b/.test(exp)) expectedPrefix = "STOIPR";
+    else if (exp.includes("0105") || /\bOIST\b/.test(exp)) expectedPrefix = "STOIST";
+  }
 
-    if (expectedPrefix && matchedPrefix !== expectedPrefix) {
+  const matchedOgiPrefix = ogiPrefixes.find((p) => cleaned.startsWith(p));
+  if (expectedPrefix) {
+    if (!matchedOgiPrefix) {
+      return {
+        isValid: false,
+        error: `Your registered college is ${expectedPrefix.replace("ST", "")}. Your ERP ID must start with "${expectedPrefix}".`,
+        cleanedValue: cleaned,
+      };
+    }
+    if (matchedOgiPrefix !== expectedPrefix) {
       return {
         isValid: false,
         error: `Your registered college is ${expectedPrefix.replace("ST", "")}. Your ERP ID must start with "${expectedPrefix}".`,
@@ -169,39 +160,58 @@ export function validateErpId(
     }
   }
 
-  // 5. Digits / Body verification (Allows 2, 3, 4, 5, 6, 7, 8 digits)
-  const body = cleaned.slice(matchedPrefix.length);
-
-  if (!body || body.length < 2) {
-    return {
-      isValid: false,
-      error: `ERP ID number is too short. Please check your College ID Card / Fee Receipt.`,
-      cleanedValue: cleaned,
-    };
+  // Generic validation for all other colleges
+  let body = "";
+  if (matchedOgiPrefix) {
+    body = cleaned.slice(matchedOgiPrefix.length);
+    if (!body || body.length < 2) {
+      return {
+        isValid: false,
+        error: `ERP ID number is too short. Please check your College ID Card / Fee Receipt.`,
+        cleanedValue: cleaned,
+      };
+    }
+    if (body.length > 9) {
+      return {
+        isValid: false,
+        error: `ERP ID has too many digits. Check your ID card / fee receipt.`,
+        cleanedValue: cleaned,
+      };
+    }
+    if (!/^\d+$/.test(body)) {
+      return {
+        isValid: false,
+        error: `Characters after ${matchedOgiPrefix} must be numbers only. Check your ID card / Fee receipt.`,
+        cleanedValue: cleaned,
+      };
+    }
+  } else {
+    if (!/^[A-Z0-9][A-Z0-9\-/]{3,29}$/.test(cleaned)) {
+      return {
+        isValid: false,
+        error: "Enter a valid College ERP / Enrollment ID (at least 4 alphanumeric characters).",
+        cleanedValue: cleaned,
+      };
+    }
+    const digitRun = cleaned.match(/\d+/g);
+    body = digitRun ? digitRun[digitRun.length - 1] : "";
+    if (!body || body.length < 2) {
+      return {
+        isValid: false,
+        error: "ERP ID must include your numeric roll / enrollment digits.",
+        cleanedValue: cleaned,
+      };
+    }
   }
 
-  if (body.length > 9) {
-    return {
-      isValid: false,
-      error: `ERP ID has too many digits. Check your ID card / fee receipt.`,
-      cleanedValue: cleaned,
-    };
-  }
+  const displayPrefix = matchedOgiPrefix || cleaned.slice(0, Math.max(0, cleaned.length - body.length));
 
-  if (!/^\d+$/.test(body)) {
-    return {
-      isValid: false,
-      error: `Characters after ${matchedPrefix} must be numbers only. Check your ID card / Fee receipt.`,
-      cleanedValue: cleaned,
-    };
-  }
-
-  // 6. Anti-Dummy Check: Reject all zeros (e.g., STOIST00, STOIST000, STOIST00000000)
+  // 6. Anti-Dummy Check: Reject all zeros
   const uniqueChars = new Set(body.split(""));
   if (uniqueChars.size === 1 && body[0] === "0") {
     return {
       isValid: false,
-      error: `All-zero numbers like ${matchedPrefix}${body} are strictly not acceptable.`,
+      error: `All-zero numbers like ${displayPrefix}${body} are strictly not acceptable.`,
       cleanedValue: cleaned,
     };
   }
@@ -210,12 +220,12 @@ export function validateErpId(
   if (body.length >= 4 && uniqueChars.size <= 1) {
     return {
       isValid: false,
-      error: `Dummy numbers like ${matchedPrefix}${body} are strictly not acceptable.`,
+      error: `Dummy numbers like ${displayPrefix}${body} are strictly not acceptable.`,
       cleanedValue: cleaned,
     };
   }
 
-  // 7. Anti-Sequential Check: Ascending / Descending sequences for 4 or more digits (e.g. 1234, 123456, 654321)
+  // 7. Anti-Sequential Check: Ascending / Descending sequences for 4 or more digits
   if (body.length >= 4) {
     let isAscending = true;
     let isDescending = true;
@@ -228,7 +238,7 @@ export function validateErpId(
     if (isAscending || isDescending) {
       return {
         isValid: false,
-        error: `Sequential fake numbers like ${matchedPrefix}${body} are not acceptable.`,
+        error: `Sequential fake numbers like ${displayPrefix}${body} are not acceptable.`,
         cleanedValue: cleaned,
       };
     }
@@ -241,7 +251,7 @@ export function validateErpId(
   ) {
     return {
       isValid: false,
-      error: `Repeated pattern like ${matchedPrefix}${body} is not acceptable.`,
+      error: `Repeated pattern like ${displayPrefix}${body} is not acceptable.`,
       cleanedValue: cleaned,
     };
   }

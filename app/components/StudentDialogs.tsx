@@ -652,20 +652,24 @@ export function StudentUndertakingModal({
                                     <p className="text-[10px] text-blue-700">Need clarification? Contact hostel authorities directly.</p>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
-                                    <a
-                                        href={`tel:${wardenContactPhone}`}
-                                        title={`Call ${wardenContactInfo.name} (${wardenContactPhone})`}
-                                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1 shadow-xs"
-                                    >
-                                        <span>📞</span> Warden ({wardenContactInfo.name.split(' ')[0]})
-                                    </a>
-                                    <a
-                                        href={`tel:${deanContactPhone}`}
-                                        title={`Call Dean Dr. Vijendra Singh (${deanContactPhone})`}
-                                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1 shadow-xs"
-                                    >
-                                        <span>📞</span> Dean
-                                    </a>
+                                    {wardenContactPhone && (
+                                        <a
+                                            href={`tel:${wardenContactPhone}`}
+                                            title={`Call ${wardenContactInfo.name} (${wardenContactPhone})`}
+                                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1 shadow-xs"
+                                        >
+                                            <span>📞</span> Warden ({wardenContactInfo.name.split(' ')[0]})
+                                        </a>
+                                    )}
+                                    {deanContactPhone && (
+                                        <a
+                                            href={`tel:${deanContactPhone}`}
+                                            title={`Call ${deanContactInfo?.name || "Dean"} (${deanContactPhone})`}
+                                            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1 shadow-xs"
+                                        >
+                                            <span>📞</span> Dean
+                                        </a>
+                                    )}
                                 </div>
                             </div>
                         </div>

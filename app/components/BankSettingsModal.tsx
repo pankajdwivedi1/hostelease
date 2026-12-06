@@ -100,7 +100,7 @@ export default function BankSettingsModal({
                   })
                 }
                 className="w-full px-2.5 py-1.5 sm:p-3 rounded-lg sm:rounded-xl border border-gray-200 text-[11px] sm:text-sm font-bold focus:border-indigo-500 outline-none placeholder:text-[8.5px] sm:placeholder:text-xs placeholder:font-normal"
-                placeholder="e.g. ORIENTAL INSTITUTE OF SCIENCE"
+                placeholder="e.g. UNIVERSITY HOSTEL ACCOUNT"
               />
             </div>
             <div className="space-y-0.5">

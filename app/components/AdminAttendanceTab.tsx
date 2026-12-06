@@ -1,11 +1,14 @@
 "use client";
 
 import React from "react";
+import AttendanceCameraScanner from "./AttendanceCameraScanner";
+import { unlockSpeechAudio } from "@/lib/attendanceCameraPad";
 
 interface AdminAttendanceTabProps {
   currentTab: string;
-  attendanceViewMode: "daily" | "history";
-  setAttendanceViewMode: React.Dispatch<React.SetStateAction<"daily" | "history">>;
+  attendanceViewMode: "daily" | "history" | "camera";
+  setAttendanceViewMode: React.Dispatch<React.SetStateAction<"daily" | "history" | "camera">>;
+  onCameraAttendanceRecorded?: (record: any, isNewToday: boolean) => void;
   attendanceSummary: Record<string, number>;
   dashboardStats: any;
   hostelStats: Record<string, any>;
@@ -142,11 +145,47 @@ export default function AdminAttendanceTab({
   setSelectedAttendanceHostel,
   filter,
   userType,
+  onCameraAttendanceRecorded,
 }: AdminAttendanceTabProps) {
+  const renderViewModeToggle = () => (
+    <div className="bg-gray-100 p-0.5 sm:p-1 rounded-lg sm:rounded-xl inline-flex flex-wrap items-center gap-0.5 shrink-0">
+      <button
+        type="button"
+        onClick={() => setAttendanceViewMode("daily")}
+        className={`px-2 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[9px] sm:text-xs font-bold tracking-tight transition-all whitespace-nowrap cursor-pointer ${
+          attendanceViewMode === "daily" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-900"
+        }`}
+      >
+        Daily monitor
+      </button>
+      <button
+        type="button"
+        onClick={() => setAttendanceViewMode("history")}
+        className={`px-2 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[9px] sm:text-xs font-bold tracking-tight transition-all whitespace-nowrap cursor-pointer ${
+          attendanceViewMode === "history" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-900"
+        }`}
+      >
+        Student history
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          unlockSpeechAudio();
+          setAttendanceViewMode("camera");
+        }}
+        className={`px-2 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[9px] sm:text-xs font-bold tracking-tight transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+          attendanceViewMode === "camera" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-900"
+        }`}
+      >
+        <span>Camera</span>
+      </button>
+    </div>
+  );
+
   return (
               <div className={currentTab === 'attendance' ? 'block space-y-6' : 'hidden'}>
 
-                  {attendanceViewMode === "daily" ? (
+                  {attendanceViewMode !== "history" ? (
 
                     <>
 
@@ -154,39 +193,11 @@ export default function AdminAttendanceTab({
 
                         <div className="w-full sm:w-auto">
 
-                          <div className="flex items-center justify-between sm:justify-start gap-1.5 sm:gap-3 w-full">
+                          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5 sm:gap-3 w-full">
 
-                            <h2 className="text-xs sm:text-lg font-bold text-foreground truncate sm:whitespace-normal">Attendance Monitoring</h2>
+                            <h2 className="text-xs sm:text-sm md:text-sm font-bold text-foreground leading-snug tracking-tight truncate sm:whitespace-normal">Attendance Monitoring</h2>
 
-                            {/* View Mode Toggle: sits right side of Daily Attendance Monitoring on both Mobile & Desktop */}
-
-                            <div className="bg-gray-100 p-0.5 sm:p-1 rounded-lg sm:rounded-xl inline-flex shrink-0">
-
-                              <button
-
-                                onClick={() => setAttendanceViewMode("daily")}
-
-                                className={`px-2 sm:px-4 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[9px] sm:text-xs font-bold uppercase tracking-tight sm:tracking-wider transition-all whitespace-nowrap ${attendanceViewMode === "daily" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-900"}`}
-
-                              >
-
-                                Daily Monitor
-
-                              </button>
-
-                              <button
-
-                                onClick={() => setAttendanceViewMode("history")}
-
-                                className={`px-2 sm:px-4 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[9px] sm:text-xs font-bold uppercase tracking-tight sm:tracking-wider transition-all whitespace-nowrap ${attendanceViewMode === "history" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-900"}`}
-
-                              >
-
-                                Student History
-
-                              </button>
-
-                            </div>
+                            {renderViewModeToggle()}
 
                           </div>
 
@@ -202,6 +213,7 @@ export default function AdminAttendanceTab({
 
                         </div>
 
+                        {attendanceViewMode === "daily" && (
                         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full sm:w-auto">
 
                           <div className="flex items-center justify-center gap-1 bg-white p-1 rounded-xl border border-gray-200 shadow-sm w-full sm:w-auto">
@@ -337,10 +349,26 @@ export default function AdminAttendanceTab({
                           </div>
 
                         </div>
+                        )}
 
                       </div>
 
+                      {attendanceViewMode === "camera" && (
+                        <AttendanceCameraScanner
+                          students={students}
+                          presentStudentIds={presentStudentIds}
+                          isWarden={isWarden}
+                          authorizedHostels={authorizedHostels}
+                          selectedHostelFilter={selectedAttendanceHostel || attendanceHostelFilter}
+                          getHostelCategory={getHostelCategory}
+                          userType={userType}
+                          onCameraAttendanceRecorded={onCameraAttendanceRecorded || (() => {})}
+                          onClose={() => setAttendanceViewMode("daily")}
+                        />
+                      )}
 
+                      {attendanceViewMode === "daily" && (
+                        <>
 
                       {/* ⚠️ CURFEW ANOMALY DETECTED PANEL */}
 
@@ -898,17 +926,18 @@ export default function AdminAttendanceTab({
 
                       )}
 
-
+                        </>
+                      )}
 
                       {/* Entry Logs Table */}
 
-                      {!selectedAttendanceHostel && (
+                      {(!selectedAttendanceHostel || attendanceViewMode === "camera") && (
 
                         <div ref={entryLogsRef} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
 
                           <div className="bg-filler px-1 py-1 flex border-b border-gray-200">
 
-                            <p className="px-4 py-2 text-xs font-bold text-secondary uppercase tracking-widest">Entry Logs ({selectedDate === new Date(new Date().getTime() + (5.5 * 60 * 60 * 1000)).toISOString().split('T')[0] ? 'Today' : formatDateDDMMYYYY(selectedDate)})</p>
+                            <p className="px-4 py-2 text-xs font-bold text-secondary tracking-normal">Entry logs ({selectedDate === new Date(new Date().getTime() + (5.5 * 60 * 60 * 1000)).toISOString().split('T')[0] ? 'today' : formatDateDDMMYYYY(selectedDate)})</p>
 
                           </div>
 
@@ -916,7 +945,7 @@ export default function AdminAttendanceTab({
 
                             <table className="w-full text-left table-fixed border-collapse">
 
-                              <thead className="bg-[#fcfcfc] text-secondary font-bold uppercase text-[8px] md:text-[9px] border-b border-gray-100">
+                              <thead className="bg-[#fcfcfc] text-secondary font-bold text-[8px] md:text-[9px] border-b border-gray-100">
 
                                 <tr>
 
@@ -924,13 +953,13 @@ export default function AdminAttendanceTab({
 
                                   <th className="px-2 md:px-4 py-3 w-[20%] md:w-[15%] hidden md:table-cell">ERP ID</th>
 
-                                  <th className="px-2 md:px-4 py-3 w-[20%] md:w-[20%] hidden md:table-cell">Hostel/Room</th>
+                                  <th className="px-2 md:px-4 py-3 w-[20%] md:w-[20%] hidden md:table-cell">Hostel/room</th>
 
                                   <th className="px-2 md:px-4 py-3 w-[20%] md:w-[12%] text-center">Time</th>
 
                                   <th className="px-2 md:px-4 py-3 w-[15%] md:w-[13%] text-center hidden md:table-cell">Face</th>
 
-                                  <th className="px-2 md:px-4 py-3 w-[20%] md:w-[15%] text-right whitespace-nowrap">Dist / Acc</th>
+                                  <th className="px-2 md:px-4 py-3 w-[20%] md:w-[15%] text-right whitespace-nowrap">Dist / acc</th>
 
                                 </tr>
 
@@ -1044,7 +1073,7 @@ export default function AdminAttendanceTab({
 
                                           )}
 
-                                          <button onClick={() => handleUnmarkAttendance(log._id, typeof log.studentId === 'string' ? log.studentId : (log.studentId?._id || log.student_id || ""))} className="w-5 h-5 flex items-center justify-center bg-red-50 text-red-500 rounded-full hover:bg-red-100 transition-colors" title="Unmark / Mark Absent">
+                                          <button onClick={() => handleUnmarkAttendance(log._id, typeof log.studentId === 'string' ? log.studentId : (log.studentId?._id || log.student_id || ""))} className="w-5 h-5 flex items-center justify-center bg-red-50 text-red-500 rounded hover:bg-red-100 transition-colors" title="Unmark / Mark Absent">
 
                                             <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
 
@@ -1056,11 +1085,11 @@ export default function AdminAttendanceTab({
 
                                       <td className="px-2 md:px-4 py-1.5 md:py-2.5 text-right">
 
-                                        <div className="flex flex-col items-end gap-0.5">
+                                        <div className="flex flex-col items-end">
 
                                           {/* Mobile View: Face Match % and Unmark button right above GPS / WiFi */}
 
-                                          <div className="md:hidden flex items-center justify-end gap-1 mb-0.5">
+                                          <div className="md:hidden flex items-center justify-end gap-1 leading-none">
 
                                             {((typeof log.faceMatchPercentage === 'number' && log.faceMatchPercentage !== null) || log.markedBy || log.deviceId) ? (
 
@@ -1084,7 +1113,20 @@ export default function AdminAttendanceTab({
 
                                                 {typeof log.faceMatchPercentage === 'number' && log.faceMatchPercentage !== null ? `${log.faceMatchPercentage}% Match ${log.faceMatchStatus === 'flagged' ? '🚩' : ''}` : ''}
 
-                                                {log.markedBy ? `${(typeof log.faceMatchPercentage === 'number' && log.faceMatchPercentage !== null) ? ' • ' : ''}Marked by ${formatWardenDisplayName(log.markedBy, log.hostelName || (typeof log.studentId === 'object' ? log.studentId?.hostelName : undefined), log.studentId)}` : (typeof log.faceMatchPercentage !== 'number' || log.faceMatchPercentage === null) && (log.deviceId === 'marked-by-dean' || (log.deviceId === 'admin-override' && !isWarden)) ? `DEAN` : (typeof log.faceMatchPercentage !== 'number' || log.faceMatchPercentage === null) && (log.deviceId === 'marked-by-warden' || (log.deviceId === 'admin-override' && isWarden)) ? `Marked by ${formatWardenDisplayName(undefined, log.hostelName || (typeof log.studentId === 'object' ? log.studentId?.hostelName : undefined), log.studentId)}` : ''}
+                                                {(() => {
+                                                  const isCam = log.verificationMethod === 'warden-camera' || log.verifiedBy === 'warden-camera' || log.deviceId === 'warden-camera';
+                                                  if (isCam) return '';
+                                                  if (log.markedBy) {
+                                                    return `${(typeof log.faceMatchPercentage === 'number' && log.faceMatchPercentage !== null) ? ' • ' : ''}Marked by ${formatWardenDisplayName(log.markedBy, log.hostelName || (typeof log.studentId === 'object' ? log.studentId?.hostelName : undefined), log.studentId)}`;
+                                                  }
+                                                  if ((typeof log.faceMatchPercentage !== 'number' || log.faceMatchPercentage === null) && (log.deviceId === 'marked-by-dean' || (log.deviceId === 'admin-override' && !isWarden))) {
+                                                    return 'DEAN';
+                                                  }
+                                                  if ((typeof log.faceMatchPercentage !== 'number' || log.faceMatchPercentage === null) && (log.deviceId === 'marked-by-warden' || (log.deviceId === 'admin-override' && isWarden))) {
+                                                    return `Marked by ${formatWardenDisplayName(undefined, log.hostelName || (typeof log.studentId === 'object' ? log.studentId?.hostelName : undefined), log.studentId)}`;
+                                                  }
+                                                  return '';
+                                                })()}
 
                                               </span>
 
@@ -1100,7 +1142,7 @@ export default function AdminAttendanceTab({
 
                                               }}
 
-                                              className="w-3.5 h-3.5 flex items-center justify-center bg-red-50 text-red-500 rounded-full hover:bg-red-100 active:bg-red-200 transition-colors flex-shrink-0"
+                                              className="w-3.5 h-3.5 flex items-center justify-center bg-red-50 text-red-500 rounded-[3px] hover:bg-red-100 active:bg-red-200 transition-colors flex-shrink-0"
 
                                               title="Unmark / Mark Absent"
 
@@ -1118,7 +1160,28 @@ export default function AdminAttendanceTab({
 
 
 
+                                          <div className="flex flex-col items-end mt-0.5 md:mt-0 leading-tight">
                                           {(() => {
+
+                                            const isWardenCamera = Boolean(
+                                              log.verificationMethod === 'warden-camera' ||
+                                              log.verifiedBy === 'warden-camera' ||
+                                              log.deviceId === 'warden-camera'
+                                            );
+
+                                            if (isWardenCamera) {
+
+                                              return (
+
+                                                <span className="text-[8px] md:text-[9px] font-bold text-indigo-600 font-extrabold whitespace-nowrap">
+
+                                                  Warden Camera
+
+                                                </span>
+
+                                              );
+
+                                            }
 
                                             const isAuthorityMarked = Boolean(
 
@@ -1197,6 +1260,7 @@ export default function AdminAttendanceTab({
                                             );
 
                                           })()}
+                                          </div>
 
                                         </div>
 
@@ -1270,7 +1334,7 @@ export default function AdminAttendanceTab({
 
                       {/* Absentee List - Only visible during active attendance window or for past dates */}
 
-                      {isAttendanceWindowActive && (
+                      {attendanceViewMode === "daily" && isAttendanceWindowActive && (
 
                         <div ref={absenteesRef} className="bg-transparent md:bg-red-50/30 rounded-none md:rounded-xl border-0 md:border md:border-red-100 p-0 md:p-4">
 
@@ -1442,37 +1506,11 @@ export default function AdminAttendanceTab({
 
                         <div className="w-full sm:w-auto">
 
-                          <div className="flex items-center justify-between sm:justify-start gap-1.5 sm:gap-3 w-full">
+                          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5 sm:gap-3 w-full">
 
-                            <h2 className="text-xs sm:text-lg font-bold text-foreground truncate sm:whitespace-normal">Student Attendance History</h2>
+                            <h2 className="text-xs sm:text-sm md:text-sm font-bold text-foreground leading-snug tracking-tight truncate sm:whitespace-normal">Attendance Monitoring</h2>
 
-                            <div className="bg-gray-100 p-0.5 sm:p-1 rounded-lg sm:rounded-xl inline-flex shrink-0">
-
-                              <button
-
-                                onClick={() => setAttendanceViewMode("daily")}
-
-                                className={`px-2 sm:px-4 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[9px] sm:text-xs font-bold uppercase tracking-tight sm:tracking-wider transition-all whitespace-nowrap ${attendanceViewMode === "daily" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-900"}`}
-
-                              >
-
-                                Daily Monitor
-
-                              </button>
-
-                              <button
-
-                                onClick={() => setAttendanceViewMode("history")}
-
-                                className={`px-2 sm:px-4 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[9px] sm:text-xs font-bold uppercase tracking-tight sm:tracking-wider transition-all whitespace-nowrap ${attendanceViewMode === "history" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-900"}`}
-
-                              >
-
-                                Student History
-
-                              </button>
-
-                            </div>
+                            {renderViewModeToggle()}
 
                           </div>
 
@@ -1496,7 +1534,7 @@ export default function AdminAttendanceTab({
 
                           <div className="col-span-1 md:col-span-5 relative z-20">
 
-                            <label className="block text-[8px] md:text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">Search Student</label>
+                            <label className="block text-[8px] md:text-[10px] font-black text-gray-400 tracking-normal mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">Search student</label>
 
                             <div className="relative">
 
@@ -1608,7 +1646,7 @@ export default function AdminAttendanceTab({
 
                           <div className="col-span-1 md:col-span-3">
 
-                            <label className="block text-[8px] md:text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">From Date</label>
+                            <label className="block text-[8px] md:text-[10px] font-black text-gray-400 tracking-normal mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">From date</label>
 
                             <input
 
@@ -1626,7 +1664,7 @@ export default function AdminAttendanceTab({
 
                           <div className="col-span-1 md:col-span-3">
 
-                            <label className="block text-[8px] md:text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">To Date</label>
+                            <label className="block text-[8px] md:text-[10px] font-black text-gray-400 tracking-normal mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">To date</label>
 
                             <input
 
@@ -1684,7 +1722,7 @@ export default function AdminAttendanceTab({
 
                         <div className="bg-gray-50/50 px-4 py-3 border-b border-gray-100 flex justify-between items-center">
 
-                          <p className="text-xs font-black text-gray-500 uppercase tracking-widest">Attendance History</p>
+                          <p className="text-xs font-black text-gray-500 tracking-normal">Attendance history</p>
 
                           <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-[10px] font-bold">{attendanceHistoryLogs.length} Records Found</span>
 
@@ -1696,15 +1734,15 @@ export default function AdminAttendanceTab({
 
                           <table className="w-full text-left">
 
-                            <thead className="text-[10px] uppercase text-gray-400 font-black bg-white border-b border-dashed border-gray-200">
+                            <thead className="text-[10px] text-gray-400 font-black bg-white border-b border-dashed border-gray-200">
 
                               <tr>
 
-                                <th className="px-4 py-3">Date & Hostel</th>
+                                <th className="px-4 py-3">Date & hostel</th>
 
                                 <th className="px-4 py-3 text-center">Time</th>
 
-                                <th className="px-4 py-3 hidden md:table-cell">Hostel Details</th>
+                                <th className="px-4 py-3 hidden md:table-cell">Hostel details</th>
 
                                 <th className="px-4 py-3 text-right">Verification</th>
 

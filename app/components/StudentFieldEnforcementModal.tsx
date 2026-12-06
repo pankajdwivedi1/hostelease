@@ -289,13 +289,18 @@ export default function StudentFieldEnforcementModal({
                                                                 {erpVal ? (
                                                                     <div className={`flex items-start gap-1.5 text-[11px] font-bold px-1 ${erpValidation.isValid ? 'text-emerald-700' : 'text-red-600'}`}>
                                                                         <span>{erpValidation.isValid ? '✅' : '⚠️'}</span>
-                                                                        <span>{erpValidation.isValid ? `Valid ${collegeInfo.college} ERP ID format` : erpValidation.error}</span>
+                                                                        <span>{erpValidation.isValid ? (collegeInfo.college ? `Valid ${collegeInfo.college} ERP ID format` : "Valid ERP ID format") : erpValidation.error}</span>
                                                                     </div>
                                                                 ) : (
                                                                     <div className="flex items-start gap-1.5 text-[10.5px] font-semibold text-slate-500 px-1 leading-snug">
                                                                         <span className="text-sm shrink-0">ℹ️</span>
                                                                         <span>
-                                                                            College: <strong className="text-slate-800">{collegeInfo.college}</strong> (Prefix: <strong className="text-blue-600">{collegeInfo.prefix}</strong>). Please enter your original ERP ID from your ID Card / Fee Receipt, or contact your College ERP Coordinator.
+                                                                            {collegeInfo.prefix ? (
+                                                                                <>College: <strong className="text-slate-800">{collegeInfo.college}</strong> (Prefix: <strong className="text-blue-600">{collegeInfo.prefix}</strong>). </>
+                                                                            ) : collegeInfo.college ? (
+                                                                                <>College: <strong className="text-slate-800">{collegeInfo.college}</strong>. </>
+                                                                            ) : null}
+                                                                            Please enter your original ERP ID from your ID Card / Fee Receipt, or contact your College ERP Coordinator.
                                                                         </span>
                                                                     </div>
                                                                 )}

@@ -52,7 +52,7 @@ export default function BulkStudentUpdateModal({
 
             { id: "erpId", label: "ERP ID", type: "text" },
 
-            { id: "collegeName", label: "College Name", type: "select", options: ["OIST", "OCT", "OCP", "OPM", "OIPR"] },
+            { id: "collegeName", label: "College Name", type: "text" },
 
             { id: "branch", label: "Branch", type: "select", options: ["CS", "AIML", "DS", "ME", "CE", "EC", "IT", "EX", "MCA", "B PHARMA", "D PHARMA", "MBA", "MTECH", "M PHARMA", "CSBS", "CYBER SECURITY"] },
 

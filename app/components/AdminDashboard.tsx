@@ -18,7 +18,7 @@ import { useAdminStudentHistory } from "@/lib/useAdminStudentHistory";
 import { useAdminPushNotifications } from "@/lib/useAdminPushNotifications";
 import { useAdminAuditStats } from "@/lib/useAdminAuditStats";
 import { useAdminHomeLeave } from "@/lib/useAdminHomeLeave";
-import { CACHE_KEYS, CACHE_DURATION, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, CACHE_DURATION, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
 import { useAdminSystemSettings } from "@/lib/useAdminSystemSettings";
 import { useAdminBulkStudents } from "@/lib/useAdminBulkStudents";
 import { useAdminHostelAndFormSettings } from "@/lib/useAdminHostelAndFormSettings";
@@ -58,6 +58,7 @@ const FieldEnforcementComponent = dynamic(() => import("./FieldEnforcementCompon
 });
 import TenantSettingsView from "./TenantSettingsView";
 import { formTemplates, collegeTemplate } from "@/lib/formTemplates";
+import { classifyOutingBadge } from "@/lib/leaveRules";
 import DeanDisciplinaryAlertsConsole from "./DeanDisciplinaryAlertsConsole";
 import SuperAdminViewAsModal from "./SuperAdminViewAsModal";
 import DeveloperTools from "./DeveloperTools";
@@ -368,16 +369,7 @@ Name of the Parent: {parent}          Signature: {parent}
 
 Place: {place}                          Date: {date}
 
-For hostel related enquiry please contact:
-Dr Vijendra Singh (Dean Hostel) Mob no: 9981414729
-
-email: vijendrasinghthakur@oriental.ac.in
-
-1. Rahul Yadav - Hostel Warden (Boys) Mob no: 9039761287
-
-2. Anita Khabse - Hostel Warden (Girls) Mob no: 8305493461
-
-3. Anjali Mishra - Hostel Warden (Girls) Mob no: 9131804631`;
+For hostel related enquiry please contact your Hostel Administration.`;
 
 // Floor normalization helper function
 
@@ -700,21 +692,13 @@ export default function AdminDashboard({
     if (typeof window !== 'undefined') {
       const active = localStorage.getItem('activeGateName');
 
-      if (active && (!gate || gate === 'Not Checked Out Yet' || /oriental\s+group\s+of\s+institutes\s+bhopal/i.test(gate) || /^ogi\s+bhopal/i.test(gate) || /^main\s*gate$/i.test(gate))) {
+      if (active && (!gate || gate === 'Not Checked Out Yet' || /^main\s*gate$/i.test(gate))) {
         return active;
       }
     }
 
     if (!gate || gate === 'Not Checked Out Yet') return 'GATE-1';
     const trimmed = gate.trim();
-
-    if (/oriental\s+group\s+of\s+institutes\s+bhopal/i.test(trimmed)) {
-      return 'GATE-1';
-    }
-
-    if (/^ogi\s+bhopal/i.test(trimmed)) {
-      return 'GATE-1';
-    }
 
     if (/^main\s*gate$/i.test(trimmed)) {
       return 'GATE-1';
@@ -785,7 +769,7 @@ export default function AdminDashboard({
     }
 
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("hosteleaze_active_visual_hostel");
+      const saved = localStorage.getItem(`hosteleaze_active_visual_hostel_${getActiveTenantSlug()}`);
       if (saved) return saved.toUpperCase();
       const auth = localStorage.getItem("authorizedHostels");
 
@@ -800,7 +784,7 @@ export default function AdminDashboard({
       if (wHostel) return wHostel.toUpperCase();
     }
 
-    return "BOYS HOSTEL";
+    return "";
   });
   const [alertsConsoleFilter, setAlertsConsoleFilter] = useState<"all" | "face" | "gps" | "device" | "curfew">("all");
   const [reviewingLog, setReviewingLog] = useState<AttendanceLog | null>(null);
@@ -1109,9 +1093,9 @@ export default function AdminDashboard({
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [newAccountForm, setNewAccountForm] = useState({ username: "", password: "", hostels: [] as string[] });
 
-  // Student Attendance History State
+  // Student Attendance History & Camera State
 
-  const [attendanceViewMode, setAttendanceViewMode] = useState<"daily" | "history">("daily");
+  const [attendanceViewMode, setAttendanceViewMode] = useState<"daily" | "history" | "camera">("daily");
   const [attendanceHistoryStartDate, setAttendanceHistoryStartDate] = useState("");
   const [attendanceHistoryEndDate, setAttendanceHistoryEndDate] = useState("");
   const [attendanceHistoryStudentId, setAttendanceHistoryStudentId] = useState("");
@@ -1273,12 +1257,21 @@ export default function AdminDashboard({
   const canWardenRemoveSelectedStudent = isWardenAuthorizedForSelectedStudent && (!!getSelectedStudentHostelConfig()?.allowWardenRemoveStudent || allowWardenRemoveStudent);
 
   useEffect(() => {
-    if (hostels.length > 0 && !activeVisualHostel) {
+    if (hostels.length > 0) {
       if (isWarden && authorizedHostels.length > 0) {
-        setActiveVisualHostel(authorizedHostels[0]);
+        if (!activeVisualHostel) {
+          setActiveVisualHostel(authorizedHostels[0].toUpperCase());
+        }
       } else {
-        setActiveVisualHostel(hostels[0].name);
+        const matchesTenantHostel = hostels.some(
+          (h) => h.name.toUpperCase() === activeVisualHostel.toUpperCase()
+        );
+        if (!activeVisualHostel || !matchesTenantHostel) {
+          setActiveVisualHostel(hostels[0].name.toUpperCase());
+        }
       }
+    } else if (!isWarden && activeVisualHostel) {
+      setActiveVisualHostel("");
     }
   }, [hostels, isWarden, authorizedHostels, activeVisualHostel]);
 
@@ -1451,18 +1444,15 @@ export default function AdminDashboard({
     if (!hostelName) return null;
     const name = hostelName.toLowerCase();
 
-    // Priority: Always return the Standardized Upper-Case version first
-
-    if (name.includes("gaytri") || name.includes("hostel a")) return "GAYTRI HOSTEL";
-    if (name.includes("gangotri") || name.includes("hostel b")) return "GANGOTRI HOSTEL";
-    if (name.includes("guest") || name.includes("ghb") || name.includes("hostel d")) return "GHB HOSTEL";
-    if (name.includes("boys") || name.includes("hostel c")) return "BOYS HOSTEL";
-
-    // Fallback: Check if it matches any existing hostel record
-
     const exactMatch = hostels.find(h => h.name.toLowerCase() === name);
     if (exactMatch) return exactMatch.name;
-    return null;
+
+    const partialMatch = hostels.find(h => {
+      const hLower = h.name.toLowerCase();
+      return hLower.includes(name) || name.includes(hLower);
+    });
+    if (partialMatch) return partialMatch.name;
+    return hostelName.trim().toUpperCase();
   };
 
   const formatHostelDisplay = (name: string) => {
@@ -2371,6 +2361,35 @@ export default function AdminDashboard({
     });
   }, [attendanceLogs, isWarden, authorizedHostels]);
 
+  const handleCameraAttendanceRecorded = useCallback((record: any, isNewToday: boolean) => {
+    if (!record) return;
+    const tempIdToReplace = record._replaceTempId;
+    const cleanRecord = tempIdToReplace ? { ...record } : record;
+    if (tempIdToReplace) delete cleanRecord._replaceTempId;
+    const targetStudentId = String(cleanRecord.studentId || "");
+
+    setAttendanceLogs((prev) => {
+      if (tempIdToReplace) {
+        const idx = prev.findIndex((l: any) => (l._id || l.id) === tempIdToReplace);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = cleanRecord;
+          return next;
+        }
+      }
+      const alreadyInLogs = prev.some((l: any) => {
+        const lSid = typeof l.studentId === "string" ? l.studentId : (l.studentId?._id || l.studentId?.id || "");
+        return targetStudentId && String(lSid) === targetStudentId;
+      });
+      if (alreadyInLogs) return prev;
+      return [cleanRecord, ...prev];
+    });
+
+    if (isNewToday && targetStudentId) {
+      setPresentStudentIds((prev) => (prev.includes(targetStudentId) ? prev : [...prev, targetStudentId]));
+    }
+  }, []);
+
   // Calculate filtered present count (backend already filters this by user scope)
 
   const filteredPresentCount = useMemo(() => {
@@ -2844,11 +2863,15 @@ export default function AdminDashboard({
       localStorage.removeItem(CACHE_KEYS.HOSTELS);
       localStorage.removeItem(CACHE_KEYS.TIMESTAMP);
       sessionStorage.removeItem('hosteleaze_permissions_cache');
-      router.push("/login?logout=success");
+      const activeSlug = getActiveTenantSlug();
+      const tenantSuffix = activeSlug ? `&tenant=${encodeURIComponent(activeSlug)}` : "";
+      router.push(`/login?logout=success${tenantSuffix}`);
     } catch (error) {
       console.error("Logout error:", error);
       await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-      router.push("/login?logout=success");
+      const activeSlug = getActiveTenantSlug();
+      const tenantSuffix = activeSlug ? `&tenant=${encodeURIComponent(activeSlug)}` : "";
+      router.push(`/login?logout=success${tenantSuffix}`);
     }
   };
 
@@ -3411,7 +3434,7 @@ export default function AdminDashboard({
         in: dashboardStats.totalIn,
         out: dashboardStats.totalOut,
         leave: 0, // Simplified for now
-
+        shortLeave: 0,
         pass: 0   // Simplified for now
       };
     }
@@ -3420,8 +3443,9 @@ export default function AdminDashboard({
       all: baseList.length,
       in: baseList.filter(s => s.studentStatus === 'in').length,
       out: outStudents.length,
-      leave: outStudents.filter(s => { const t = String(s.outingType || '').toLowerCase(); return t === 'leave' || t === 'home-leave' || t === 'hleave'; }).length,
-      pass: outStudents.filter(s => { const t = String(s.outingType || '').toLowerCase(); return !(t === 'leave' || t === 'home-leave' || t === 'hleave'); }).length
+      leave: outStudents.filter(s => classifyOutingBadge(s.outingType) === 'leave').length,
+      shortLeave: outStudents.filter(s => classifyOutingBadge(s.outingType) === 'short_leave').length,
+      pass: outStudents.filter(s => classifyOutingBadge(s.outingType) === 'outing').length
     };
   }, [students, dropdownFilteredStudents, hostelFilter, isWarden, authorizedHostels, dashboardStats]);
 
@@ -3439,8 +3463,9 @@ export default function AdminDashboard({
         if (p.name && student.name && p.name.trim().toLowerCase() === student.name.trim().toLowerCase()) return true;
         return false;
       });
-      const oType = String(student.outingType || perm?.type || (perm ? 'leave' : '')).toLowerCase().trim();
-      const isHomeLeaveType = oType === 'leave' || oType === 'home-leave' || oType === 'hleave';
+      const rawOuting = student.outingType || perm?.requestType || perm?.type || (perm ? 'leave' : '');
+      const outingCat = classifyOutingBadge(rawOuting);
+      const isHomeLeaveType = outingCat === 'leave' || outingCat === 'short_leave';
 
       if (isHomeLeaveType) {
         const leaveTo = perm?.toDateTime || student.leaveTo || (student as any).expectedReturnDate || (student as any).expectedReturnIstDate;
@@ -4074,6 +4099,7 @@ export default function AdminDashboard({
                 setSelectedAttendanceHostel={setSelectedAttendanceHostel}
                 filter={filter}
                 userType={userType}
+                onCameraAttendanceRecorded={handleCameraAttendanceRecorded}
               />
 
               <div className={currentTab === 'settings' ? 'block space-y-6' : 'hidden'}>

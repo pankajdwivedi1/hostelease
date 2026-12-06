@@ -5,6 +5,8 @@ import { db } from "@/lib/dbAdapter";
 import { createCachedResponse } from "@/lib/cacheHelper";
 import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function GET(request: NextRequest) {
     try {
         const session = getAuthSession(request);
@@ -79,9 +81,91 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ success: true, count: result.count });
         }
 
-        const userType = session.role === "warden" ? "warden" : "admin";
-
         const currentTenantId = await db.getTenantIdOrThrow();
+
+        if (action === "cameraMatch") {
+            const { studentId, faceMatchPercentage, faceScore, markedBy } = body;
+            if (!studentId || typeof studentId !== "string") {
+                return NextResponse.json({ error: "studentId is required" }, { status: 400 });
+            }
+
+            const { prisma } = await import("@/lib/prisma");
+            const student = await prisma.student.findFirst({
+                where: { id: studentId.trim(), tenantId: currentTenantId },
+                select: {
+                    id: true,
+                    firebaseUid: true,
+                    name: true,
+                    hostelName: true,
+                    roomNumber: true,
+                    studentStatus: true,
+                },
+            });
+
+            if (!student) {
+                return NextResponse.json({ error: "Student not found in this tenant" }, { status: 404 });
+            }
+
+            if (student.studentStatus !== "in") {
+                return NextResponse.json({ error: "Student is currently marked OUT" }, { status: 400 });
+            }
+
+            const existingToday = await prisma.attendance.findFirst({
+                where: { tenantId: currentTenantId, studentId: student.id, date: today },
+            });
+
+            if (existingToday) {
+                return NextResponse.json({
+                    success: true,
+                    alreadyMarked: true,
+                    record: { ...existingToday, _id: existingToday.id },
+                });
+            }
+
+            const userType = session.role === "warden" ? "warden" : "admin";
+            const pct = typeof faceMatchPercentage === "number" ? Math.round(faceMatchPercentage) : 95;
+            const score = typeof faceScore === "number" ? Number(faceScore.toFixed(4)) : null;
+            const validBodyId = typeof body.id === "string" && UUID_REGEX.test(body.id.trim()) ? body.id.trim() : undefined;
+
+            const recordData: any = {
+                ...(validBodyId ? { id: validBodyId } : {}),
+                studentId: student.id,
+                firebaseUid: student.firebaseUid || student.id,
+                firebaseUID: student.firebaseUid || student.id,
+                name: student.name,
+                hostelName: student.hostelName,
+                roomNumber: student.roomNumber,
+                date: today,
+                istTime,
+                istDate,
+                location: { lat: 0, lng: 0, accuracy: 0 },
+                status: "present",
+                faceMatchPercentage: pct,
+                faceScore: score,
+                faceMatchStatus: "verified",
+                verificationMethod: "warden-camera",
+                verifiedBy: "warden-camera",
+                needsReview: false,
+                isTest: false,
+                timestamp: now.toISOString(),
+                tenantId: currentTenantId,
+                deviceId: "warden-camera",
+                markedBy: markedBy || (userType === "warden" ? "Warden Camera" : "Admin Camera"),
+            };
+
+            await db.attendance.markBulk([recordData]);
+            const savedRecord = await prisma.attendance.findFirst({
+                where: { tenantId: currentTenantId, studentId: student.id, date: today },
+            });
+
+            return NextResponse.json({
+                success: true,
+                alreadyMarked: false,
+                record: savedRecord ? { ...savedRecord, _id: savedRecord.id } : recordData,
+            });
+        }
+
+        const userType = session.role === "warden" ? "warden" : "admin";
         
         // Fetch students in batches of 100 to avoid Supabase URL size limits
         const BATCH_SIZE = 100;
@@ -144,14 +228,27 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
-        const id = searchParams.get("id");
+        const id = searchParams.get("id")?.trim() || "";
+        const studentId = searchParams.get("studentId")?.trim() || "";
+        const dateParam = searchParams.get("date")?.trim() || "";
 
-        if (!id) {
-            return NextResponse.json({ error: "Attendance ID is required" }, { status: 400 });
+        if (!id && !studentId) {
+            return NextResponse.json({ error: "Attendance ID or studentId is required" }, { status: 400 });
         }
 
-        await db.attendance.delete(id);
-        
+        if (id && UUID_REGEX.test(id)) {
+            await db.attendance.delete(id);
+        } else if (studentId && UUID_REGEX.test(studentId)) {
+            const today = new Date()
+                .toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" })
+                .split("/")
+                .reverse()
+                .join("-");
+            await db.attendance.unmarkBulk([studentId], dateParam || today);
+        } else if (!id) {
+            return NextResponse.json({ error: "Valid attendance ID is required" }, { status: 400 });
+        }
+
         return NextResponse.json({ success: true });
     } catch (error: any) {
         console.error("Error unmarking attendance:", error);

@@ -58,7 +58,7 @@ export default function AdminPaymentsTab({
 
                     <div>
 
-                      <h2 className="text-lg font-bold text-foreground">Hostel/Mess Fee Payment Details</h2>
+                      <h2 className="text-xs sm:text-sm md:text-sm font-bold text-foreground tracking-tight leading-snug">Hostel/Mess Fee Payment Details</h2>
 
                       <p className="text-sm text-secondary">Verify student claims and reconcile with bank statements</p>
 

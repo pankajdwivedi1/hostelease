@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import * as XLSX from "xlsx";
 import { showToast, showConfirm } from "@/lib/toast";
+import { getActiveTenantSlug } from "@/lib/adminConstants";
 
 interface UseAdminBulkStudentsProps {
   students: any[];
@@ -149,11 +150,20 @@ export function useAdminBulkStudents({
 
   const executeUnmarkAttendance = async (attendanceId: string, studentId: string) => {
     try {
-      const res = await fetch(`/api/admin/attendance?id=${attendanceId}`, { method: "DELETE" });
+      const tenantSlug = getActiveTenantSlug();
+      const params = new URLSearchParams();
+      if (attendanceId) params.set("id", attendanceId);
+      if (studentId) params.set("studentId", studentId);
+      if (selectedDate) params.set("date", selectedDate);
+      if (tenantSlug) params.set("tenant", tenantSlug);
+
+      const res = await fetch(`/api/admin/attendance?${params.toString()}`, { method: "DELETE" });
       const data = await res.json();
 
       if (data.success) {
-        setAttendanceLogs((prev: any[]) => prev.filter((log: any) => log._id !== attendanceId));
+        setAttendanceLogs((prev: any[]) =>
+          prev.filter((log: any) => (log._id || log.id) !== attendanceId && String(typeof log.studentId === "string" ? log.studentId : (log.studentId?._id || log.studentId?.id || "")) !== String(studentId))
+        );
         setPresentStudentIds(prev => prev.filter(id => id !== studentId));
         fetchAttendanceSummary();
         alert("Successfully unmarked student.");

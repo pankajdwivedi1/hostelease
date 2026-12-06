@@ -852,7 +852,7 @@ export default function SubscriptionRenewalModal({
 
                           const planNameStr = selectedPlanMonths === 1 ? 'Monthly' : selectedPlanMonths === 3 ? 'Quarterly' : selectedPlanMonths === 6 ? 'Half-Yearly' : 'Annual Plan';
 
-                          const collegeNameStr = subscriptionStatus?.name || title || 'Oriental Group of Institutes (OGI)';
+                          const collegeNameStr = subscriptionStatus?.name || title || 'Campus Administration';
 
                           const waLines = [
 

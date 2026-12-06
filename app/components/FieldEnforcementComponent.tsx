@@ -61,7 +61,7 @@ interface FieldEnforcementProps {
 
 const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
   adminPassword = "",
-  hostels = ["BOYS HOSTEL", "GANGOTRI HOSTEL", "GAYTRI HOSTEL", "GHB HOSTEL"],
+  hostels = [],
   students = [],
 }) => {
   const [selectedHostels, setSelectedHostels] = useState<string[]>([]);

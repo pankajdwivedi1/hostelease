@@ -123,8 +123,7 @@ Name of the Parent: {parent}          Signature: {parent}
 Place: {place}                          Date: {date}
 
 For hostel related enquiry please contact:
-Dr Vijendra Singh (Dean Hostel) Mob no: 9981414729
-email: vijendrasinghthakur@oriental.ac.in
+{dean_contact}
 
 {warden_contact}`;
 
@@ -135,7 +134,6 @@ export function parseWardenInfo(wardenUsername?: string) {
     const phone = phoneMatch ? phoneMatch[1] : '';
     let name = phone ? str.slice(0, str.lastIndexOf(phone)).replace(/[_\s-]+$/, '').trim() : str;
     name = name.replace(/_+/g, ' ').trim();
-    if (name.toLowerCase() === 'anita') name = 'Anita Khabse';
     return { name, phone };
 }
 
@@ -167,18 +165,12 @@ export const SHORT_LEAVE_REASONS = [
 export const formatGateDisplayName = (gate?: string | null): string => {
     if (typeof window !== 'undefined') {
         const active = localStorage.getItem('activeGateName');
-        if (active && (!gate || gate === 'Not Checked Out Yet' || /oriental\s+group\s+of\s+institutes\s+bhopal/i.test(gate) || /^ogi\s+bhopal/i.test(gate) || /^main\s*gate$/i.test(gate))) {
+        if (active && (!gate || gate === 'Not Checked Out Yet' || /^main\s*gate$/i.test(gate))) {
             return active;
         }
     }
     if (!gate || gate === 'Not Checked Out Yet') return 'GATE-1';
     const trimmed = gate.trim();
-    if (/oriental\s+group\s+of\s+institutes\s+bhopal/i.test(trimmed)) {
-        return 'GATE-1';
-    }
-    if (/^ogi\s+bhopal/i.test(trimmed)) {
-        return 'GATE-1';
-    }
     if (/^main\s*gate$/i.test(trimmed)) {
         return 'GATE-1';
     }

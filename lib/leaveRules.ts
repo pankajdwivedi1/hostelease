@@ -12,6 +12,48 @@ export function isShortLeaveType(requestType?: string | null): boolean {
   );
 }
 
+export type OutingCategory = "short_leave" | "leave" | "outing";
+
+export function classifyOutingBadge(rawType?: string | null): OutingCategory {
+  if (isShortLeaveType(rawType)) return "short_leave";
+  const raw = String(rawType || "").toLowerCase().trim();
+  if (raw === "leave" || raw === "home-leave" || raw === "home_leave" || raw === "hleave") {
+    return "leave";
+  }
+  return "outing";
+}
+
+export function getOutingBadgeMeta(rawType?: string | null): {
+  category: OutingCategory;
+  mobileLabel: string;
+  desktopLabel: string;
+  className: string;
+} {
+  const category = classifyOutingBadge(rawType);
+  if (category === "short_leave") {
+    return {
+      category,
+      mobileLabel: "⏱ S-LEAVE",
+      desktopLabel: "⏱ SHORT-LEAVE",
+      className: "bg-amber-50 text-amber-700 border-amber-200",
+    };
+  }
+  if (category === "leave") {
+    return {
+      category,
+      mobileLabel: "🏠 H-LEAVE",
+      desktopLabel: "🏠 HOME-LEAVE",
+      className: "bg-orange-50 text-orange-600 border-orange-100",
+    };
+  }
+  return {
+    category,
+    mobileLabel: "🚪 G-PASS",
+    desktopLabel: "🚪 GATE-PASS",
+    className: "bg-yellow-50 text-yellow-700 border-yellow-100",
+  };
+}
+
 /** Formats a Date object as YYYY-MM-DDTHH:mm in the caller's local timezone for datetime-local inputs. */
 export function toLocalDateTimeInput(date: Date): string {
   if (isNaN(date.getTime())) return "";

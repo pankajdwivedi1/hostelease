@@ -186,7 +186,7 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
                           <div className="flex items-center gap-2.5 sm:gap-3 mb-2 sm:mb-6">
                             <span className="p-1.5 sm:p-3 bg-white text-indigo-600 rounded-lg sm:rounded-xl shadow-sm text-sm sm:text-xl border border-slate-100 sm:border-0">💳</span>
                             <div>
-                              <h3 className="text-xs sm:text-lg font-black text-indigo-900 uppercase tracking-tight">Subscription Details</h3>
+                              <h3 className="text-xs sm:text-sm md:text-sm font-bold text-indigo-900 uppercase tracking-tight leading-snug">Subscription Details</h3>
                               <p className="text-[8px] sm:text-xs font-bold text-indigo-600 uppercase tracking-widest">Campus Activation Status</p>
                             </div>
                           </div>

@@ -903,21 +903,39 @@ export default function EditStudentModal({
 
                       <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">College Name</label>
 
-                      <select
+                      {(() => {
+                        const cfgField = Array.isArray(savedFormBuilderConfig)
+                          ? savedFormBuilderConfig.find((f: any) => f?.id === "collegeName" && Array.isArray(f?.options) && f.options.length > 0)
+                          : null;
+                        const dynamicOptions = Array.from(new Set([
+                          ...(cfgField?.options || []),
+                          ...(students || []).map((s: any) => String(s?.collegeName || "").trim()).filter(Boolean),
+                          ...(editStudentForm.collegeName ? [String(editStudentForm.collegeName).trim()] : [])
+                        ]));
 
-                        value={editStudentForm.collegeName || ""}
+                        if (dynamicOptions.length > 0) {
+                          return (
+                            <select
+                              value={editStudentForm.collegeName || ""}
+                              onChange={(e) => setEditStudentForm(prev => ({ ...prev, collegeName: e.target.value }))}
+                              className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                            >
+                              <option value="">SELECT COLLEGE</option>
+                              {dynamicOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                            </select>
+                          );
+                        }
 
-                        onChange={(e) => setEditStudentForm(prev => ({ ...prev, collegeName: e.target.value }))}
-
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
-
-                      >
-
-                        <option value="">SELECT COLLEGE</option>
-
-                        {["OIST", "OCT", "OCP", "OPM", "OIPR"].map(opt => <option key={opt} value={opt}>{opt}</option>)}
-
-                      </select>
+                        return (
+                          <input
+                            type="text"
+                            value={editStudentForm.collegeName || ""}
+                            onChange={(e) => setEditStudentForm(prev => ({ ...prev, collegeName: e.target.value }))}
+                            placeholder="Enter college / institute name"
+                            className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                          />
+                        );
+                      })()}
 
                     </div>
 

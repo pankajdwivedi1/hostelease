@@ -794,7 +794,7 @@ function AdminExpiredPortal({
                                                 Make payment via Bank/QR code. Enter 12-digit <span className="font-black text-amber-950">UTR Number</span> below &amp; send screenshot to{" "}
                                                 {(() => {
                                                     const planNameStr = selectedPlanMonths === 1 ? 'Monthly' : selectedPlanMonths === 3 ? 'Quarterly' : selectedPlanMonths === 6 ? 'Half-Yearly' : 'Annual Plan';
-                                                    const collegeNameStr = status?.name || 'Oriental Group of Institutes (OGI)';
+                                                    const collegeNameStr = status?.name || 'Campus Administration';
                                                     const waLines = [
                                                         `Hello, I have completed the direct transfer payment for *${collegeNameStr}*.`,
                                                         ``,
