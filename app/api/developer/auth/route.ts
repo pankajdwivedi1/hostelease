@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getTenantFromRequest } from "@/lib/tenant";
 import { createSuperAdminQRChallenge } from "@/lib/superAdminQRStore";
+import { setAuthSessionCookie } from "@/lib/authSession";
 
 export async function POST(request: Request) {
     try {
@@ -27,19 +28,21 @@ export async function POST(request: Request) {
 
         const isPlatformTenant = tenant.slug === "ogi";
         let allowedPassword = "";
+        let tenantSettings: { developerPassword?: string | null; notificationSettings?: any } | null = null;
+
+        try {
+            tenantSettings = await prisma.adminSettings.findFirst({
+                where: { tenantId: tenant._id },
+                select: { developerPassword: true, notificationSettings: true }
+            });
+        } catch (dbError) {
+            console.warn("Could not fetch tenant adminSettings:", dbError);
+        }
 
         if (isPlatformTenant) {
             allowedPassword = (process.env.DEVELOPER_LOGIN_PASSWORD || process.env.SUPERADMIN_LOGIN_PASSWORD || "").trim();
             if (!allowedPassword) {
-                try {
-                    const ogiSettings = await prisma.adminSettings.findFirst({
-                        where: { tenantId: tenant._id },
-                        select: { developerPassword: true }
-                    });
-                    allowedPassword = (ogiSettings?.developerPassword || "").trim();
-                } catch (dbError) {
-                    console.warn("Could not fetch platform settings; using environment configuration only.");
-                }
+                allowedPassword = (tenantSettings?.developerPassword || "").trim();
             }
             if (!allowedPassword) {
                 return NextResponse.json(
@@ -48,10 +51,6 @@ export async function POST(request: Request) {
                 );
             }
         } else {
-            const tenantSettings = await prisma.adminSettings.findFirst({
-                where: { tenantId: tenant._id },
-                select: { developerPassword: true }
-            });
             allowedPassword = (tenantSettings?.developerPassword || "").trim();
             if (!allowedPassword) {
                 return NextResponse.json(
@@ -62,6 +61,25 @@ export async function POST(request: Request) {
         }
 
         if (inputPassword === allowedPassword) {
+            const notifSettings = (tenantSettings?.notificationSettings as Record<string, any>) || {};
+            const require2FA = notifSettings.requireSuperAdmin2FA !== false;
+
+            if (!require2FA) {
+                const response = NextResponse.json({
+                    success: true,
+                    requiresQR: false,
+                    tenantSlug: tenant.slug,
+                });
+                setAuthSessionCookie(response, {
+                    role: "superadmin",
+                    scope: isPlatformTenant ? "platform" : "tenant",
+                    tenantId: tenant._id,
+                    tenantSlug: tenant.slug,
+                });
+                console.log(`🔓 [SUPERADMIN_AUTH:${tenant.slug}] Password verified with 2FA toggle OFF — direct dashboard login.`);
+                return response;
+            }
+
             // Password verified! Generate dynamic 2-Factor QR code challenge scoped to this tenant
             const userAgent = request.headers.get("user-agent") || "";
             const forwardedFor = request.headers.get("x-forwarded-for") || "";

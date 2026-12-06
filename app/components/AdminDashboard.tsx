@@ -2363,10 +2363,20 @@ export default function AdminDashboard({
 
   const handleCameraAttendanceRecorded = useCallback((record: any, isNewToday: boolean) => {
     if (!record) return;
+    const revertTempId = record._revertTempId;
+    const targetStudentId = String(record.studentId || "");
+
+    if (revertTempId) {
+      setAttendanceLogs((prev) => prev.filter((l: any) => (l._id || l.id) !== revertTempId));
+      if (targetStudentId) {
+        setPresentStudentIds((prev) => prev.filter((id) => id !== targetStudentId));
+      }
+      return;
+    }
+
     const tempIdToReplace = record._replaceTempId;
     const cleanRecord = tempIdToReplace ? { ...record } : record;
     if (tempIdToReplace) delete cleanRecord._replaceTempId;
-    const targetStudentId = String(cleanRecord.studentId || "");
 
     setAttendanceLogs((prev) => {
       if (tempIdToReplace) {

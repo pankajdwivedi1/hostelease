@@ -262,7 +262,7 @@ export async function GET(request: NextRequest) {
             presentStudentIds,
             enableManualAttendance,
             date
-        }, request, 15);
+        }, request, 0);
 
 
     } catch (error: any) {

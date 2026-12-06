@@ -8,6 +8,7 @@ import { getActiveTenantSlug } from "@/lib/adminConstants";
 import {
   fastEuclideanDistance,
   normalizeDescriptorVector,
+  speakReverifyLoudly,
   speakThankYouLoudly,
   unlockSpeechAudio,
   verifyLocalRealFace,
@@ -39,7 +40,7 @@ interface AttendanceCameraScannerProps {
 const MIN_MATCH_PERCENT = 85;
 const TRACK_INTERVAL_MS = 50;
 const MATCH_INTERVAL_MS = 240;
-const REPEAT_COOLDOWN_MS = 5000;
+const REPEAT_COOLDOWN_MS = 2000;
 
 interface BoxRect {
   x: number;
@@ -454,6 +455,7 @@ export default function AttendanceCameraScanner({
         const res = await fetch(`/api/admin/attendance?tenant=${encodeURIComponent(tenantSlug)}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({
             action: "cameraMatch",
             id: tempId,
@@ -463,14 +465,20 @@ export default function AttendanceCameraScanner({
             markedBy: markedByLabel,
           }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.success && data.record) {
-            onCameraAttendanceRecorded({ ...data.record, _replaceTempId: tempId }, false);
-          }
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || `Failed to save attendance (${res.status})`);
         }
-      } catch (err) {
-        console.warn("Background attendance sync warning:", err);
+        if (data.record) {
+          onCameraAttendanceRecorded({ ...data.record, _replaceTempId: tempId }, false);
+        }
+      } catch (err: any) {
+        console.error("Camera attendance server save failed:", err);
+        markedTodayIdsRef.current.delete(entry.id);
+        cooldownMapRef.current.delete(entry.id);
+        onCameraAttendanceRecorded({ _revertTempId: tempId, studentId: entry.id }, false);
+        setStatusTone("spoof");
+        setStatusMessage(err?.message || "Could not save attendance to server. Please retry.");
       }
     },
     [onCameraAttendanceRecorded, userType]
@@ -640,6 +648,7 @@ export default function AttendanceCameraScanner({
         cooldownMapRef.current.set(bestEntry.id, nowMs);
 
         if (markedTodayIdsRef.current.has(bestEntry.id)) {
+          speakReverifyLoudly();
           setStatusTone("already");
           setStatusMessage(`Already marked today: ${bestEntry.name}`);
           setLastMatchedBadge({ name: bestEntry.name, room: bestEntry.roomNumber, pct: matchPct });

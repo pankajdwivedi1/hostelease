@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
         const attendance = await db.attendance.list(filters, { limit });
 
-        return createCachedResponse({ success: true, attendance }, request, 15);
+        return createCachedResponse({ success: true, attendance }, request, 0);
     } catch (error: any) {
         console.error("Error fetching attendance logs:", error);
         return NextResponse.json({ error: error.message }, { status: 500 });
@@ -61,16 +61,15 @@ export async function POST(request: NextRequest) {
         const body = await request.json();
         const { studentIds, markedBy, action, date } = body;
 
-        if (!studentIds || !Array.isArray(studentIds) || studentIds.length === 0) {
-            return NextResponse.json({ error: "Student IDs are required" }, { status: 400 });
-        }
-
         const now = new Date();
         const istDate = now.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).split('/').join('-');
         const istTime = now.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false });
         const today = now.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).split('/').reverse().join('-');
 
         if (action === 'unmarkBulk') {
+            if (!studentIds || !Array.isArray(studentIds) || studentIds.length === 0) {
+                return NextResponse.json({ error: "Student IDs are required" }, { status: 400 });
+            }
             const result = await db.attendance.unmarkBulk(studentIds, date || today);
             const count = result.deletedCount ?? (result as any).count ?? 0;
             return NextResponse.json({ success: true, count });
@@ -158,11 +157,19 @@ export async function POST(request: NextRequest) {
                 where: { tenantId: currentTenantId, studentId: student.id, date: today },
             });
 
+            if (!savedRecord) {
+                return NextResponse.json({ error: "Failed to persist camera attendance record" }, { status: 500 });
+            }
+
             return NextResponse.json({
                 success: true,
                 alreadyMarked: false,
-                record: savedRecord ? { ...savedRecord, _id: savedRecord.id } : recordData,
+                record: { ...savedRecord, _id: savedRecord.id },
             });
+        }
+
+        if (!studentIds || !Array.isArray(studentIds) || studentIds.length === 0) {
+            return NextResponse.json({ error: "Student IDs are required" }, { status: 400 });
         }
 
         const userType = session.role === "warden" ? "warden" : "admin";

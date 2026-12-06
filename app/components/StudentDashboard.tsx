@@ -107,6 +107,10 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     const [mobileProfileTab, setMobileProfileTab] = useState<'academic' | 'family' | 'personal'>('academic');
     const [serverHostelConfigs, setServerHostelConfigs] = useState<any[]>([]);
 
+    // ⚡ REQUEST DEDUPLICATION & FOCUS THROTTLE REFS
+    const settingsCacheRef = useRef<{ data: any; ts: number } | null>(null);
+    const lastFocusSyncRef = useRef<number>(0);
+
     const wardenContactInfo = useMemo(() => {
         const p = (studentProfile as any) || {};
         const rawGender = String(p.gender || p.sex || p.dynamicFields?.gender || p.dynamicFields?.sex || "").trim().toLowerCase();
@@ -299,10 +303,6 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     const [isOnCampusWifi, setIsOnCampusWifi] = useState<boolean | null>(null); // null = checking, true = on campus wifi, false = not on wifi
     const [attendanceWindow, setAttendanceWindow] = useState({ start: "21:00", end: "22:00" });
     const [enableVideoVoiceCall, setEnableVideoVoiceCall] = useState(true);
-
-    // ⚡ REQUEST DEDUPLICATION & FOCUS THROTTLE REFS
-    const settingsCacheRef = useRef<{ data: any; ts: number } | null>(null);
-    const lastFocusSyncRef = useRef<number>(0);
 
     const [showSoundBanner, setShowSoundBanner] = useState(false);
     useEffect(() => {

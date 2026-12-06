@@ -3845,6 +3845,24 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                           </div>
 
+                          <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[10px] sm:text-xs font-bold text-gray-800 leading-tight">2FA Verification (QR / OTP)</div>
+                              <p className="text-[9px] sm:text-[10px] text-gray-500 font-normal mt-0.5 leading-tight">
+                                When OFF, valid password opens dashboard directly
+                              </p>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer shrink-0 scale-90 sm:scale-100 origin-right">
+                              <input
+                                type="checkbox"
+                                checked={notificationSettings?.requireSuperAdmin2FA !== false}
+                                onChange={(e) => handleToggleNotificationSetting("requireSuperAdmin2FA", e.target.checked)}
+                                className="sr-only peer"
+                              />
+                              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-red-600"></div>
+                            </label>
+                          </div>
+
                         </div>
 
                       )}

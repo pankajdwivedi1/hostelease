@@ -7,6 +7,7 @@
 
 import { detectMobileScreenDisplay } from "@/lib/faceMatching";
 import { checkLivenessClient, ClientLivenessResult } from "@/lib/clientMiniFASNet";
+import { pickBestGateVoice, warmupGateVoices } from "@/lib/gatepassAudio";
 
 export interface LocalFacePadResult {
   isReal: boolean;
@@ -183,32 +184,80 @@ export function fastEuclideanDistance(a: Float32Array, b: Float32Array): number 
   return Math.sqrt(sum);
 }
 
-/**
- * Speaks strictly "Thank you" aloud via Web Speech API with zero extra words.
- */
-export function speakThankYouLoudly(): void {
+let activeCameraUtterance: SpeechSynthesisUtterance | null = null;
+let cameraVoiceWarmed = false;
+
+function speakCameraPhrase(phrase: string): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance("Thank you");
-    utterance.lang = "en-IN";
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+    }
+    if (synth.paused) {
+      synth.resume();
+    }
+    const utterance = new SpeechSynthesisUtterance(phrase);
+    const voice = pickBestGateVoice();
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang || "en-IN";
+    } else {
+      utterance.lang = "en-IN";
+    }
     utterance.volume = 1.0;
-    utterance.rate = 1.0;
+    utterance.rate = 1.05;
     utterance.pitch = 1.0;
-    window.speechSynthesis.speak(utterance);
+    activeCameraUtterance = utterance;
+    utterance.onend = () => {
+      if (activeCameraUtterance === utterance) activeCameraUtterance = null;
+    };
+    utterance.onerror = () => {
+      if (activeCameraUtterance === utterance) activeCameraUtterance = null;
+    };
+    synth.speak(utterance);
   } catch {
     // Ignore audio focus restrictions silently
   }
 }
 
 /**
- * Unlocks Web Speech synthesis cleanly inside a user click gesture (mobile browsers).
+ * Speaks strictly "Thank you" aloud via the clearest available AI/Natural voice at 0ms dispatch.
+ */
+export function speakThankYouLoudly(): void {
+  speakCameraPhrase("Thank you");
+}
+
+/**
+ * Speaks "Re-verify" continuously when an already-marked student remains in front of the camera.
+ */
+export function speakReverifyLoudly(): void {
+  speakCameraPhrase("Re-verify");
+}
+
+/**
+ * Pre-warms the highest-quality Natural/Google AI voice on camera mount so first match is crisp & instant.
  */
 export function unlockSpeechAudio(): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
-    const silent = new SpeechSynthesisUtterance("");
-    silent.volume = 0;
-    window.speechSynthesis.speak(silent);
+    const synth = window.speechSynthesis;
+    warmupGateVoices();
+    const warmWithBestVoice = () => {
+      if (cameraVoiceWarmed) return;
+      const voice = pickBestGateVoice();
+      if (!voice) return;
+      cameraVoiceWarmed = true;
+      const silent = new SpeechSynthesisUtterance(" ");
+      silent.voice = voice;
+      silent.lang = voice.lang || "en-IN";
+      silent.volume = 0;
+      silent.rate = 2.0;
+      synth.speak(silent);
+    };
+    warmWithBestVoice();
+    if (!cameraVoiceWarmed && typeof synth.addEventListener === "function") {
+      synth.addEventListener("voiceschanged", warmWithBestVoice, { once: true });
+    }
   } catch {}
 }

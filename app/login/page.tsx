@@ -1827,18 +1827,7 @@ router.push("/getpass");
               {/* Logo and Title */}
 
               <div className="flex flex-col items-center space-y-1 sm:space-y-2">
-                <div
-                  className="group relative cursor-pointer"
-
-                  onClick={() => {
-                    setShowDeveloperPassword(!showDeveloperPassword);
-                    setSuperAdminQRChallenge(null);
-
-                    setShowAdminPassword(false);
-
-                    setShowWardenPassword(false);
-                  }}
-                >
+                <div className="group relative">
                   <div className="absolute -inset-4 rounded-full bg-gradient-to-r from-blue-100 to-indigo-100 opacity-0 blur-xl transition duration-700 group-hover:opacity-100" />
 
                   <img
@@ -1847,8 +1836,6 @@ router.push("/getpass");
                     alt="University Logo"
 
                     className="relative rounded-full object-cover transition-all duration-500 group-hover:scale-105 group-hover:rotate-3 shadow-2xl border-4 border-white h-14 w-14 sm:h-16 sm:w-16"
-
-                    title="Click for Super Admin login"
 
                     onError={(e) => {
                       (e.target as any).src = "/uvw_logo.jpg";
@@ -2478,17 +2465,21 @@ router.push("/getpass");
 
                       <div className="grid grid-cols-2 gap-2 sm:gap-3">
                         <button
-                          onClick={handleAdminLogin}
+                          onClick={() => {
+                            if (!showAdminPassword && !showDeveloperPassword) {
+                              handleAdminLogin();
+                            }
+                          }}
 
                           className={`group flex flex-col items-center justify-center gap-1.5 sm:gap-2.5 rounded-xl border-2 p-2 sm:p-3.5 transition-all duration-500 active:scale-95 ${
-                            showAdminPassword
+                            showAdminPassword || showDeveloperPassword
                               ? "border-blue-500 bg-blue-50/50 shadow-inner"
                               : "border-transparent bg-white hover:bg-slate-50 hover:border-slate-100 shadow-[0_4px_12px_-4px_rgba(0,0,0,0.05)]"
                           }`}
                         >
                           <div
                             className={`flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-xl transition-all duration-500 ${
-                              showAdminPassword
+                              showAdminPassword || showDeveloperPassword
                                 ? "bg-blue-600 text-white rotate-6 shadow-blue-200 shadow-xl"
                                 : "bg-blue-50 text-blue-600 group-hover:scale-110 group-hover:-rotate-3"
                             }`}
@@ -2510,9 +2501,9 @@ router.push("/getpass");
 
                           <div className="text-center">
                             <span
-                              className={`block text-xs sm:text-sm font-bold tracking-tight transition-colors ${showAdminPassword ? "text-blue-900" : "text-slate-800"}`}
+                              className={`block text-xs sm:text-sm font-bold tracking-tight transition-colors ${showAdminPassword || showDeveloperPassword ? "text-blue-900" : "text-slate-800"}`}
                             >
-                              Dean
+                              Admin
                             </span>
 
                             <span className="text-[9px] font-medium text-slate-400">
@@ -2573,6 +2564,53 @@ router.push("/getpass");
                         showDeveloperPassword) && (
                         <div className="mt-3 sm:mt-4 animate-in fade-in zoom-in-95 slide-in-from-bottom-4 duration-500">
                           <div className="rounded-xl border border-slate-100 bg-white p-3 sm:p-4 shadow-[0_8px_16px_-6px_rgba(0,0,0,0.06)]">
+                            {(showAdminPassword || showDeveloperPassword) && (
+                              <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowAdminPassword(true);
+                                    setShowDeveloperPassword(false);
+                                    setShowWardenPassword(false);
+                                    setSuperAdminQRChallenge(null);
+                                    setSuperAdminResetStep("none");
+                                    setStaffResetRole("none");
+                                    setStaffResetStep("none");
+                                    setAdminOtpSent(false);
+                                    setAdminOtp("");
+                                    setError("");
+                                  }}
+                                  className={`rounded-md py-1.5 text-[11px] font-bold transition-all ${
+                                    showAdminPassword
+                                      ? "bg-white text-blue-700 shadow-sm"
+                                      : "text-slate-500 hover:text-slate-800"
+                                  }`}
+                                >
+                                  Dean
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowDeveloperPassword(true);
+                                    setShowAdminPassword(false);
+                                    setShowWardenPassword(false);
+                                    setSuperAdminQRChallenge(null);
+                                    setSuperAdminResetStep("none");
+                                    setStaffResetRole("none");
+                                    setStaffResetStep("none");
+                                    setError("");
+                                  }}
+                                  className={`rounded-md py-1.5 text-[11px] font-bold transition-all ${
+                                    showDeveloperPassword
+                                      ? "bg-white text-blue-700 shadow-sm"
+                                      : "text-slate-500 hover:text-slate-800"
+                                  }`}
+                                >
+                                  Super Admin
+                                </button>
+                              </div>
+                            )}
+
                             {showDeveloperPassword &&
                             superAdminResetStep !== "none" ? (
                               <div className="space-y-4 animate-in fade-in duration-300">
