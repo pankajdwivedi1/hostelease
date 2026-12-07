@@ -42,41 +42,21 @@ export default function AdminWifiSyncTab({
   };
 
   return (
-    <div className={currentTab === 'wifi_sync' ? 'block space-y-6' : 'hidden'}>
+    <div className={currentTab === 'wifi_sync' ? 'block space-y-3 sm:space-y-4' : 'hidden'}>
 
-                  {/* Header */}
+                  {/* Combined Campus WiFi Verification & IP Detection Card */}
 
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="bg-gradient-to-br from-green-50 to-emerald-50 border-2 border-green-200 rounded-xl sm:rounded-2xl p-3 sm:p-4">
 
-                    <div>
-
-                      <h2 className="text-xs sm:text-sm md:text-sm font-bold text-gray-900 tracking-tight leading-snug">📶 Campus WiFi Network Verification</h2>
-
-                      <p className="text-xs text-gray-500 mt-1 font-medium">
-
-                        Sync and verify your hostel's public IP. Once verified, students connected to your WiFi will be automatically verified without GPS.
-
-                      </p>
-
-                    </div>
-
-                  </div>
-
-
-
-                  {/* Detect & Test Current IP */}
-
-                  <div className="bg-gradient-to-br from-green-50 to-emerald-50 border-2 border-green-200 rounded-2xl p-5">
-
-                    <div className="flex items-start gap-4 mb-4">
+                    <div className="flex items-start gap-2.5 sm:gap-3 mb-2.5 sm:mb-3">
 
                       <div className="w-7 h-7 sm:w-8 sm:h-8 bg-green-500 rounded-lg flex items-center justify-center text-white text-sm shrink-0">📡</div>
 
-                      <div>
+                      <div className="min-w-0">
 
-                        <h3 className="font-bold text-green-900 text-xs sm:text-sm">Step 1: Detect Your Hostel IP</h3>
+                        <h2 className="font-bold text-green-950 text-xs sm:text-sm tracking-tight leading-snug">Campus WiFi Network Verification</h2>
 
-                        <p className="text-xs text-green-700 font-medium mt-0.5">Make sure you are connected to your <strong>hostel's WiFi</strong>, then click the button below.</p>
+                        <p className="text-[11px] sm:text-xs text-green-800/90 font-medium mt-0.5 leading-snug">Connect to your <strong>hostel&apos;s WiFi</strong> to sync &amp; verify its public IP—students on campus WiFi will be verified automatically without GPS.</p>
 
                       </div>
 
@@ -272,87 +252,7 @@ export default function AdminWifiSyncTab({
 
                     <div className="space-y-4">
 
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-lg border border-slate-100 shadow-sm">
-
-                        <div>
-
-                          <h3 className="font-bold text-gray-900 text-xs sm:text-sm">All Hostel IP Whitelist Status</h3>
-
-                          <p className="text-[10px] text-gray-500 font-medium mt-0.5">Campus-wide connectivity verification</p>
-
-                        </div>
-
-                        <button
-
-                          onClick={async () => {
-
-                            try {
-
-                              let ip = "";
-
-                              try {
-
-                                const ipRes = await fetch("https://api.ipify.org?format=json");
-
-                                const ipData = await ipRes.json();
-
-                                ip = ipData?.ip || "";
-
-                              } catch (e) {
-
-                                const res = await fetch(`/api/check-network?tenant=${encodeURIComponent(getActiveTenantSlug())}`);
-
-                                const data = await res.json();
-
-                                ip = data?.ip || "";
-
-                              }
-
-
-
-                              if (ip) {
-
-                                const label = await showPrompt("Enter label for this IP:", `Admin Synced IP`);
-
-                                if (label) {
-
-                                  const updated = [...wifiWhitelist, { name: label, ip }];
-
-                                  const ok = await persistWhitelist(updated);
-
-                                  if (ok) {
-                                    showToast(`✅ IP ${ip} added: ${label}`, "success");
-                                  }
-
-                                }
-
-                              } else {
-
-                                showToast("Could not detect current IP.", "error");
-
-                              }
-
-                            } catch (e: any) {
-
-                              showToast("Error: " + e.message, "error");
-
-                            }
-
-                          }}
-
-                          className="w-full sm:w-auto px-3.5 py-2 bg-green-600 hover:bg-green-700 text-white font-bold text-[10px] sm:text-xs rounded-lg transition-all shadow-sm flex items-center justify-center gap-1.5"
-
-                        >
-
-                          ⚡ Sync My Current IP
-
-                        </button>
-
-                      </div>
-
-
-
-                      {/* Hostel IP Cards */}
+                        {/* Hostel IP Cards */}
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 

@@ -293,35 +293,33 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
 
 
-                    <div className="space-y-4">
+                    <div className="space-y-2 sm:space-y-4">
 
-                      <div className="space-y-1">
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 sm:gap-4">
 
-                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">University / Institute Name</label>
+                        <div className="space-y-0.5 sm:space-y-1">
 
-                        <input
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500">University / Institute name</label>
 
-                          type="text"
+                          <input
 
-                          value={tenantFormData.name}
+                            type="text"
 
-                          onChange={(e) => setTenantFormData({ ...tenantFormData, name: e.target.value })}
+                            value={tenantFormData.name}
 
-                          className="w-full p-4 rounded-2xl border-2 border-gray-100 text-sm font-bold focus:border-blue-500 outline-none transition-all"
+                            onChange={(e) => setTenantFormData({ ...tenantFormData, name: e.target.value })}
 
-                          placeholder="e.g. Apex University"
+                            className="w-full p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border-2 border-gray-100 text-[10px] sm:text-sm font-bold focus:border-blue-500 outline-none transition-all"
 
-                        />
+                            placeholder="e.g. Apex University"
 
-                      </div>
+                          />
 
+                        </div>
 
+                        <div className="space-y-0.5 sm:space-y-1">
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
-                        <div className="space-y-1 sm:col-span-2">
-
-                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Institute Campus Address & Location</label>
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500">Institute address</label>
 
                           <input
 
@@ -331,7 +329,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             onChange={(e) => setTenantFormData({ ...tenantFormData, address: e.target.value })}
 
-                            className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
+                            className="w-full p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border-2 border-gray-100 text-[10px] sm:text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
                             placeholder="e.g. University Campus, Main Road, City - 400001"
 
@@ -339,11 +337,9 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                         </div>
 
+                        <div className="space-y-0.5 sm:space-y-1">
 
-
-                        <div className="space-y-1">
-
-                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Official Contact Email</label>
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500">Official email</label>
 
                           <input
 
@@ -353,7 +349,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             onChange={(e) => setTenantFormData({ ...tenantFormData, email: e.target.value })}
 
-                            className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
+                            className="w-full p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border-2 border-gray-100 text-[10px] sm:text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
                             placeholder="e.g. admin@university.edu"
 
@@ -361,11 +357,9 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                         </div>
 
+                        <div className="space-y-0.5 sm:space-y-1">
 
-
-                        <div className="space-y-1">
-
-                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Official Contact Phone / Mobile</label>
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500">Official contact</label>
 
                           <input
 
@@ -375,7 +369,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             onChange={(e) => setTenantFormData({ ...tenantFormData, phone: e.target.value })}
 
-                            className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
+                            className="w-full p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border-2 border-gray-100 text-[10px] sm:text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
                             placeholder="e.g. +91 9876543210"
 
@@ -383,11 +377,9 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                         </div>
 
+                        <div className="space-y-0.5 sm:space-y-1">
 
-
-                        <div className="space-y-1">
-
-                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Coordinator / Contact Name</label>
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500">Coordinator name</label>
 
                           <input
 
@@ -397,7 +389,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             onChange={(e) => setTenantFormData({ ...tenantFormData, contactName: e.target.value })}
 
-                            className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
+                            className="w-full p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border-2 border-gray-100 text-[10px] sm:text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
                             placeholder="e.g. Campus Coordinator"
 
@@ -405,11 +397,9 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                         </div>
 
+                        <div className="space-y-0.5 sm:space-y-1">
 
-
-                        <div className="space-y-1">
-
-                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Coordinator Mobile Number</label>
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500">Mobile number</label>
 
                           <input
 
@@ -419,7 +409,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             onChange={(e) => setTenantFormData({ ...tenantFormData, contactPhone: e.target.value })}
 
-                            className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all"
+                            className="w-full p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border-2 border-gray-100 text-[10px] sm:text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
                             placeholder="e.g. 9876543210"
 
@@ -427,11 +417,9 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                         </div>
 
+                        <div className="space-y-0.5 sm:space-y-1 col-span-2">
 
-
-                        <div className="space-y-1 sm:col-span-2">
-
-                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Institute GSTIN / Tax Reg ID (Optional)</label>
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500">Institute GSTIN (optional)</label>
 
                           <input
 
@@ -441,7 +429,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             onChange={(e) => setTenantFormData({ ...tenantFormData, gstin: e.target.value })}
 
-                            className="w-full p-3.5 rounded-2xl border-2 border-gray-100 text-xs font-bold focus:border-blue-500 outline-none transition-all uppercase"
+                            className="w-full p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border-2 border-gray-100 text-[10px] sm:text-xs font-bold focus:border-blue-500 outline-none transition-all"
 
                             placeholder="e.g. 23AAAAA0000A1Z5"
 
@@ -451,15 +439,19 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                       </div>
 
+                      <div className="flex items-center justify-between gap-3 sm:block sm:space-y-1 pt-1 sm:pt-0">
 
+                        <div className="text-left sm:text-center sm:mb-2">
 
-                      <div className="space-y-1">
+                          <label className="text-[10px] sm:text-[11px] font-bold text-gray-500 block">University/college/campus logo</label>
 
-                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest text-center block mb-2">University Logo</label>
+                          <p className="text-[9.5px] text-gray-400 sm:hidden">Tap logo to change</p>
+
+                        </div>
 
                         <div
 
-                          className="relative group cursor-pointer"
+                          className="relative group cursor-pointer shrink-0 sm:w-full"
 
                           onDragOver={(e) => e.preventDefault()}
 
@@ -505,17 +497,17 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                         >
 
-                          <label className="flex flex-col items-center justify-center w-full h-48 border-2 border-dashed border-gray-200 rounded-2xl bg-gray-50/50 hover:bg-blue-50/30 hover:border-blue-300 transition-all group-hover:shadow-lg shadow-blue-100/50">
+                          <label className="flex flex-col items-center justify-center w-14 h-14 sm:w-full sm:h-48 border-2 border-dashed border-gray-200 rounded-xl sm:rounded-2xl bg-gray-50/50 hover:bg-blue-50/30 hover:border-blue-300 transition-all group-hover:shadow-lg shadow-blue-100/50 cursor-pointer">
 
                             {tenantFormData.logo ? (
 
                               <div className="relative group/img">
 
-                                <img src={tenantFormData.logo} alt="Logo Preview" className="h-40 w-40 object-contain rounded-lg" />
+                                <img src={tenantFormData.logo} alt="Logo preview" className="h-11 w-11 sm:h-40 sm:w-40 object-contain rounded-lg" />
 
                                 <div className="absolute inset-0 bg-black/40 rounded-lg opacity-0 group-hover/img:opacity-100 flex items-center justify-center transition-opacity">
 
-                                  <p className="text-white text-[10px] font-black">CHANGE LOGO</p>
+                                  <p className="text-white text-[8px] sm:text-[10px] font-bold text-center px-1">Change logo</p>
 
                                 </div>
 
@@ -523,17 +515,17 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                             ) : (
 
-                              <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                              <div className="flex flex-col items-center justify-center sm:pt-5 sm:pb-6">
 
-                                <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center mb-3">
+                                <div className="w-8 h-8 sm:w-12 sm:h-12 bg-blue-100 text-blue-600 rounded-lg sm:rounded-xl flex items-center justify-center sm:mb-3">
 
-                                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                                  <svg className="w-4 h-4 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
 
                                 </div>
 
-                                <p className="mb-2 text-sm text-gray-700 font-bold">Click to upload or <span className="text-blue-600">Paste (Ctrl+V)</span></p>
+                                <p className="hidden sm:block mb-2 text-sm text-gray-700 font-bold">Click to upload or <span className="text-blue-600">Paste (Ctrl+V)</span></p>
 
-                                <p className="text-xs text-secondary italic">PNG, JPG or SVG (Transparent recommended)</p>
+                                <p className="hidden sm:block text-xs text-secondary italic">PNG, JPG or SVG (Transparent recommended)</p>
 
                               </div>
 
@@ -563,7 +555,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
 
 
-                      <div className="flex justify-end pt-4">
+                      <div className="flex justify-end pt-2 sm:pt-4">
 
                         <button
 
@@ -571,11 +563,11 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                           disabled={isUpdatingTenant}
 
-                          className="px-8 py-3 bg-blue-600 text-white font-black text-xs uppercase tracking-widest rounded-xl hover:bg-blue-700 transition-all shadow-lg shadow-blue-200 disabled:opacity-50"
+                          className="px-6 sm:px-8 py-2.5 sm:py-3 bg-blue-600 text-white font-bold text-xs rounded-xl hover:bg-blue-700 transition-all shadow-lg shadow-blue-200 disabled:opacity-50"
 
                         >
 
-                          {isUpdatingTenant ? "Updating..." : "Save Branding Settings"}
+                          {isUpdatingTenant ? "Updating..." : "Save settings"}
 
                         </button>
 

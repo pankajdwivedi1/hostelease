@@ -376,25 +376,19 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         }
     }, [showPermissionsHistory, studentProfile]);
 
-    // 📶 Auto-check Campus WiFi network status (Optimized: Lazy check only when attendance window active)
+    // 📶 Auto-check Campus WiFi network status (live check on mount, tab focus & network change)
     useEffect(() => {
         let isCancelled = false;
         const checkNetwork = async () => {
-            // Skip redundant network check if attendance is already marked tonight
-            if (isAttendanceMarked) return;
-
-            // ⚡ RAILWAY OPTIMIZATION: Check sessionStorage cache (5 min TTL) to avoid hammering server
+            // Hydrate from sessionStorage immediately to avoid UI flicker, then always verify live
             if (typeof window !== 'undefined') {
                 try {
                     const cachedNet = sessionStorage.getItem("cached_student_network_v1");
                     if (cachedNet) {
                         const parsed = JSON.parse(cachedNet);
-                        if (parsed && (Date.now() - parsed.ts < 5 * 60 * 1000)) {
-                            if (!isCancelled) {
-                                setIsOnCampusWifi(Boolean(parsed.isOnCampusWifi));
-                                setIsAtHostel(Boolean(parsed.isAtHostel));
-                            }
-                            return;
+                        if (parsed && (Date.now() - parsed.ts < 5 * 60 * 1000) && !isCancelled) {
+                            setIsOnCampusWifi(Boolean(parsed.isOnCampusWifi));
+                            setIsAtHostel(Boolean(parsed.isAtHostel));
                         }
                     }
                 } catch {}
@@ -449,7 +443,18 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         };
 
         checkNetwork();
-        return () => { isCancelled = true; };
+        const handleVisibility = () => {
+            if (document.visibilityState === "visible") checkNetwork();
+        };
+        window.addEventListener("online", checkNetwork);
+        window.addEventListener("offline", checkNetwork);
+        document.addEventListener("visibilitychange", handleVisibility);
+        return () => {
+            isCancelled = true;
+            window.removeEventListener("online", checkNetwork);
+            window.removeEventListener("offline", checkNetwork);
+            document.removeEventListener("visibilitychange", handleVisibility);
+        };
     }, [studentProfile?._id, studentProfile?.collegeName, (studentProfile as any)?.tenantId, tenantFromUrl]);
 
     const getAttendanceDisplay = () => {

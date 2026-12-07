@@ -692,17 +692,19 @@ export default function StudentScannerPage() {
                 backdropFilter: "blur(12px)",
                 zIndex: 50
             }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
                     <button
                         onClick={() => router.back()}
+                        aria-label='Back'
+                        title='Back'
                         style={{
                             background: "rgba(255, 255, 255, 0.08)",
                             border: "1px solid rgba(255, 255, 255, 0.15)",
                             borderRadius: "6px",
-                            padding: "3px 10px",
+                            padding: "5px 7px",
                             color: "#fff",
                             cursor: "pointer",
-                            fontSize: "9.5px",
+                            fontSize: "9px",
                             fontWeight: "800",
                             letterSpacing: "0.05em",
                             textTransform: "uppercase",
@@ -711,31 +713,32 @@ export default function StudentScannerPage() {
                             gap: "4px"
                         }}
                     >
-                        ← Back
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
                     </button>
                     <div>
-                        <div style={{ fontSize: "16px", fontWeight: "900", letterSpacing: "0.05em", color: "#6ee7b7" }}>
+                        <div style={{ fontSize: "12.5px", fontWeight: "900", letterSpacing: "0.04em", color: "#6ee7b7", whiteSpace: "nowrap" }}>
                             GATEPASS SCANNER
                         </div>
-                        <div style={{ fontSize: "11px", color: "rgba(255, 255, 255, 0.4)", fontWeight: "500" }}>
+                        <div style={{ fontSize: "10px", color: "rgba(255, 255, 255, 0.45)", fontWeight: "500", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             {studentName || "Student App"}
                         </div>
                     </div>
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
                     {scanning && (
                         <button
                             type="button"
                             onClick={toggleCameraFacing}
                             disabled={startingCamera}
                             title={cameraFacing === "environment" ? "Switch to Front Camera" : "Switch to Back Camera"}
-                            style={{
-                                padding: "3px 9px",
+                        style={{
+                                padding: "3px 7px",
                                 borderRadius: "6px",
-                                fontSize: "10px",
+                                fontSize: "9px",
                                 fontWeight: "800",
-                                letterSpacing: "0.03em",
+                                letterSpacing: "0.02em",
+                                whiteSpace: "nowrap",
                                 backgroundColor: "rgba(59, 130, 246, 0.18)",
                                 color: "#93c5fd",
                                 border: "1px solid rgba(59, 130, 246, 0.35)",
@@ -750,9 +753,10 @@ export default function StudentScannerPage() {
                         </button>
                     )}
                     <div style={{
-                        padding: "3px 10px",
+                        padding: "3px 7px",
                         borderRadius: "6px",
-                        fontSize: "9.5px",
+                        fontSize: "9px",
+                        whiteSpace: 'nowrap',
                         fontWeight: "800",
                         letterSpacing: "0.05em",
                         textTransform: "uppercase",
@@ -777,7 +781,7 @@ export default function StudentScannerPage() {
                         <div style={styles.cameraContainer}>
                             <video
                                 ref={videoRefCallback}
-                                style={{
+                        style={{
                                     ...styles.video,
                                     transform: cameraFacing === "user" ? "scaleX(-1)" : undefined,
                                 }}
@@ -843,7 +847,7 @@ export default function StudentScannerPage() {
                             </p>
                             <button
                                 onClick={() => startCamera()}
-                                style={{
+                        style={{
                                     ...styles.scanButton,
                                     background: currentStatus === "in"
                                         ? "linear-gradient(135deg, #ff6b6b, #ee5a24)"
@@ -922,7 +926,7 @@ export default function StudentScannerPage() {
                                 onClick={() => {
                                     router.push("/");
                                 }}
-                                style={{
+                        style={{
                                     ...styles.doneButton,
                                     background: "linear-gradient(135deg, #ec4899 0%, #db2777 100%)",
                                     color: "#fff",
@@ -977,7 +981,7 @@ export default function StudentScannerPage() {
 
                     {outingHistory.length > 0 && (
                         <span style={{
-                            fontSize: "9.5px",
+                            fontSize: "9px",
                             fontWeight: "700",
                             color: "#9ca3af",
                             backgroundColor: "rgba(255, 255, 255, 0.05)",
@@ -1016,7 +1020,7 @@ export default function StudentScannerPage() {
                                     <button
                                         type="button"
                                         onClick={handlePrevMonth}
-                                        style={{
+                        style={{
                                             width: "28px",
                                             height: "28px",
                                             borderRadius: "8px",
@@ -1042,7 +1046,7 @@ export default function StudentScannerPage() {
                                             const newMonth = parseInt(e.target.value, 10);
                                             setViewMonthDate(new Date(viewYear, newMonth, 1));
                                         }}
-                                        style={{
+                        style={{
                                             backgroundColor: "rgba(255, 255, 255, 0.08)",
                                             color: "#ffffff",
                                             border: "1px solid rgba(255, 255, 255, 0.2)",
@@ -1070,7 +1074,7 @@ export default function StudentScannerPage() {
                                             const newYear = parseInt(e.target.value, 10);
                                             setViewMonthDate(new Date(newYear, viewMonth, 1));
                                         }}
-                                        style={{
+                        style={{
                                             backgroundColor: "rgba(255, 255, 255, 0.08)",
                                             color: "#ffffff",
                                             border: "1px solid rgba(255, 255, 255, 0.2)",
@@ -1093,7 +1097,7 @@ export default function StudentScannerPage() {
                                     <button
                                         type="button"
                                         onClick={handleNextMonth}
-                                        style={{
+                        style={{
                                             width: "28px",
                                             height: "28px",
                                             borderRadius: "8px",
@@ -1116,13 +1120,13 @@ export default function StudentScannerPage() {
                                 <button
                                     type="button"
                                     onClick={handleToday}
-                                    style={{
-                                        padding: "3px 10px",
+                        style={{
+                                        padding: "5px 7px",
                                         borderRadius: "6px",
                                         border: "1px solid rgba(59, 130, 246, 0.5)",
                                         backgroundColor: "rgba(59, 130, 246, 0.15)",
                                         color: "#60a5fa",
-                                        fontSize: "9.5px",
+                                        fontSize: "9px",
                                         fontWeight: "800",
                                         letterSpacing: "0.05em",
                                         textTransform: "uppercase",
@@ -1144,8 +1148,8 @@ export default function StudentScannerPage() {
                                 {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((dayName) => (
                                     <span
                                         key={dayName}
-                                        style={{
-                                            fontSize: "9.5px",
+                        style={{
+                                            fontSize: "9px",
                                             fontWeight: "800",
                                             color: "#9ca3af",
                                             textTransform: "uppercase",
@@ -1192,7 +1196,7 @@ export default function StudentScannerPage() {
                                                 setSelectedDateStr(dayStr);
                                                 setSelectedPassIndex(0);
                                             }}
-                                            style={{
+                        style={{
                                                 position: "relative",
                                                 height: "23px",
                                                 borderRadius: "5px",
@@ -1263,7 +1267,7 @@ export default function StudentScannerPage() {
                                 fontWeight: "700",
                                 color: "#9ca3af"
                             }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
                     
                                     <span style={{ display: "flex", alignItems: "center", gap: "3px" }}>
                                         <span style={{ width: "5px", height: "5px", borderRadius: "50%", backgroundColor: "#a855f7", display: "inline-block" }} />
@@ -1309,7 +1313,7 @@ export default function StudentScannerPage() {
                                                 type="button"
                                                 disabled={safePassIndex === 0}
                                                 onClick={() => setSelectedPassIndex(p => Math.max(0, p - 1))}
-                                                style={{
+                        style={{
                                                     padding: "2px 8px",
                                                     borderRadius: "4px",
                                                     border: "1px solid rgba(255, 255, 255, 0.2)",
@@ -1327,7 +1331,7 @@ export default function StudentScannerPage() {
                                                 type="button"
                                                 disabled={safePassIndex === selectedDayRecords.length - 1}
                                                 onClick={() => setSelectedPassIndex(p => Math.min(selectedDayRecords.length - 1, p + 1))}
-                                                style={{
+                        style={{
                                                     padding: "2px 8px",
                                                     borderRadius: "4px",
                                                     border: "1px solid rgba(255, 255, 255, 0.2)",
@@ -1355,7 +1359,7 @@ export default function StudentScannerPage() {
                                     return (
                                         <div
                                             key={record._id}
-                                            style={{
+                        style={{
                                                 backgroundColor: "#ffffff",
                                                 borderRadius: "10px",
                                                 border: "1px solid rgba(229, 231, 235, 0.9)",
@@ -1427,7 +1431,7 @@ export default function StudentScannerPage() {
                                             {/* Bottom Row: Centered TOTAL DURATION */}
                                             {record.durationMinutes !== undefined && record.durationMinutes !== null && (
                                                 <div style={{
-                                                    fontSize: "9.5px",
+                                                    fontSize: "9px",
                                                     fontWeight: "800",
                                                     color: "#111827",
                                                     textTransform: "uppercase",
@@ -1484,7 +1488,7 @@ export default function StudentScannerPage() {
                                                 setViewMonthDate(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
                                             }
                                         }}
-                                        style={{
+                        style={{
                                             marginTop: "4px",
                                             padding: "5px 12px",
                                             borderRadius: "8px",
