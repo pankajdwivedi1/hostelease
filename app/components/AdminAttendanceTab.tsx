@@ -216,51 +216,54 @@ export default function AdminAttendanceTab({
                         {attendanceViewMode === "daily" && (
                         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full sm:w-auto">
 
-                          <div className="flex items-center justify-center gap-1 bg-white p-1 rounded-xl border border-gray-200 shadow-sm w-full sm:w-auto">
+                          <div className="flex items-center justify-center gap-1.5 bg-white p-1.5 rounded-xl border border-gray-200 shadow-sm w-full sm:w-auto">
 
-                            <input
-
-                              type="date"
-
-                              value={selectedDate}
-
-                              onChange={(e) => {
-
-                                const val = e.target.value;
-
-                                setSelectedDate(val);
-
-                                if (selectedEndDate < val) setSelectedEndDate(val);
-
-                              }}
-
-                              max={new Date(new Date().getTime() + (5.5 * 60 * 60 * 1000)).toISOString().split('T')[0]}
-
-                              className="h-8 sm:h-9 px-2 text-xs font-bold text-gray-700 bg-transparent focus:outline-none cursor-pointer"
-
-                              title="Start Date"
-
-                            />
+                            <label className="relative flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 border border-gray-200/80 cursor-pointer transition-colors">
+                              <svg className="w-3.5 h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                              </svg>
+                              <input
+                                type="date"
+                                value={selectedDate}
+                                style={{ colorScheme: "light" }}
+                                onClick={(e) => {
+                                  try {
+                                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                                  } catch {}
+                                }}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setSelectedDate(val);
+                                  if (selectedEndDate < val) setSelectedEndDate(val);
+                                }}
+                                max={new Date(new Date().getTime() + (5.5 * 60 * 60 * 1000)).toISOString().split('T')[0]}
+                                className="h-7 sm:h-8 text-xs font-bold text-gray-800 bg-transparent focus:outline-none cursor-pointer"
+                                title="Start Date"
+                              />
+                            </label>
 
                             <span className="text-xs font-bold text-gray-400 px-0.5">to</span>
 
-                            <input
-
-                              type="date"
-
-                              value={selectedEndDate}
-
-                              min={selectedDate}
-
-                              max={new Date(new Date().getTime() + (5.5 * 60 * 60 * 1000)).toISOString().split('T')[0]}
-
-                              onChange={(e) => setSelectedEndDate(e.target.value)}
-
-                              className="h-8 sm:h-9 px-2 text-xs font-bold text-gray-700 bg-transparent focus:outline-none cursor-pointer"
-
-                              title="End Date"
-
-                            />
+                            <label className="relative flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 border border-gray-200/80 cursor-pointer transition-colors">
+                              <svg className="w-3.5 h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                              </svg>
+                              <input
+                                type="date"
+                                value={selectedEndDate}
+                                style={{ colorScheme: "light" }}
+                                min={selectedDate}
+                                max={new Date(new Date().getTime() + (5.5 * 60 * 60 * 1000)).toISOString().split('T')[0]}
+                                onClick={(e) => {
+                                  try {
+                                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                                  } catch {}
+                                }}
+                                onChange={(e) => setSelectedEndDate(e.target.value)}
+                                className="h-7 sm:h-8 text-xs font-bold text-gray-800 bg-transparent focus:outline-none cursor-pointer"
+                                title="End Date"
+                              />
+                            </label>
 
                           </div>
 
@@ -1648,17 +1651,23 @@ export default function AdminAttendanceTab({
 
                             <label className="block text-[8px] md:text-[10px] font-black text-gray-400 tracking-normal mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">From date</label>
 
-                            <input
-
-                              type="date"
-
-                              value={attendanceHistoryStartDate}
-
-                              onChange={e => setAttendanceHistoryStartDate(e.target.value)}
-
-                              className="w-full h-9 md:h-11 px-1.5 md:px-3 rounded-xl border border-gray-200 font-bold text-[10px] md:text-xs focus:border-blue-500 outline-none"
-
-                            />
+                            <label className="w-full h-9 md:h-11 px-2 md:px-3 rounded-xl border border-gray-200 bg-slate-50 hover:bg-blue-50/70 focus-within:border-blue-500 flex items-center gap-1.5 cursor-pointer transition-colors">
+                              <svg className="w-3.5 h-3.5 md:w-4 md:h-4 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                              </svg>
+                              <input
+                                type="date"
+                                value={attendanceHistoryStartDate}
+                                style={{ colorScheme: "light" }}
+                                onClick={(e) => {
+                                  try {
+                                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                                  } catch {}
+                                }}
+                                onChange={e => setAttendanceHistoryStartDate(e.target.value)}
+                                className="w-full h-full font-bold text-[10px] md:text-xs text-gray-800 bg-transparent outline-none cursor-pointer"
+                              />
+                            </label>
 
                           </div>
 
@@ -1666,17 +1675,23 @@ export default function AdminAttendanceTab({
 
                             <label className="block text-[8px] md:text-[10px] font-black text-gray-400 tracking-normal mb-1 md:mb-1.5 px-0.5 md:px-1 truncate">To date</label>
 
-                            <input
-
-                              type="date"
-
-                              value={attendanceHistoryEndDate}
-
-                              onChange={e => setAttendanceHistoryEndDate(e.target.value)}
-
-                              className="w-full h-9 md:h-11 px-1.5 md:px-3 rounded-xl border border-gray-200 font-bold text-[10px] md:text-xs focus:border-blue-500 outline-none"
-
-                            />
+                            <label className="w-full h-9 md:h-11 px-2 md:px-3 rounded-xl border border-gray-200 bg-slate-50 hover:bg-blue-50/70 focus-within:border-blue-500 flex items-center gap-1.5 cursor-pointer transition-colors">
+                              <svg className="w-3.5 h-3.5 md:w-4 md:h-4 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                              </svg>
+                              <input
+                                type="date"
+                                value={attendanceHistoryEndDate}
+                                style={{ colorScheme: "light" }}
+                                onClick={(e) => {
+                                  try {
+                                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                                  } catch {}
+                                }}
+                                onChange={e => setAttendanceHistoryEndDate(e.target.value)}
+                                className="w-full h-full font-bold text-[10px] md:text-xs text-gray-800 bg-transparent outline-none cursor-pointer"
+                              />
+                            </label>
 
                           </div>
 

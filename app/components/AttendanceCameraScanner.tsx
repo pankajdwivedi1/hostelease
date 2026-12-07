@@ -37,7 +37,9 @@ interface AttendanceCameraScannerProps {
   onClose: () => void;
 }
 
-const MIN_MATCH_PERCENT = 85;
+const MIN_MATCH_PERCENT = 88;
+const BORDERLINE_MARGIN_DISTANCE = 0.34; // Above 91% match, allow even if duplicate test accounts exist
+const MIN_BORDERLINE_GAP = 0.02;
 const TRACK_INTERVAL_MS = 50;
 const MATCH_INTERVAL_MS = 240;
 const REPEAT_COOLDOWN_MS = 2000;
@@ -248,7 +250,8 @@ export default function AttendanceCameraScanner({
     // checkLivenessClient() automatically delegates to /api/biometrics/verify-live.
     initClientMiniFASNet().catch(() => false);
 
-    loadFaceApiModels(isDesktopDevice)
+    // Always load full 68-point landmarks (faceLandmark68Net) for accurate 1:N gallery matching
+    loadFaceApiModels(true)
       .then((faceOk) => {
         if (!active) return;
         if (faceOk) {
@@ -632,12 +635,16 @@ export default function AttendanceCameraScanner({
 
         let bestEntry: LocalGalleryEntry | null = null;
         let bestDistance = Infinity;
+        let secondBestDistance = Infinity;
 
         for (let i = 0; i < gallery.length; i++) {
           const dist = fastEuclideanDistance(liveVec, gallery[i].descriptor);
           if (dist < bestDistance) {
+            secondBestDistance = bestDistance;
             bestDistance = dist;
             bestEntry = gallery[i];
+          } else if (dist < secondBestDistance) {
+            secondBestDistance = dist;
           }
         }
 
@@ -648,6 +655,19 @@ export default function AttendanceCameraScanner({
           updateLiveFaceOverlay(tightBox, "#2563eb");
           setStatusTone("scanning");
           setStatusMessage(`Face not recognized (${matchPct}% < ${MIN_MATCH_PERCENT}%)`);
+          return;
+        }
+
+        // Borderline ambiguity guard: only reject close ties when match is borderline (88–90%)
+        if (
+          gallery.length > 1 &&
+          bestDistance > BORDERLINE_MARGIN_DISTANCE &&
+          secondBestDistance - bestDistance < MIN_BORDERLINE_GAP
+        ) {
+          consecutiveMatchRef.current = null;
+          updateLiveFaceOverlay(tightBox, "#2563eb");
+          setStatusTone("scanning");
+          setStatusMessage("Verifying identity — please move closer to camera");
           return;
         }
 
@@ -684,7 +704,7 @@ export default function AttendanceCameraScanner({
           return;
         }
 
-        // Matched >= 85% + Real Face Confirmed!
+        // Matched >= 88% + Real Face Confirmed!
         updateLiveFaceOverlay(tightBox, "#10b981");
 
         const nowMs = Date.now();
