@@ -43,6 +43,35 @@ export async function getFaceApi() {
     return faceapi;
 }
 
+let cpuFallbackApplied = false;
+
+/**
+ * Switch face-api's internal TensorFlow.js backend to CPU when WebGL is unavailable or fails
+ * (common on campus desktops with disabled hardware acceleration, legacy GPUs, or VDI).
+ */
+async function ensureFaceApiCpuFallback(fa: any): Promise<boolean> {
+    if (cpuFallbackApplied || !fa?.tf) return false;
+    try {
+        const currentBackend = typeof fa.tf.getBackend === 'function' ? fa.tf.getBackend() : null;
+        if (currentBackend === 'cpu') {
+            cpuFallbackApplied = true;
+            return false;
+        }
+        if (typeof fa.tf.setBackend === 'function') {
+            await fa.tf.setBackend('cpu');
+            if (typeof fa.tf.ready === 'function') {
+                await fa.tf.ready();
+            }
+            cpuFallbackApplied = true;
+            console.warn(`⚠️ [Face-API] Switched TensorFlow backend from "${currentBackend}" to "cpu" fallback`);
+            return true;
+        }
+    } catch (err) {
+        console.warn('⚠️ [Face-API] Failed to switch to CPU backend:', err);
+    }
+    return false;
+}
+
 let loadingPromiseLite: Promise<boolean> | null = null;
 let loadingPromisePro: Promise<boolean> | null = null;
 
@@ -87,7 +116,9 @@ export async function loadFaceApiModels(accurate: boolean = false): Promise<bool
                     if (fa.nets.ssdMobilenetv1?.isLoaded) {
                         await fa.detectAllFaces(warmupCanvas, new fa.SsdMobilenetv1Options({ minConfidence: 0.5 }));
                     }
-                } catch (_) {}
+                } catch (_) {
+                    await ensureFaceApiCpuFallback(fa);
+                }
 
                 liteModelsLoaded = true;
                 proModelsLoaded = true;
@@ -126,7 +157,9 @@ export async function loadFaceApiModels(accurate: boolean = false): Promise<bool
                     warmupCanvas.width = 128;
                     warmupCanvas.height = 128;
                     await fa.detectAllFaces(warmupCanvas, new fa.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
-                } catch (_) {}
+                } catch (_) {
+                    await ensureFaceApiCpuFallback(fa);
+                }
 
                 liteModelsLoaded = true;
                 console.log('✅ [Face-API] LITE Mobile models ready and pre-warmed in memory');
@@ -1004,15 +1037,26 @@ export async function detectFace(
 
         // Helper to execute detection pass with landmarks and optional descriptor extraction
         const runDetectorPass = async (detectorOptions: any): Promise<any[]> => {
-            try {
+            const execute = async (): Promise<any[]> => {
                 let task = fa.detectAllFaces(imageElement, detectorOptions);
                 if (withDescriptor) {
                     task = task.withFaceLandmarks(useTinyLandmarks).withFaceDescriptors();
                 }
                 const result = await task;
                 return Array.isArray(result) ? result : (result ? [result] : []);
+            };
+            try {
+                return await execute();
             } catch (err) {
                 console.warn('⚠️ [Face-API] Detector pass exception:', err);
+                const switched = await ensureFaceApiCpuFallback(fa);
+                if (switched) {
+                    try {
+                        return await execute();
+                    } catch (retryErr) {
+                        console.warn('⚠️ [Face-API] CPU fallback pass exception:', retryErr);
+                    }
+                }
                 return [];
             }
         };

@@ -152,6 +152,13 @@ export default function AttendanceCameraScanner({
   const tightRatioRef = useRef<TightRatio>(DEFAULT_TIGHT_RATIO);
   const lastFullMatchAtRef = useRef<number>(0);
 
+  const isDesktopDevice = useMemo(
+    () =>
+      typeof navigator !== "undefined" &&
+      !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent),
+    []
+  );
+
   // Sync presentStudentIds into fast ref (also clears removed IDs if unmarked)
   useEffect(() => {
     markedTodayIdsRef.current = new Set(
@@ -232,13 +239,17 @@ export default function AttendanceCameraScanner({
   const indexRef = useRef<LocalGalleryEntry[]>(localDescriptorIndex);
   indexRef.current = localDescriptorIndex;
 
-  // 3. Load face-api models + MiniFASNetV2 WASM locally once
+  // 3. Load face-api models (with desktop SSD fallback) + warm MiniFASNetV2 WASM non-blockingly
   useEffect(() => {
     let active = true;
     unlockSpeechAudio();
 
-    Promise.all([loadFaceApiModels(false), initClientMiniFASNet()])
-      .then(([faceOk]) => {
+    // Warm up MiniFASNetV2 WASM in background; if campus firewall blocks WASM,
+    // checkLivenessClient() automatically delegates to /api/biometrics/verify-live.
+    initClientMiniFASNet().catch(() => false);
+
+    loadFaceApiModels(isDesktopDevice)
+      .then((faceOk) => {
         if (!active) return;
         if (faceOk) {
           setModelsReady(true);
@@ -253,7 +264,7 @@ export default function AttendanceCameraScanner({
     return () => {
       active = false;
     };
-  }, []);
+  }, [isDesktopDevice]);
 
   // Keep status banner synced until both camera stream and local models are ready
   useEffect(() => {
@@ -306,14 +317,26 @@ export default function AttendanceCameraScanner({
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode,
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-          },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode,
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+            audio: false,
+          });
+        } catch (constraintErr: any) {
+          // External USB webcams on desktops can reject facingMode/resolution constraints
+          if (constraintErr?.name === "NotAllowedError" || constraintErr?.name === "PermissionDeniedError") {
+            throw constraintErr;
+          }
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        }
 
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -531,7 +554,10 @@ export default function AttendanceCameraScanner({
         const shouldRunFullMatch =
           now - lastFullMatchAtRef.current >= MATCH_INTERVAL_MS || !targetBoxRef.current;
 
-        const result = await detectFace(video, false, shouldRunFullMatch);
+        let result = await detectFace(video, false, shouldRunFullMatch);
+        if (!result && isDesktopDevice && active) {
+          result = await detectFace(video, true, shouldRunFullMatch);
+        }
         if (!active) return;
 
         if (!result || !result.detection?.box) {
@@ -705,7 +731,7 @@ export default function AttendanceCameraScanner({
         loopTimerRef.current = null;
       }
     };
-  }, [modelsReady, cameraError, updateLiveFaceOverlay, persistMatchedAttendance]);
+  }, [modelsReady, cameraError, isDesktopDevice, updateLiveFaceOverlay, persistMatchedAttendance]);
 
   const badgeColors: Record<typeof statusTone, string> = {
     idle: "bg-slate-100 text-slate-700 border-slate-200",

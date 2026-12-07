@@ -4,6 +4,7 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import Barcode from "react-barcode";
 import VideoCallButton from "@/components/video-call/VideoCallButton";
+import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 
 function getInitials(name: string): string {
   if (!name) return "ST";
@@ -11,13 +12,9 @@ function getInitials(name: string): string {
 }
 
 function formatDate(date: any): string {
-  if (!date) return "N/A";
-  try {
-    const d = new Date(date);
-    return isNaN(d.getTime()) ? String(date) : d.toLocaleDateString("en-IN");
-  } catch {
-    return String(date);
-  }
+  if (!date || date === "N/A") return "N/A";
+  const formatted = formatDateDDMMYYYY(date);
+  return formatted || String(date);
 }
 
 export interface StudentProfileViewProps {

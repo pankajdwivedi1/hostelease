@@ -2,15 +2,12 @@
 
 import React from "react";
 import VideoCallButton from "@/components/video-call/VideoCallButton";
+import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 
 function formatDate(date: any): string {
-  if (!date) return "N/A";
-  try {
-    const d = new Date(date);
-    return isNaN(d.getTime()) ? String(date) : d.toLocaleDateString("en-IN");
-  } catch {
-    return String(date);
-  }
+  if (!date || date === "N/A") return "N/A";
+  const formatted = formatDateDDMMYYYY(date);
+  return formatted || String(date);
 }
 
 export interface StudentHomeInfoSectionProps {

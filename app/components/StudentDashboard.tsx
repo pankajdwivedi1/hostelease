@@ -1827,6 +1827,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     const [isLocationsLoading, setIsLocationsLoading] = useState(false);
 
     const fetchHostelLocations = async (forceFresh = false) => {
+        let hasCachedLocs = false;
         try {
             if (!forceFresh && typeof window !== 'undefined') {
                 try {
@@ -1837,13 +1838,13 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             if (Array.isArray(parsed.locs) && parsed.locs.length > 0) {
                                 setHostelLocations(parsed.locs);
                                 if (Array.isArray(parsed.hostels)) setServerHostelConfigs(parsed.hostels);
-                                return;
+                                hasCachedLocs = true;
                             }
                         }
                     }
                 } catch {}
             }
-            setIsLocationsLoading(true);
+            if (!hasCachedLocs) setIsLocationsLoading(true);
             const [locRes, hostelsRes] = await Promise.allSettled([
                 fetch(`/api/admin/locations${getTenantParam()}`, { cache: "no-store" }),
                 fetch(`/api/hostels`, { cache: "no-store" })
@@ -1877,13 +1878,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 };
             });
 
-            setHostelLocations(merged);
-            if (typeof window !== 'undefined') {
-                try { localStorage.setItem("cached_hostel_locs_v1", JSON.stringify({ locs: merged, hostels: serverHostels, ts: Date.now() })); } catch {}
+            if (merged.length > 0 || !hasCachedLocs) {
+                setHostelLocations(merged);
+                if (typeof window !== 'undefined') {
+                    try { localStorage.setItem("cached_hostel_locs_v1", JSON.stringify({ locs: merged, hostels: serverHostels, ts: Date.now() })); } catch {}
+                }
             }
         } catch (error) {
             console.warn("Hostel locations are temporarily unavailable:", error);
-            setHostelLocations([]);
+            if (!hasCachedLocs) setHostelLocations([]);
         } finally {
             setIsLocationsLoading(false);
         }
@@ -4593,11 +4596,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             <div className="flex items-start justify-between gap-3 sm:gap-4 mb-2 sm:mb-6">
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center flex-wrap gap-2 sm:gap-3 mb-1">
-                                        <h1 className="text-xl md:text-3xl font-bold text-gray-900 leading-tight">
+                                        <h1 className="text-[18px] md:text-[28px] font-bold text-gray-900 leading-tight">
                                             {isParentView ? (
                                                 <>Parent of <span className="text-blue-600">{studentProfile.name}</span></>
                                             ) : (
-                                                <>Hello, <span className="text-blue-600">{studentProfile.name.split(' ')[0]}!</span></>
+                                                <>Hi, <span className="text-blue-600">{studentProfile.name.split(' ')[0]}!</span></>
                                             )}
                                         </h1>
                                         <button
