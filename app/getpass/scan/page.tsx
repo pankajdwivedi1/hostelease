@@ -244,6 +244,7 @@ export default function StudentScannerPage() {
     //      with the real DOM node → we attach the stream immediately.
     //   This is the only approach that avoids all timing races.
     const [startingCamera, setStartingCamera] = useState(false);
+    const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
     const pendingStreamRef = useRef<MediaStream | null>(null);
     const hasStudentIdentity = Boolean(firebaseUID || studentName);
 
@@ -495,7 +496,8 @@ export default function StudentScannerPage() {
     }, [attachStream]);
 
     // ===================== Start Camera =====================
-    const startCamera = async () => {
+    const startCamera = async (overrideFacing?: "environment" | "user") => {
+        const targetFacing = overrideFacing ?? cameraFacing;
         if (startingCamera) return;
         setStartingCamera(true);
         processingRef.current = false;
@@ -511,10 +513,10 @@ export default function StudentScannerPage() {
             let stream: MediaStream;
             try {
                 stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                    video: { facingMode: { exact: targetFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
                 });
             } catch {
-                stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: targetFacing }, width: { ideal: 1280 }, height: { ideal: 720 } } }).catch(() => navigator.mediaDevices.getUserMedia({ video: true }));
             }
 
             streamRef.current = stream;
@@ -535,6 +537,25 @@ export default function StudentScannerPage() {
             setCameraReady(false);
         } finally {
             setStartingCamera(false);
+        }
+    };
+
+    const toggleCameraFacing = async () => {
+        if (startingCamera) return;
+        const nextFacing: "environment" | "user" = cameraFacing === "environment" ? "user" : "environment";
+        setCameraFacing(nextFacing);
+        if (scanning) {
+            if (streamRef.current) {
+                streamRef.current.getTracks().forEach((track) => track.stop());
+                streamRef.current = null;
+            }
+            if (scanIntervalRef.current) {
+                clearInterval(scanIntervalRef.current);
+                scanIntervalRef.current = null;
+            }
+            setCameraReady(false);
+            setZoomCaps(null);
+            await startCamera(nextFacing);
         }
     };
 
@@ -703,6 +724,31 @@ export default function StudentScannerPage() {
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    {scanning && (
+                        <button
+                            type="button"
+                            onClick={toggleCameraFacing}
+                            disabled={startingCamera}
+                            title={cameraFacing === "environment" ? "Switch to Front Camera" : "Switch to Back Camera"}
+                            style={{
+                                padding: "3px 9px",
+                                borderRadius: "6px",
+                                fontSize: "10px",
+                                fontWeight: "800",
+                                letterSpacing: "0.03em",
+                                backgroundColor: "rgba(59, 130, 246, 0.18)",
+                                color: "#93c5fd",
+                                border: "1px solid rgba(59, 130, 246, 0.35)",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                cursor: startingCamera ? "not-allowed" : "pointer",
+                                opacity: startingCamera ? 0.6 : 1,
+                            }}
+                        >
+                            {cameraFacing === "environment" ? "🔄 Front" : "🔄 Back"}
+                        </button>
+                    )}
                     <div style={{
                         padding: "3px 10px",
                         borderRadius: "6px",
@@ -731,7 +777,10 @@ export default function StudentScannerPage() {
                         <div style={styles.cameraContainer}>
                             <video
                                 ref={videoRefCallback}
-                                style={styles.video}
+                                style={{
+                                    ...styles.video,
+                                    transform: cameraFacing === "user" ? "scaleX(-1)" : undefined,
+                                }}
                                 playsInline
                                 muted
                                 autoPlay
@@ -793,7 +842,7 @@ export default function StudentScannerPage() {
                                     : "Scan the QR code at the gate to check back in"}
                             </p>
                             <button
-                                onClick={startCamera}
+                                onClick={() => startCamera()}
                                 style={{
                                     ...styles.scanButton,
                                     background: currentStatus === "in"
@@ -1215,6 +1264,7 @@ export default function StudentScannerPage() {
                                 color: "#9ca3af"
                             }}>
                                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    
                                     <span style={{ display: "flex", alignItems: "center", gap: "3px" }}>
                                         <span style={{ width: "5px", height: "5px", borderRadius: "50%", backgroundColor: "#a855f7", display: "inline-block" }} />
                                         Outing

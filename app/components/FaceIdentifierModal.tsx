@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { 
   X, 
   Camera, 
@@ -26,6 +26,7 @@ import {
 } from "@/lib/faceMatching";
 import { loadBiometricGalleryWithSync } from "@/lib/localFaceGallery";
 import { initClientMiniFASNet, checkLivenessClient } from "@/lib/clientMiniFASNet";
+import { fastEuclideanDistance, normalizeDescriptorVector } from "@/lib/attendanceCameraPad";
 
 interface IdentifiedStudent {
   id: string;
@@ -519,8 +520,18 @@ export default function FaceIdentifierModal({
   const faceLockStartTimeRef = useRef<number | null>(null);
   const lastFaceSeenTimeRef = useRef<number>(0);
   const lastInferenceTimeRef = useRef<number>(0);
+  const lastFullMatchAtRef = useRef<number>(0);
+  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [gallery, setGallery] = useState<IdentifiedStudent[]>([]);
+  const indexedGallery = useMemo(() => {
+    const list: { student: IdentifiedStudent; vec: Float32Array }[] = [];
+    for (let i = 0; i < gallery.length; i++) {
+      const vec = normalizeDescriptorVector(gallery[i]?.faceDescriptor);
+      if (vec) list.push({ student: gallery[i], vec });
+    }
+    return list;
+  }, [gallery]);
   const [isLoadingGallery, setIsLoadingGallery] = useState(false);
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -603,16 +614,12 @@ export default function FaceIdentifierModal({
     setSpoofWarning(null);
     setActiveFaceBox(null);
 
-    // Give Android/mobile hardware camera driver 100ms to cleanly release sensor
-    await new Promise((resolve) => setTimeout(resolve, 100));
-
     try {
-      const isMobile = typeof navigator !== "undefined" && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
       const constraints: MediaStreamConstraints = {
         video: {
           facingMode: { ideal: facingMode },
-          width: isMobile ? { ideal: 640, max: 1280 } : { ideal: 1280, max: 1920 },
-          height: isMobile ? { ideal: 480, max: 720 } : { ideal: 720, max: 1080 }
+          width: { ideal: 640 },
+          height: { ideal: 480 }
         },
         audio: false
       };
@@ -707,10 +714,9 @@ export default function FaceIdentifierModal({
         return;
       }
 
-      // ⚡ Mobile-optimized frame throttling: Run AI inference every ~100ms on mobile (10 FPS)
-      // Keeps phone cool, responsive, and completely lag-free while preserving 100% 1:N biometric accuracy.
+      // ⚡ Two-tier frame pacing: smooth 50ms box tracking, full 128D recognition every 160ms (immediate on first face)
       const now = Date.now();
-      const throttleMs = typeof navigator !== "undefined" && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 100 : 35;
+      const throttleMs = 50;
       if (now - lastInferenceTimeRef.current < throttleMs) {
         animFrameRef.current = requestAnimationFrame(processFrame);
         return;
@@ -727,9 +733,11 @@ export default function FaceIdentifierModal({
           return;
         }
 
-        const detection = await detectFace(video, false, true);
+        const shouldRunFullMatch =
+          now - lastFullMatchAtRef.current >= 160 || faceLockStartTimeRef.current === null;
+        const detection = await detectFace(video, false, shouldRunFullMatch);
 
-        if (!detection || !detection.descriptor) {
+        if (!detection || (shouldRunFullMatch && !detection.descriptor)) {
           if (Date.now() - lastFaceSeenTimeRef.current > 1500) {
             faceLockStartTimeRef.current = null;
             setUnrecognizedWarning(null);
@@ -749,7 +757,7 @@ export default function FaceIdentifierModal({
         // 🛡️ CHECK 1: Detection Confidence Score (Accept valid human face >= 0.35)
         if (detectionScore < 0.35 || !rawBox || rawBox.width < 40 || rawBox.height < 40) {
           setDistanceStatus(null);
-          setScanStatus(gallery.length === 0 ? "Syncing biometric database..." : "Looking for student face...");
+          setScanStatus(indexedGallery.length === 0 ? "Syncing biometric database..." : "Looking for student face...");
           setActiveFaceBox(null);
           consecutiveMatchRef.current = { studentId: null, count: 0 };
           isDetecting = false;
@@ -788,6 +796,14 @@ export default function FaceIdentifierModal({
         setSpoofWarning(null);
         setIsScanning(true);
 
+        if (!shouldRunFullMatch || !detection.descriptor) {
+          isDetecting = false;
+          animFrameRef.current = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        lastFullMatchAtRef.current = now;
+
         lastFaceSeenTimeRef.current = Date.now();
         if (faceLockStartTimeRef.current === null) {
           faceLockStartTimeRef.current = Date.now();
@@ -808,24 +824,24 @@ export default function FaceIdentifierModal({
           }
         }
 
-        const liveDescriptor = Array.from(detection.descriptor) as number[];
+        const liveVec = normalizeDescriptorVector(detection.descriptor);
 
         let bestMatch: IdentifiedStudent | null = null;
         let minDistance = 999.0;
         let secondMinDistance = 999.0;
 
-        // ⚡ Perform instant in-memory 1:N Euclidean vector comparison across all students (< 1.5ms)
-        for (let i = 0; i < gallery.length; i++) {
-          const candidate = gallery[i];
-          if (!candidate.faceDescriptor || candidate.faceDescriptor.length === 0) continue;
-
-          const dist = euclideanDistance(liveDescriptor, candidate.faceDescriptor);
-          if (dist < minDistance) {
-            secondMinDistance = minDistance;
-            minDistance = dist;
-            bestMatch = candidate;
-          } else if (dist < secondMinDistance) {
-            secondMinDistance = dist;
+        // ⚡ Perform instant in-memory 1:N Float32Array Euclidean comparison (< 1ms)
+        if (liveVec) {
+          for (let i = 0; i < indexedGallery.length; i++) {
+            const entry = indexedGallery[i];
+            const dist = fastEuclideanDistance(liveVec, entry.vec);
+            if (dist < minDistance) {
+              secondMinDistance = minDistance;
+              minDistance = dist;
+              bestMatch = entry.student;
+            } else if (dist < secondMinDistance) {
+              secondMinDistance = dist;
+            }
           }
         }
 
@@ -842,9 +858,12 @@ export default function FaceIdentifierModal({
           const vw = video.videoWidth || 640;
           const vh = video.videoHeight || 480;
 
-          const offCanvas = document.createElement("canvas");
-          offCanvas.width = vw;
-          offCanvas.height = vh;
+          if (!offscreenCanvasRef.current) {
+            offscreenCanvasRef.current = document.createElement("canvas");
+          }
+          const offCanvas = offscreenCanvasRef.current;
+          if (offCanvas.width !== vw) offCanvas.width = vw;
+          if (offCanvas.height !== vh) offCanvas.height = vh;
           const ctx = offCanvas.getContext("2d", { willReadFrequently: true });
 
           if (ctx) {
@@ -945,7 +964,7 @@ export default function FaceIdentifierModal({
         animFrameRef.current = null;
       }
     };
-  }, [isCameraActive, matchedStudent, gallery, facingMode]);
+  }, [isCameraActive, matchedStudent, indexedGallery, facingMode]);
 
   const toggleCameraFacing = () => {
     if (isSwitchingCameraRef.current) return;
@@ -1036,8 +1055,8 @@ export default function FaceIdentifierModal({
 
         {/* Modal Body */}
         <div className="p-4 overflow-y-auto space-y-4">
-          {/* CAMERA VIEWFINDER - Clean 1:1 Square Size */}
-          <div className={`relative w-full aspect-square rounded-2xl overflow-hidden bg-black flex items-center justify-center border-2 transition-all ${
+          {/* CAMERA VIEWFINDER - Clean 1:1 Square Size (compact on desktop) */}
+          <div className={`relative w-full sm:max-w-[340px] mx-auto aspect-square rounded-2xl overflow-hidden bg-black flex items-center justify-center border-2 transition-all ${
             spoofWarning 
               ? "border-red-500 shadow-[0_0_20px_rgba(239,68,68,0.5)] animate-pulse" 
               : unrecognizedWarning

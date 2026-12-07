@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import FastAvatar from "@/app/components/FastAvatar";
 import { 
   CheckCircle2, 
@@ -19,6 +19,7 @@ import { loadPhoneDetector, detectMobilePhone } from "@/lib/objectDetection";
 import { loadBiometricGalleryWithSync, updateLocalStudentStatusInCache } from "@/lib/localFaceGallery";
 import { initClientMiniFASNet, checkLivenessClient } from "@/lib/clientMiniFASNet";
 import { playGateChime, playGateWarningBuzz, speakGateStatus, warmupGateVoices } from "@/lib/gatepassAudio";
+import { fastEuclideanDistance, normalizeDescriptorVector } from "@/lib/attendanceCameraPad";
 
 interface IdentifiedStudent {
     id: string;
@@ -479,6 +480,8 @@ export default function GateCameraScanner({
     const faceLockStartTimeRef = useRef<number | null>(null);
     const lastFaceSeenTimeRef = useRef<number>(0);
     const lastInferenceTimeRef = useRef<number>(0);
+    const lastFullMatchAtRef = useRef<number>(0);
+    const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
     const updateStandbyState = (newVal: boolean) => {
         isStandbyRef.current = newVal;
@@ -487,6 +490,14 @@ export default function GateCameraScanner({
 
     // States
     const [gallery, setGallery] = useState<IdentifiedStudent[]>([]);
+    const indexedGallery = useMemo(() => {
+        const list: { student: IdentifiedStudent; vec: Float32Array }[] = [];
+        for (let i = 0; i < gallery.length; i++) {
+            const vec = normalizeDescriptorVector(gallery[i]?.faceDescriptor);
+            if (vec) list.push({ student: gallery[i], vec });
+        }
+        return list;
+    }, [gallery]);
     const [isCameraActive, setIsCameraActive] = useState(false);
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [facingMode, setFacingMode] = useState<"environment" | "user">("user");
@@ -654,16 +665,12 @@ export default function GateCameraScanner({
         setSpoofWarning(null);
         setActiveFaceBox(null);
 
-        // Give mobile hardware camera driver 100ms to cleanly release sensor
-        await new Promise((resolve) => setTimeout(resolve, 100));
-
         try {
-            const isMobile = typeof navigator !== "undefined" && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
             const constraints: MediaStreamConstraints = {
                 video: {
                     facingMode: { ideal: facingMode },
-                    width: isMobile ? { ideal: 640, max: 1280 } : { ideal: 1280, max: 1920 },
-                    height: isMobile ? { ideal: 480, max: 720 } : { ideal: 720, max: 1080 },
+                    width: { ideal: 640 },
+                    height: { ideal: 480 },
                 },
                 audio: false,
             };
@@ -842,10 +849,9 @@ export default function GateCameraScanner({
                 return;
             }
 
-            // ⚡ Mobile-optimized frame throttling: Run AI inference every ~100ms on mobile (10 FPS)
-            // Keeps phone cool, responsive, and completely lag-free while preserving 100% 1:N biometric accuracy.
+            // ⚡ Two-tier frame pacing: smooth 50ms box tracking, full 128D recognition every 160ms (immediate on first face)
             const now = Date.now();
-            const throttleMs = typeof navigator !== "undefined" && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 100 : 35;
+            const throttleMs = 50;
             if (now - lastInferenceTimeRef.current < throttleMs) {
                 animFrameRef.current = requestAnimationFrame(processFrame);
                 return;
@@ -870,10 +876,12 @@ export default function GateCameraScanner({
                     updateStandbyState(true);
                 }
 
-                // ⚡ Instant Face Detection & 128-D Descriptors
-                const detection = await detectFace(video, false, true);
+                // ⚡ Instant Face Detection & paced 128-D Descriptors
+                const shouldRunFullMatch =
+                    now - lastFullMatchAtRef.current >= 160 || faceLockStartTimeRef.current === null;
+                const detection = await detectFace(video, false, shouldRunFullMatch);
 
-                if (!detection || !detection.descriptor) {
+                if (!detection || (shouldRunFullMatch && !detection.descriptor)) {
                     if (Date.now() - lastFaceSeenTimeRef.current > 1500) {
                         faceLockStartTimeRef.current = null;
                         setUnrecognizedWarning(null);
@@ -935,9 +943,17 @@ export default function GateCameraScanner({
                 const isMirrored = facingMode === "user";
                 const displayBox = calculateDisplayBox(tightBox, video, isMirrored);
 
-                // Update box on screen in real time at 60 FPS
+                // Update box on screen in real time
                 setActiveFaceBox(displayBox);
                 setSpoofWarning(null);
+
+                if (!shouldRunFullMatch || !detection.descriptor) {
+                    isDetecting = false;
+                    animFrameRef.current = requestAnimationFrame(processFrame);
+                    return;
+                }
+
+                lastFullMatchAtRef.current = now;
 
                 lastFaceSeenTimeRef.current = Date.now();
                 if (faceLockStartTimeRef.current === null) {
@@ -959,24 +975,24 @@ export default function GateCameraScanner({
                     }
                 }
 
-                const liveDescriptor = Array.from(detection.descriptor) as number[];
+                const liveVec = normalizeDescriptorVector(detection.descriptor);
 
                 let bestMatch: IdentifiedStudent | null = null;
                 let minDistance = 999.0;
                 let secondMinDistance = 999.0;
 
-                // ⚡ Instant In-Memory 1:N Euclidean vector comparison across all students (< 1.5ms)
-                for (let i = 0; i < gallery.length; i++) {
-                    const candidate = gallery[i];
-                    if (!candidate.faceDescriptor || candidate.faceDescriptor.length === 0) continue;
-
-                    const dist = euclideanDistance(liveDescriptor, candidate.faceDescriptor);
-                    if (dist < minDistance) {
-                        secondMinDistance = minDistance;
-                        minDistance = dist;
-                        bestMatch = candidate;
-                    } else if (dist < secondMinDistance) {
-                        secondMinDistance = dist;
+                // ⚡ Instant In-Memory 1:N Float32Array Euclidean comparison (< 1ms)
+                if (liveVec) {
+                    for (let i = 0; i < indexedGallery.length; i++) {
+                        const entry = indexedGallery[i];
+                        const dist = fastEuclideanDistance(liveVec, entry.vec);
+                        if (dist < minDistance) {
+                            secondMinDistance = minDistance;
+                            minDistance = dist;
+                            bestMatch = entry.student;
+                        } else if (dist < secondMinDistance) {
+                            secondMinDistance = dist;
+                        }
                     }
                 }
 
@@ -993,9 +1009,12 @@ export default function GateCameraScanner({
                     const vw = video.videoWidth || 640;
                     const vh = video.videoHeight || 480;
 
-                    const offCanvas = document.createElement("canvas");
-                    offCanvas.width = vw;
-                    offCanvas.height = vh;
+                    if (!offscreenCanvasRef.current) {
+                        offscreenCanvasRef.current = document.createElement("canvas");
+                    }
+                    const offCanvas = offscreenCanvasRef.current;
+                    if (offCanvas.width !== vw) offCanvas.width = vw;
+                    if (offCanvas.height !== vh) offCanvas.height = vh;
                     const ctx = offCanvas.getContext("2d", { willReadFrequently: true });
 
                     if (ctx) {
@@ -1130,7 +1149,7 @@ export default function GateCameraScanner({
                 animFrameRef.current = null;
             }
         };
-    }, [isCameraActive, gallery, facingMode, standbyMinutes, cooldownMinutes]);
+    }, [isCameraActive, indexedGallery, facingMode, standbyMinutes, cooldownMinutes]);
 
     return (
         <div className={`relative w-full h-full aspect-square rounded-2xl md:rounded-[28px] overflow-hidden bg-black flex items-center justify-center border-2 md:border-[4px] transition-all shadow-2xl ${

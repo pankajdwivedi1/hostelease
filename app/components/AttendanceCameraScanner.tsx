@@ -136,9 +136,10 @@ export default function AttendanceCameraScanner({
 
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [modelsReady, setModelsReady] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string>("");
   const [statusTone, setStatusTone] = useState<"idle" | "scanning" | "matched" | "already" | "spoof">("idle");
-  const [statusMessage, setStatusMessage] = useState<string>("Initializing local face & liveness models...");
+  const [statusMessage, setStatusMessage] = useState<string>("Initializing camera & face models...");
   const [galleryStudents, setGalleryStudents] = useState<any[]>([]);
   const [lastMatchedBadge, setLastMatchedBadge] = useState<{ name: string; room: string; pct: number } | null>(null);
 
@@ -241,8 +242,6 @@ export default function AttendanceCameraScanner({
         if (!active) return;
         if (faceOk) {
           setModelsReady(true);
-          setStatusTone("scanning");
-          setStatusMessage("Ready — ask student to stand in front of camera");
         } else {
           setCameraError("Could not load local face detection models. Please refresh and try again.");
         }
@@ -255,6 +254,24 @@ export default function AttendanceCameraScanner({
       active = false;
     };
   }, []);
+
+  // Keep status banner synced until both camera stream and local models are ready
+  useEffect(() => {
+    if (cameraError) return;
+    if (!modelsReady && !cameraReady) {
+      setStatusTone("idle");
+      setStatusMessage("Initializing camera & face models...");
+    } else if (!cameraReady) {
+      setStatusTone("idle");
+      setStatusMessage("Initializing camera...");
+    } else if (!modelsReady) {
+      setStatusTone("idle");
+      setStatusMessage("Initializing local face & liveness models...");
+    } else {
+      setStatusTone("scanning");
+      setStatusMessage("Ready — ask student to stand in front of camera");
+    }
+  }, [modelsReady, cameraReady, cameraError]);
 
   // 4. Start & switch local device camera stream
   const stopCameraStream = useCallback(() => {
@@ -279,6 +296,7 @@ export default function AttendanceCameraScanner({
     let cancelled = false;
 
     const startCamera = async () => {
+      setCameraReady(false);
       stopCameraStream();
       setCameraError("");
 
@@ -306,6 +324,9 @@ export default function AttendanceCameraScanner({
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => {});
+          if (!cancelled && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
+            setCameraReady(true);
+          }
         }
       } catch (err: any) {
         if (!cancelled) {
@@ -734,14 +755,37 @@ export default function AttendanceCameraScanner({
             {cameraError}
           </div>
         ) : (
-          <div className="relative mx-auto w-full max-w-md aspect-[4/3] bg-black rounded-xl overflow-hidden border border-gray-200">
+          <div className="relative mx-auto w-full max-w-md aspect-[4/3] bg-slate-900 rounded-xl overflow-hidden border border-gray-200">
             <video
               ref={videoRef}
               autoPlay
               playsInline
               muted
-              className={`w-full h-full object-cover ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
+              onLoadedData={() => {
+                if (videoRef.current && videoRef.current.videoWidth > 0) {
+                  setCameraReady(true);
+                }
+              }}
+              onPlaying={() => {
+                if (videoRef.current && videoRef.current.videoWidth > 0) {
+                  setCameraReady(true);
+                }
+              }}
+              className={`w-full h-full object-cover transition-opacity duration-200 ${
+                cameraReady ? "opacity-100" : "opacity-0"
+              } ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
             />
+            {!cameraReady && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-slate-900/95 text-slate-200 px-4 text-center pointer-events-none">
+                <div className="h-8 w-8 rounded-full border-2 border-slate-600 border-t-blue-400 animate-spin" />
+                <p className="text-xs sm:text-sm font-semibold tracking-tight">
+                  Initializing camera...
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {modelsReady ? "Starting video stream" : "Loading face & liveness models"}
+                </p>
+              </div>
+            )}
             <canvas
               ref={overlayCanvasRef}
               className={`absolute inset-0 w-full h-full pointer-events-none ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
