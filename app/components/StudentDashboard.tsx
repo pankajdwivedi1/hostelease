@@ -14,6 +14,8 @@ import {
 } from "@/lib/biometricVault";
 import { showToast, showConfirm } from "@/lib/toast";
 import { withClientTenantParam } from "@/lib/localFaceGallery";
+import { getSharedBootstrap } from "@/lib/clientBootstrap";
+import { getSharedStudentSync } from "@/lib/clientStudentSync";
 import StudentAttendanceActionSection from "./StudentAttendanceActionSection";
 import StudentLatestStatusCard from "./StudentLatestStatusCard";
 import StudentHomeInfoSection from "./StudentHomeInfoSection";
@@ -336,14 +338,14 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             const cachedLogo = localStorage.getItem("lastTenantLogo") || localStorage.getItem("tenantLogo");
             if (cachedLogo) setTenantLogo(cachedLogo);
         }
-        fetch(`/api/tenant/config${getTenantParam()}`, { cache: 'no-store' })
-            .then(res => res.ok ? res.json() : null)
-            .then(data => {
-                if (data?.logo) {
-                    setTenantLogo(data.logo);
+        getSharedBootstrap(tenantFromUrl || undefined)
+            .then(boot => {
+                const logo = boot?.tenant?.logo;
+                if (logo) {
+                    setTenantLogo(logo);
                     if (typeof window !== 'undefined') {
                         try {
-                            localStorage.setItem("lastTenantLogo", data.logo);
+                            localStorage.setItem("lastTenantLogo", logo);
                         } catch (e) {}
                     }
                 }
@@ -379,7 +381,12 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     // 📶 Auto-check Campus WiFi network status (live check on mount, tab focus & network change)
     useEffect(() => {
         let isCancelled = false;
-        const checkNetwork = async () => {
+        const checkNetwork = async (useSharedSync = false) => {
+            // Skip initial mount network check if student is configured for GPS-only mode
+            const attMode = studentProfile?.attendanceMode;
+            if (useSharedSync && (attMode === 'gps-only' || attMode === 'gps')) {
+                return;
+            }
             // Hydrate from sessionStorage immediately to avoid UI flicker, then always verify live
             if (typeof window !== 'undefined') {
                 try {
@@ -396,10 +403,42 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
             try {
                 const tenantParam = getTenantParam();
-                // 1. Direct server check (force fresh validation)
-                const res = await fetch(`/api/check-network${tenantParam}`, { cache: 'no-store' });
-                if (res.ok) {
-                    const data = await res.json();
+                // 1. Direct server check (coalesce into /api/student/sync on mount when studentId is known)
+                let serverIp: string | null = null;
+                let data: any = null;
+                const sId = studentProfile?._id || (studentProfile as any)?.id;
+                if (useSharedSync && sId) {
+                    const tenantSlugVal = getTenantParam(false).replace(/^&tenant=/, "");
+                    const syncData = await getSharedStudentSync(
+                        {
+                            studentId: String(sId),
+                            firebaseUID: studentProfile?.firebaseUID || (studentProfile as any)?.firebaseUid,
+                            registrationId: studentProfile?.registrationId,
+                            email: studentProfile?.email,
+                            hostelName: studentProfile?.hostelName,
+                            tenant: tenantSlugVal ? decodeURIComponent(tenantSlugVal) : undefined,
+                            updatedAt: studentProfile?.updatedAt,
+                            versionCheck: Boolean(studentProfile?.updatedAt),
+                        },
+                        {
+                            'x-user-type': 'student',
+                            ...(studentProfile?.email ? { 'x-student-email': studentProfile.email } : {}),
+                            'x-student-id': String(sId),
+                            ...(studentProfile?.registrationId ? { 'x-registration-id': String(studentProfile.registrationId) } : {}),
+                        }
+                    );
+                    if (syncData?.network?.ok) {
+                        data = syncData.network.data;
+                    }
+                }
+                if (!data) {
+                    const res = await fetch(`/api/check-network${tenantParam}`, { cache: 'no-store' });
+                    if (res.ok) {
+                        data = await res.json();
+                    }
+                }
+                if (data) {
+                    serverIp = data?.ip || null;
                     if (data.success && data.isWhitelisted) {
                         if (!isCancelled) {
                             setIsOnCampusWifi(true);
@@ -410,12 +449,12 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     }
                 }
 
-                // 2. Client-side public IP resolution fallback (guarantees matching live ISP public IP)
+                // 2. Client-side public IP resolution fallback (only re-query server if ipify IP differs from server-detected IP)
                 try {
                     const ipRes = await fetch("https://api.ipify.org?format=json");
                     const ipData = await ipRes.json();
                     const clientIp = ipData?.ip;
-                    if (clientIp) {
+                    if (clientIp && clientIp !== serverIp) {
                         const verifyRes = await fetch(`/api/check-network?ip=${encodeURIComponent(clientIp)}${getTenantParam(false)}`, { cache: 'no-store' });
                         if (verifyRes.ok) {
                             const verifyData = await verifyRes.json();
@@ -442,17 +481,27 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             }
         };
 
-        checkNetwork();
+        let lastCheckAt = Date.now();
+        checkNetwork(true);
         const handleVisibility = () => {
-            if (document.visibilityState === "visible") checkNetwork();
+            if (document.visibilityState === "visible" && Date.now() - lastCheckAt > 15000) {
+                lastCheckAt = Date.now();
+                checkNetwork(false);
+            }
         };
-        window.addEventListener("online", checkNetwork);
-        window.addEventListener("offline", checkNetwork);
+        const handleOnline = () => {
+            checkNetwork(false);
+        };
+        const handleOffline = () => {
+            if (!isCancelled) setIsOnCampusWifi(false);
+        };
+        window.addEventListener("online", handleOnline);
+        window.addEventListener("offline", handleOffline);
         document.addEventListener("visibilitychange", handleVisibility);
         return () => {
             isCancelled = true;
-            window.removeEventListener("online", checkNetwork);
-            window.removeEventListener("offline", checkNetwork);
+            window.removeEventListener("online", handleOnline);
+            window.removeEventListener("offline", handleOffline);
             document.removeEventListener("visibilitychange", handleVisibility);
         };
     }, [studentProfile?._id, studentProfile?.collegeName, (studentProfile as any)?.tenantId, tenantFromUrl]);
@@ -549,18 +598,36 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     return;
                 }
             }
-            const res = await fetch(`/api/student/profile-blockers?studentId=${studentId}${getTenantParam(false)}`, {
-                cache: 'no-store',
-                headers: { 
-                    'Cache-Control': 'no-cache, no-store, must-revalidate',
-                    'x-user-type': 'student',
-                    'x-student-id': String(studentId || ''),
-                    'x-student-email': String(currentProfile.email || '').toLowerCase().trim(),
-                    'x-registration-id': String(currentProfile.registrationId || '').toUpperCase().trim(),
-                }
-            });
-            if (!res.ok) throw new Error('Failed to check profile blockers');
-            const data = await res.json();
+            const reqHeaders = {
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'x-user-type': 'student',
+                'x-student-id': String(studentId || ''),
+                'x-student-email': String(currentProfile.email || '').toLowerCase().trim(),
+                'x-registration-id': String(currentProfile.registrationId || '').toUpperCase().trim(),
+            };
+            const tenantSlugVal = getTenantParam(false).replace(/^&tenant=/, "");
+            const syncData = await getSharedStudentSync(
+                {
+                    studentId: String(studentId),
+                    firebaseUID: currentProfile?.firebaseUID || (currentProfile as any)?.firebaseUid,
+                    registrationId: currentProfile?.registrationId,
+                    email: currentProfile?.email,
+                    hostelName: currentProfile?.hostelName,
+                    tenant: tenantSlugVal ? decodeURIComponent(tenantSlugVal) : undefined,
+                    updatedAt: currentProfile?.updatedAt,
+                    versionCheck: Boolean(currentProfile?.updatedAt),
+                },
+                reqHeaders
+            );
+            let data: any = syncData?.blockers?.ok ? syncData.blockers.data : null;
+            if (!data) {
+                const res = await fetch(`/api/student/profile-blockers?studentId=${studentId}${getTenantParam(false)}`, {
+                    cache: 'no-store',
+                    headers: reqHeaders
+                });
+                if (!res.ok) throw new Error('Failed to check profile blockers');
+                data = await res.json();
+            }
 
             if (data.hasBlockers && Array.isArray(data.missingFields) && data.missingFields.length > 0) {
                 console.log(`[FieldEnforcement] Enforced student ${currentProfile.registrationId} has ${data.missingFields.length} active blockers`);
@@ -1197,13 +1264,10 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 } catch {}
             }
 
-            // ⚡ FRESH BACKGROUND NETWORK FETCH: Always sync latest settings from DB on refresh & startup
-            const res = await fetch(`/api/admin/settings${getTenantParam()}${isManualPull ? `&_t=${Date.now()}` : ''}`, {
-                cache: 'no-store'
-            });
-
-            if (!res.ok) return;
-            const data = await res.json();
+            // ⚡ FRESH BACKGROUND NETWORK FETCH: Always sync latest settings from DB via shared live bootstrap
+            const boot = await getSharedBootstrap(tenantFromUrl || undefined, isManualPull);
+            const data = boot?.settings;
+            if (!boot?.success || !data) return;
             if (data.success) {
                 settingsCacheRef.current = { data, ts: Date.now() };
                 if (typeof window !== 'undefined') {
@@ -1309,19 +1373,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             const regId = studentProfile?.registrationId;
             const email = studentProfile?.email;
             const syncPromises: Promise<any>[] = [
-                fetchSystemSettings(isManualPull),
-                fetchStudentNotifications()
+                fetchSystemSettings(isManualPull)
             ];
 
             if (currentStudentId || regId || email) {
-                // 1. Profile Sync (Instant full DB sync on manual pull; conditional Zero-KB sync on background resume)
                 const fbUid = studentProfile?.firebaseUID || (studentProfile as any)?.firebaseUid;
-                const queryParts: string[] = [];
-                if (fbUid) queryParts.push(`firebaseUID=${encodeURIComponent(fbUid)}`);
-                if (currentStudentId) queryParts.push(`studentId=${encodeURIComponent(currentStudentId)}`);
-                if (regId) queryParts.push(`registrationId=${encodeURIComponent(regId)}`);
-                if (email) queryParts.push(`email=${encodeURIComponent(email)}`);
-                const queryParam = queryParts.join("&");
                 const cachedUpdatedAt = studentProfile?.updatedAt || "";
                 const sDynCurrent = studentProfile?.dynamicFields;
                 const cachedFlag = Boolean(
@@ -1330,132 +1386,129 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         sDynCurrent.dynamicFields?.requiresFaceRecapture
                     ) || (studentProfile as any)?.requiresFaceRecapture
                 );
-                const versionCheckParam = (!isManualPull && cachedUpdatedAt) 
-                    ? `&versionCheck=true&updatedAt=${encodeURIComponent(cachedUpdatedAt)}&cachedRequiresFaceRecapture=${cachedFlag}` 
-                    : `&cachedRequiresFaceRecapture=${cachedFlag}`;
+                const tenantSlugVal = getTenantParam(false).replace(/^&tenant=/, "");
 
                 syncPromises.push(
-                    fetch(`/api/students?${queryParam}${versionCheckParam}${getTenantParam(false)}&_t=${Date.now()}`, { 
-                        cache: 'no-store',
-                        headers: { 'Cache-Control': 'no-cache, no-store', 'Pragma': 'no-cache' }
-                    })
-                        .then(r => {
-                            if (r.status === 404) {
-                                // ⚡ LIVE WIPE: Student was deleted on server -> purge local device cache & redirect!
+                    getSharedStudentSync(
+                        {
+                            studentId: currentStudentId ? String(currentStudentId) : undefined,
+                            firebaseUID: fbUid ? String(fbUid) : undefined,
+                            registrationId: regId ? String(regId) : undefined,
+                            email: email ? String(email) : undefined,
+                            hostelName: studentProfile?.hostelName || "",
+                            tenant: tenantSlugVal ? decodeURIComponent(tenantSlugVal) : undefined,
+                            updatedAt: cachedUpdatedAt || undefined,
+                            versionCheck: !isManualPull && Boolean(cachedUpdatedAt),
+                            cachedRequiresFaceRecapture: cachedFlag,
+                            cachedStartTime: attendanceWindow?.start,
+                            cachedEndTime: attendanceWindow?.end,
+                            cachedMarked: isAttendanceMarked,
+                            manualPull: isManualPull,
+                        },
+                        {
+                            'x-user-type': 'student',
+                            ...(studentProfile?.email ? { 'x-student-email': studentProfile.email } : {}),
+                            ...(currentStudentId ? { 'x-student-id': String(currentStudentId) } : {}),
+                            ...(studentProfile?.registrationId ? { 'x-registration-id': String(studentProfile.registrationId) } : {}),
+                        },
+                        true
+                    )
+                        .then(syncData => {
+                            if (!syncData?.success) return;
+
+                            // 1. Student profile sync
+                            const stuRes = syncData.student;
+                            if (stuRes?.status === 404) {
                                 localStorage.removeItem("cachedStudentData");
                                 localStorage.removeItem("userType");
                                 localStorage.removeItem("userEmail");
                                 localStorage.removeItem("studentEmail");
                                 localStorage.removeItem("studentStatus");
                                 window.location.href = "/onboarding";
-                                return null;
-                            }
-                            return r.ok ? r.json() : null;
-                        })
-                        .then(fullData => {
-                            if (!fullData) return;
-                            if (fullData.notModified) {
-                                if (fullData.studentStatus || fullData.isProfileLocked !== undefined) {
-                                    setStudentProfile(prev => {
-                                        if (!prev) return prev;
-                                        const updated = {
-                                            ...prev,
-                                            ...(fullData.studentStatus ? { studentStatus: fullData.studentStatus, outingType: fullData.outingType } : {}),
-                                            ...(fullData.isProfileLocked !== undefined ? { isProfileLocked: fullData.isProfileLocked } : {})
-                                        };
-                                        try {
-                                            localStorage.setItem("cachedStudentData", JSON.stringify(updated));
-                                        } catch (e) {}
-                                        return updated;
-                                    });
-                                }
                                 return;
                             }
-                            if (fullData.student) {
-                                const fullStudentData = {
-                                    ...fullData.student,
-                                    studentStatus: fullData.student.studentStatus || "in",
-                                    outingType: fullData.student.outingType,
-                                    isProfileLocked: fullData.student.isProfileLocked !== undefined ? fullData.student.isProfileLocked : false
-                                };
-                                setStudentProfile(fullStudentData);
-                                if (!isParentView) {
-                                    const sDyn = fullStudentData.dynamicFields;
-                                    const isNowFlagged = Boolean(
-                                        sDyn && typeof sDyn === 'object' && (
-                                            sDyn.requiresFaceRecapture ||
-                                            sDyn.dynamicFields?.requiresFaceRecapture
-                                        ) || (fullStudentData as any)?.requiresFaceRecapture
-                                    );
-                                    setShowLiveFaceRecaptureModal(isNowFlagged);
+                            const fullData = stuRes?.ok ? stuRes.data : null;
+                            if (fullData) {
+                                if (fullData.notModified) {
+                                    if (fullData.studentStatus || fullData.isProfileLocked !== undefined) {
+                                        setStudentProfile(prev => {
+                                            if (!prev) return prev;
+                                            const updated = {
+                                                ...prev,
+                                                ...(fullData.studentStatus ? { studentStatus: fullData.studentStatus, outingType: fullData.outingType } : {}),
+                                                ...(fullData.isProfileLocked !== undefined ? { isProfileLocked: fullData.isProfileLocked } : {})
+                                            };
+                                            try { localStorage.setItem("cachedStudentData", JSON.stringify(updated)); } catch (e) {}
+                                            return updated;
+                                        });
+                                    }
+                                } else if (fullData.student) {
+                                    const fullStudentData = {
+                                        ...fullData.student,
+                                        studentStatus: fullData.student.studentStatus || "in",
+                                        outingType: fullData.student.outingType,
+                                        isProfileLocked: fullData.student.isProfileLocked !== undefined ? fullData.student.isProfileLocked : false
+                                    };
+                                    setStudentProfile(fullStudentData);
+                                    if (!isParentView) {
+                                        const sDyn = fullStudentData.dynamicFields;
+                                        const isNowFlagged = Boolean(
+                                            sDyn && typeof sDyn === 'object' && (
+                                                sDyn.requiresFaceRecapture ||
+                                                sDyn.dynamicFields?.requiresFaceRecapture
+                                            ) || (fullStudentData as any)?.requiresFaceRecapture
+                                        );
+                                        setShowLiveFaceRecaptureModal(isNowFlagged);
+                                    }
+                                    try { localStorage.setItem("cachedStudentData", JSON.stringify(fullStudentData)); } catch (e) {}
                                 }
-                                try {
-                                    localStorage.setItem("cachedStudentData", JSON.stringify(fullStudentData));
-                                } catch (e) {}
                             }
-                        })
-                        .catch(err => console.warn("Background profile sync error:", err))
-                );
 
-                // 2. Permissions Sync (Always fresh from DB on refresh)
-                syncPromises.push(
-                    fetch(`/api/permissions?studentId=${encodeURIComponent(currentStudentId)}&light=true${getTenantParam(false)}&_t=${Date.now()}`, {
-                        cache: 'no-store',
-                        headers: {
-                            'Cache-Control': 'no-cache, no-store',
-                            'Pragma': 'no-cache',
-                            'x-user-type': 'student',
-                            ...(studentProfile?.email ? { 'x-student-email': studentProfile.email } : {}),
-                            ...(currentStudentId ? { 'x-student-id': String(currentStudentId) } : {}),
-                            ...(studentProfile?.registrationId ? { 'x-registration-id': String(studentProfile.registrationId) } : {})
-                        }
-                    })
-                        .then(r => (r.ok ? r.json() : null))
-                        .then(permData => {
-                            if (permData && permData.permissions && Array.isArray(permData.permissions)) {
+                            // 2. Permissions sync
+                            const permData = syncData.permissions?.ok ? syncData.permissions.data : null;
+                            if (permData?.permissions && Array.isArray(permData.permissions)) {
                                 setPermissions(permData.permissions);
-                                try {
-                                    localStorage.setItem("cachedStudentPermissions", JSON.stringify(permData.permissions));
-                                } catch (e) {}
+                                try { localStorage.setItem("cachedStudentPermissions", JSON.stringify(permData.permissions)); } catch (e) {}
+                            }
+
+                            // 3. Attendance sync
+                            const attData = syncData.attendance?.ok ? syncData.attendance.data : null;
+                            if (attData && !attData.notModified) {
+                                if (attData.marked !== undefined) setIsAttendanceMarked(!!attData.marked);
+                                if (attData.startTime && attData.endTime) setAttendanceWindow({ start: attData.startTime, end: attData.endTime });
+                            }
+
+                            // 4. Notifications sync
+                            const notifData = syncData.notifications?.ok ? syncData.notifications.data : null;
+                            if (notifData?.success && Array.isArray(notifData.notifications) && currentStudentId) {
+                                const currentDismissed = JSON.parse(localStorage.getItem("dismissed_notifs") || "[]");
+                                const showCounts = JSON.parse(localStorage.getItem("notif_show_counts") || "{}");
+                                const active = notifData.notifications.filter((n: any) => {
+                                    if (n.message?.includes("Attendance Time Updated")) return false;
+                                    if (currentDismissed.includes(n._id)) return false;
+                                    const ackList = n.acknowledgedBy || [];
+                                    const isAcked = ackList.some((ack: any) => {
+                                        const ackId = typeof ack === "string" ? ack : (ack?.studentId || ack?.id);
+                                        return ackId === studentProfile?._id || ackId === studentProfile?.id;
+                                    });
+                                    if (isAcked) return false;
+                                    const count = showCounts[n._id] || 0;
+                                    if (count >= 2) return false;
+                                    return true;
+                                });
+                                setNotifications(active);
+                                try { localStorage.setItem(`cached_notifs_${currentStudentId}`, JSON.stringify(active)); } catch (e) {}
                             }
                         })
-                        .catch(err => console.warn("Background permission sync error:", err))
+                        .catch(err => console.warn("Combined student sync error:", err))
                 );
 
-                // 3. History Sync (Permissions history + Active Gatepass list)
+                // History Sync (Permissions history + Active Gatepass list)
                 if (fetchGatePassHistory) {
                     syncPromises.push(fetchGatePassHistory(true));
                 }
                 if (fetchStudentHistoryData) {
                     syncPromises.push(fetchStudentHistoryData());
-                }
-
-                // 4. ⚡ Attendance Live Sync with zero-data conditional sync
-                if (currentStudentId) {
-                    const attParams = new URLSearchParams();
-                    attParams.set("studentId", String(currentStudentId));
-                    if (!isManualPull) {
-                        if (attendanceWindow?.start) attParams.set("cachedStartTime", attendanceWindow.start);
-                        if (attendanceWindow?.end) attParams.set("cachedEndTime", attendanceWindow.end);
-                        attParams.set("cachedMarked", String(isAttendanceMarked));
-                    }
-                    syncPromises.push(
-                        fetch(`/api/students/attendance?${attParams.toString()}${getTenantParam(false)}&_t=${Date.now()}`, {
-                            cache: 'no-store',
-                            headers: { 'Cache-Control': 'no-cache, no-store', 'Pragma': 'no-cache' }
-                        })
-                            .then(r => (r.ok ? r.json() : null))
-                            .then(attData => {
-                                if (!attData || attData.notModified) return;
-                                if (attData.marked !== undefined) {
-                                    setIsAttendanceMarked(!!attData.marked);
-                                }
-                                if (attData.startTime && attData.endTime) {
-                                    setAttendanceWindow({ start: attData.startTime, end: attData.endTime });
-                                }
-                            })
-                            .catch(err => console.warn("Attendance delta sync error:", err))
-                    );
                 }
             }
 
@@ -1511,9 +1564,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         }
     };
 
-    useEffect(() => {
-        fetchSystemSettings();
-    }, []);
+    // System settings are fetched via shared live bootstrap in the main mount effect.
 
     const latestPermission = useMemo(() => {
         if (!permissions || permissions.length === 0) return null;
@@ -2257,17 +2308,30 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 const sId = studentProfile?._id || (studentProfile as any)?.id;
                 if (!sId) return;
                 try {
-                    const params = new URLSearchParams();
-                    params.set("studentId", String(sId));
-                    if (attendanceWindow?.start) params.set("cachedStartTime", attendanceWindow.start);
-                    if (attendanceWindow?.end) params.set("cachedEndTime", attendanceWindow.end);
-                    params.set("cachedMarked", String(isAttendanceMarked));
-
-                    const res = await fetch(`/api/students/attendance?${params.toString()}${getTenantParam(false)}&_t=${Date.now()}`);
-                    if (!res.ok) throw new Error(`Failed to check attendance: ${res.status}`);
-                    const data = await res.json();
-                    if (data.notModified) {
-                        // ⚡ ZERO-DATA HANDSHAKE: Server confirmed timings and status are completely unchanged!
+                    const tenantSlugVal = getTenantParam(false).replace(/^&tenant=/, "");
+                    const syncData = await getSharedStudentSync(
+                        {
+                            studentId: String(sId),
+                            firebaseUID: studentProfile?.firebaseUID || (studentProfile as any)?.firebaseUid,
+                            registrationId: studentProfile?.registrationId,
+                            email: studentProfile?.email,
+                            hostelName: studentProfile?.hostelName,
+                            tenant: tenantSlugVal ? decodeURIComponent(tenantSlugVal) : undefined,
+                            updatedAt: studentProfile?.updatedAt,
+                            versionCheck: Boolean(studentProfile?.updatedAt),
+                            cachedStartTime: attendanceWindow?.start,
+                            cachedEndTime: attendanceWindow?.end,
+                            cachedMarked: isAttendanceMarked,
+                        },
+                        {
+                            'x-user-type': 'student',
+                            ...(studentProfile?.email ? { 'x-student-email': studentProfile.email } : {}),
+                            'x-student-id': String(sId),
+                            ...(studentProfile?.registrationId ? { 'x-registration-id': String(studentProfile.registrationId) } : {}),
+                        }
+                    );
+                    const data = syncData?.attendance?.ok ? syncData.attendance.data : null;
+                    if (!data || data.notModified) {
                         return;
                     }
                     if (data.marked !== undefined) {
@@ -2754,8 +2818,32 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                 curDyn.dynamicFields?.requiresFaceRecapture
                             ) || (currentStudent as any)?.requiresFaceRecapture
                         );
-                        const versionCheckParam = cachedUpdatedAt ? `&versionCheck=true&updatedAt=${encodeURIComponent(cachedUpdatedAt)}&cachedRequiresFaceRecapture=${cachedFlag}` : `&cachedRequiresFaceRecapture=${cachedFlag}`;
-                        let fullResponse = await fetch(`/api/students?${queryParam}${versionCheckParam}${getTenantParam(false)}`, { cache: 'no-store' });
+                        const tenantSlugVal = getTenantParam(false).replace(/^&tenant=/, "");
+                        const syncData = await getSharedStudentSync(
+                            {
+                                studentId: String(studentId),
+                                firebaseUID: user.source === 'supabase' ? undefined : user.uid,
+                                supabaseId: user.source === 'supabase' ? user.uid : undefined,
+                                email: user.email || undefined,
+                                hostelName: currentStudent?.hostelName,
+                                tenant: tenantSlugVal ? decodeURIComponent(tenantSlugVal) : undefined,
+                                updatedAt: cachedUpdatedAt || undefined,
+                                versionCheck: Boolean(cachedUpdatedAt),
+                                cachedRequiresFaceRecapture: cachedFlag,
+                                cachedStartTime: attendanceWindow?.start,
+                                cachedEndTime: attendanceWindow?.end,
+                                cachedMarked: isAttendanceMarked,
+                            },
+                            {
+                                'x-user-type': 'student',
+                                ...(currentStudent?.email ? { 'x-student-email': currentStudent.email } : {}),
+                                ...(studentId ? { 'x-student-id': String(studentId) } : {}),
+                                ...(currentStudent?.registrationId ? { 'x-registration-id': String(currentStudent.registrationId) } : {}),
+                            }
+                        );
+                        const fullResponse = syncData?.student
+                            ? { status: syncData.student.status, ok: syncData.student.ok, json: async () => syncData.student.data }
+                            : await fetch(`/api/students?${queryParam}${versionCheckParam}${getTenantParam(false)}`, { cache: 'no-store' });
                         
                         // ⚡ LIVE WIPE: If server returns 404 during background check, purge local cache immediately!
                         if (fullResponse.status === 404) {
@@ -2874,18 +2962,24 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                 }
                             } catch (e) {}
                         }
-                        const permResponse = await fetch(`/api/permissions?studentId=${studentId}&light=true${getTenantParam(false)}&_t=${Date.now()}`, {
-                            cache: 'no-store',
-                            headers: {
-                                'Cache-Control': 'no-cache, no-store',
-                                'Pragma': 'no-cache',
+                        const tenantSlugVal = getTenantParam(false).replace(/^&tenant=/, "");
+                        const syncData = await getSharedStudentSync(
+                            {
+                                studentId: String(studentId),
+                                firebaseUID: user.source === 'supabase' ? undefined : user.uid,
+                                supabaseId: user.source === 'supabase' ? user.uid : undefined,
+                                email: user.email || undefined,
+                                hostelName: currentStudent?.hostelName,
+                                tenant: tenantSlugVal ? decodeURIComponent(tenantSlugVal) : undefined,
+                            },
+                            {
                                 'x-user-type': 'student',
                                 ...(currentStudent?.email ? { 'x-student-email': currentStudent.email } : {}),
                                 ...(studentId ? { 'x-student-id': String(studentId) } : {}),
                                 ...(currentStudent?.registrationId ? { 'x-registration-id': String(currentStudent.registrationId) } : {})
                             }
-                        });
-                        const permData = await permResponse.json();
+                        );
+                        const permData = syncData?.permissions?.ok ? syncData.permissions.data : {};
 
                         if (permData.permissions && isMounted) {
                             const list = Array.isArray(permData.permissions) ? permData.permissions : [];

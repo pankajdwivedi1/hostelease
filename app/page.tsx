@@ -134,76 +134,7 @@ export default function Dashboard() {
                 setStudentData(parsedStudent);
                 setUserType("student");
                 setLoading(false);
-
-                // Silently check DB in background: if student found → update cache; if 404 → redirect to onboarding
-                let didRun = false;
-                const unsub = onAuthStateChanged(auth, async (user) => {
-                  if (didRun) return;
-                  didRun = true;
-                  unsub();
-
-                  if (user) {
-                    try {
-                      const cached = localStorage.getItem("cachedStudentData");
-                      const currentCache = cached ? JSON.parse(cached) : {};
-                      const cachedTime = currentCache.updatedAt || currentCache.updated_at || "";
-                      const cDyn = currentCache.dynamicFields;
-                      const cachedFlag = Boolean(
-                        cDyn && typeof cDyn === 'object' && (
-                          cDyn.requiresFaceRecapture ||
-                          cDyn.dynamicFields?.requiresFaceRecapture
-                        ) || currentCache.requiresFaceRecapture
-                      );
-                      const response = await fetch(`/api/students?firebaseUID=${encodeURIComponent(user.uid)}&email=${encodeURIComponent(user.email || "")}&minimal=true&versionCheck=true&updatedAt=${encodeURIComponent(cachedTime)}&cachedRequiresFaceRecapture=${cachedFlag}&_t=${Date.now()}`, {
-                        cache: 'no-store',
-                        headers: { 'Cache-Control': 'no-cache, no-store', 'Pragma': 'no-cache' }
-                      });
-                      if (response.status === 404) {
-                        localStorage.removeItem("cachedStudentData");
-                        localStorage.removeItem("userType");
-                        localStorage.removeItem("userEmail");
-                        localStorage.removeItem("studentEmail");
-                        localStorage.removeItem("studentStatus");
-                        setStudentData(null);
-                        setUserType(null);
-                        window.location.href = "/onboarding";
-                        return;
-                      } else if (response.ok) {
-                        const data = await response.json();
-                        if (data.notModified) {
-                          let isChanged = false;
-                          let updated = { ...currentCache };
-                          if (data.studentStatus && (currentCache.studentStatus !== data.studentStatus || currentCache.outingType !== data.outingType)) {
-                            updated = { ...updated, studentStatus: data.studentStatus, outingType: data.outingType };
-                            isChanged = true;
-                          }
-                          if (data.isProfileLocked !== undefined && currentCache.isProfileLocked !== data.isProfileLocked) {
-                            updated = { ...updated, isProfileLocked: data.isProfileLocked };
-                            isChanged = true;
-                          }
-                          if (isChanged) {
-                            localStorage.setItem("cachedStudentData", JSON.stringify(updated));
-                            setStudentData(updated);
-                          }
-                        } else if (data.student) {
-                          const updatedStudent = { 
-                            ...currentCache, 
-                            ...data.student, 
-                            dynamicFields: data.student.dynamicFields !== undefined ? data.student.dynamicFields : currentCache.dynamicFields,
-                            studentStatus: data.student.studentStatus || "in", 
-                            outingType: data.student.outingType,
-                            isProfileLocked: data.student.isProfileLocked !== undefined ? data.student.isProfileLocked : false
-                          };
-                          localStorage.setItem("cachedStudentData", JSON.stringify(updatedStudent));
-                          setStudentData(updatedStudent);
-                        }
-                      }
-                    } catch (e) {
-                      console.error("Background verification error", e);
-                    }
-                  }
-                });
-
+                // StudentDashboard performs the live versionCheck & 404 verification on mount.
                 return;
               }
             } catch (e) {

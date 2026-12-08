@@ -22,6 +22,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
 import { Loader2 } from "lucide-react";
+import { getSharedBootstrap } from "@/lib/clientBootstrap";
 
 import { Capacitor } from "@capacitor/core";
 
@@ -468,10 +469,9 @@ function LoginForm() {
                 }
               } catch (_) {}
             }
-            const sRes = await fetch(`/api/admin/settings${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`, { cache: "no-store" });
-            if (!sRes.ok) return;
-            const sData = await sRes.json();
-            if (sData?.success && Array.isArray(sData.gatepassGates) && sData.gatepassGates.length > 0) {
+            const boot = await getSharedBootstrap(tenant || undefined);
+            const sData = boot?.settings;
+            if (boot?.success && sData && Array.isArray(sData.gatepassGates) && sData.gatepassGates.length > 0) {
               setGates(sData.gatepassGates);
               try {
                 localStorage.setItem("cached_gate_settings_v2", JSON.stringify({ data: sData, ts: Date.now() }));

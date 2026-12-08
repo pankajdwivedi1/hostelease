@@ -7,6 +7,7 @@ import { signOut } from "firebase/auth";
 import Barcode from "react-barcode";
 import dynamic from "next/dynamic";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
+import { getSharedBootstrap } from "@/lib/clientBootstrap";
 import { registerPushNotifications } from "@/lib/pushRegister";
 import { generateOfficialInvoicePDF } from "@/lib/invoicePdfGenerator";
 import { formatToDDMMYYYY, formatDateDDMMYYYY, formatDateTimeDDMMYYYY, parseFlexibleDate } from "@/lib/dateFormat";
@@ -1631,12 +1632,11 @@ export default function AdminDashboard({
   useEffect(() => {
     const checkSubscription = async () => {
       try {
-        const res = await fetch("/api/admin/subscription-status");
-        if (!res.ok) return;
-        const data = await res.json();
+        const boot = await getSharedBootstrap();
+        const data = boot?.subscription;
 
-        if (data && data.success) {
-          setSubscriptionStatus(data);
+        if (boot?.success && data) {
+          setSubscriptionStatus({ ...data, success: true });
         }
       } catch (e) {
         console.warn("Subscription check failed", e);

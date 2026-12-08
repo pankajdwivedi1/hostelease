@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
+import { getSharedBootstrap } from "@/lib/clientBootstrap";
 
 const TenantExpiredOverlay = dynamic(() => import("./TenantExpiredOverlay"), {
     ssr: false,
@@ -42,33 +43,26 @@ export default function TenantGuard({ children }: { children: React.ReactNode })
 
         const checkStatus = async () => {
             try {
-                const url = new URL("/api/admin/subscription-status", window.location.origin);
-                const res = await fetch(url.href, { cache: "no-store" });
-
-                if (!res.ok) {
-                    console.warn(`Guard check failed with status: ${res.status}`);
-                    return;
-                }
-
-                const contentType = res.headers.get("content-type");
-                if (!contentType || !contentType.includes("application/json")) {
-                    console.warn("Guard check returned non-JSON response");
-                    return;
-                }
-
-                const data = await res.json();
-                if (data.success) {
-                    lastCheckRef.current = { data, timestamp: Date.now() };
+                const boot = await getSharedBootstrap();
+                const data = boot?.subscription;
+                if (boot?.success && data) {
+                    const normalized = {
+                        ...data,
+                        success: true,
+                        logo: data.logo || boot?.tenant?.logo || undefined,
+                        name: data.name || boot?.tenant?.name || undefined,
+                    };
+                    lastCheckRef.current = { data: normalized, timestamp: Date.now() };
                     if (typeof window !== "undefined") {
                         try {
-                            sessionStorage.setItem("cached_tenant_guard_v1", JSON.stringify({ data, timestamp: Date.now() }));
+                            sessionStorage.setItem("cached_tenant_guard_v1", JSON.stringify({ data: normalized, timestamp: Date.now() }));
                         } catch {}
                     }
-                    setStatus(data);
-                    if (data.logo && typeof window !== "undefined") {
+                    setStatus(normalized);
+                    if (normalized.logo && typeof window !== "undefined") {
                         try {
-                            localStorage.setItem("lastTenantLogo", data.logo);
-                            localStorage.setItem("tenantLogo", data.logo);
+                            localStorage.setItem("lastTenantLogo", normalized.logo);
+                            localStorage.setItem("tenantLogo", normalized.logo);
                         } catch (e) {}
                     }
                 }

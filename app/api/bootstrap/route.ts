@@ -3,17 +3,18 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { getTenantConfig, getSubscriptionStatus } from "@/lib/tenant";
 import { db } from "@/lib/dbAdapter";
+import { prisma } from "@/lib/prisma";
 
 /**
  * GET /api/bootstrap
- * 
- * Unified application bootstrap endpoint.
- * Returns tenant branding, subscription status, and core admin settings
- * in a single coalesced round-trip instead of 4 separate calls.
+ *
+ * Unified real-time application bootstrap endpoint.
+ * Returns maintenance status, tenant branding, subscription status, and core admin settings
+ * in a single live round-trip instead of 4-5 separate startup calls.
  */
 export async function GET(request: NextRequest) {
     try {
-        const [config, subscription, settings] = await Promise.all([
+        const [config, subscription, settings, maintenanceRow] = await Promise.all([
             getTenantConfig().catch(() => ({
                 name: "Hosteleaze",
                 logo: null,
@@ -27,14 +28,31 @@ export async function GET(request: NextRequest) {
                 status: "active",
             })),
             db.settings.get().catch(() => null),
+            prisma.platformSetting
+                .findUnique({ where: { id: "boss_maintenance_mode" } })
+                .catch(() => null),
         ]);
+
+        const mSettings = (maintenanceRow?.settings as any) || {};
+        const maintenance = {
+            enabled: Boolean(mSettings.enabled),
+            message:
+                mSettings.message ||
+                "We are currently performing scheduled platform maintenance and system updates. All services will resume shortly.",
+            estimatedTime: mSettings.estimatedTime || "",
+            updatedAt: maintenanceRow?.updatedAt?.toISOString() || new Date().toISOString(),
+        };
+
+        const notifSettings = (settings?.notificationSettings as any) || {};
 
         return NextResponse.json(
             {
                 success: true,
+                maintenance,
                 tenant: config,
                 subscription,
                 settings: {
+                    success: true,
                     startTime: settings?.attendanceStartTime || "21:00",
                     endTime: settings?.attendanceEndTime || "22:30",
                     locations: settings?.hostelLocations || [],
@@ -48,12 +66,16 @@ export async function GET(request: NextRequest) {
                     leaveApprovalMethod: settings?.leaveApprovalMethod || "app",
                     registrationFieldsConfig: settings?.registrationFieldsConfig || {},
                     formBuilderConfig: settings?.formBuilderConfig || [],
+                    enforceMandatoryPush: Boolean(notifSettings.enforceMandatoryPush),
+                    enableVideoVoiceCall: notifSettings.enableVideoVoiceCall !== false,
+                    undertakingText: notifSettings.undertakingText || (settings as any)?.undertakingText || "",
+                    gatepassGates: notifSettings.gatepassGates || (settings as any)?.gatepassGates || [],
                 },
             },
             {
                 status: 200,
                 headers: {
-                    "Cache-Control": "private, max-age=60, stale-while-revalidate=300",
+                    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
                 },
             }
         );

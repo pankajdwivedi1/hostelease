@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Wrench, RefreshCw, Clock, ArrowRight, ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { getSharedBootstrap } from "@/lib/clientBootstrap";
 
 interface MaintenanceState {
     enabled: boolean;
@@ -38,14 +39,13 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
                 }
             }
 
-            const res = await fetch("/api/maintenance-status", { cache: "no-store" });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (data?.success) {
+            const boot = await getSharedBootstrap(undefined, forceFresh);
+            const m = boot?.maintenance;
+            if (boot?.success && m) {
                 const state = {
-                    enabled: Boolean(data.enabled),
-                    message: data.message || "",
-                    estimatedTime: data.estimatedTime || ""
+                    enabled: Boolean(m.enabled),
+                    message: m.message || "",
+                    estimatedTime: m.estimatedTime || ""
                 };
                 setMaintenance(state);
                 if (typeof window !== "undefined") {
