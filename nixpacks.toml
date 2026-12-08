@@ -1,5 +1,5 @@
 [start]
-cmd = "node --optimize_for_size --max-old-space-size=256 node_modules/next/dist/bin/next start"
+cmd = "node --optimize_for_size --max-old-space-size=512 node_modules/next/dist/bin/next start"
 
 [variables]
-NODE_OPTIONS = "--optimize_for_size --max-old-space-size=256"
+NODE_OPTIONS = "--optimize_for_size --max-old-space-size=512"

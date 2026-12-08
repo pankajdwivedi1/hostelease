@@ -2,12 +2,10 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, startTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
-import * as XLSX from "xlsx";
 import { auth } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
 import Barcode from "react-barcode";
 import dynamic from "next/dynamic";
-import { supabase } from "@/lib/supabase";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
 import { registerPushNotifications } from "@/lib/pushRegister";
 import { generateOfficialInvoicePDF } from "@/lib/invoicePdfGenerator";
@@ -56,28 +54,30 @@ const FieldEnforcementComponent = dynamic(() => import("./FieldEnforcementCompon
   ssr: false,
   loading: () => <div className="h-64 w-full bg-gray-100 animate-pulse rounded-xl flex items-center justify-center text-gray-400 text-xs">Loading Field Enforcement...</div>
 });
-import TenantSettingsView from "./TenantSettingsView";
 import { formTemplates, collegeTemplate } from "@/lib/formTemplates";
 import { classifyOutingBadge } from "@/lib/leaveRules";
-import DeanDisciplinaryAlertsConsole from "./DeanDisciplinaryAlertsConsole";
-import SuperAdminViewAsModal from "./SuperAdminViewAsModal";
-import DeveloperTools from "./DeveloperTools";
-import AdminSetupWizard from "./AdminSetupWizard";
-import SuperAdminCampusLocationsPanel from "./SuperAdminCampusLocationsPanel";
 import AdminNavTabsBar from "./AdminNavTabsBar";
-import AdminSubscriptionAndGuide from "./AdminSubscriptionAndGuide";
 import AdminMainHeader from "./AdminMainHeader";
-import AdminAttendanceTab from "./AdminAttendanceTab";
-import AdminPermissionsTab from "./AdminPermissionsTab";
-import AdminWifiSyncTab from "./AdminWifiSyncTab";
-import AdminMessagingTab from "./AdminMessagingTab";
-import AdminPaymentsTab from "./AdminPaymentsTab";
-import AdminAddStudentTab from "./AdminAddStudentTab";
-import AdminAllStudentsView from "./AdminAllStudentsView";
-import AdminRoomsTab from "./AdminRoomsTab";
-import SystemSettingsModal from "./SystemSettingsModal";
-import { AcademicPromotionModal, BulkDeleteOtpModal } from "./StudentPromotionModals";
 import { usePullToRefresh } from "./PullToRefresh";
+
+const TenantSettingsView = dynamic(() => import("./TenantSettingsView"), { ssr: false });
+const DeanDisciplinaryAlertsConsole = dynamic(() => import("./DeanDisciplinaryAlertsConsole"), { ssr: false });
+const SuperAdminViewAsModal = dynamic(() => import("./SuperAdminViewAsModal"), { ssr: false });
+const DeveloperTools = dynamic(() => import("./DeveloperTools"), { ssr: false });
+const AdminSetupWizard = dynamic(() => import("./AdminSetupWizard"), { ssr: false });
+const SuperAdminCampusLocationsPanel = dynamic(() => import("./SuperAdminCampusLocationsPanel"), { ssr: false });
+const AdminSubscriptionAndGuide = dynamic(() => import("./AdminSubscriptionAndGuide"), { ssr: false });
+const AdminAttendanceTab = dynamic(() => import("./AdminAttendanceTab"), { ssr: false });
+const AdminPermissionsTab = dynamic(() => import("./AdminPermissionsTab"), { ssr: false });
+const AdminWifiSyncTab = dynamic(() => import("./AdminWifiSyncTab"), { ssr: false });
+const AdminMessagingTab = dynamic(() => import("./AdminMessagingTab"), { ssr: false });
+const AdminPaymentsTab = dynamic(() => import("./AdminPaymentsTab"), { ssr: false });
+const AdminAddStudentTab = dynamic(() => import("./AdminAddStudentTab"), { ssr: false });
+const AdminAllStudentsView = dynamic(() => import("./AdminAllStudentsView"), { ssr: false });
+const AdminRoomsTab = dynamic(() => import("./AdminRoomsTab"), { ssr: false });
+const SystemSettingsModal = dynamic(() => import("./SystemSettingsModal"), { ssr: false });
+const AcademicPromotionModal = dynamic(() => import("./StudentPromotionModals").then((m) => m.AcademicPromotionModal), { ssr: false });
+const BulkDeleteOtpModal = dynamic(() => import("./StudentPromotionModals").then((m) => m.BulkDeleteOtpModal), { ssr: false });
 import {
   resolveConsentVideoSrc,
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
 import { auth as firebaseAuth } from "@/lib/firebase";
@@ -13,24 +14,10 @@ import {
 } from "@/lib/biometricVault";
 import { showToast, showConfirm } from "@/lib/toast";
 import { withClientTenantParam } from "@/lib/localFaceGallery";
-import {
-  StudentDeviceRegistrationModal,
-  StudentNotificationModal,
-  StudentPaymentModal,
-  StudentEditLeaveModal,
-  StudentUndertakingModal,
-} from "./StudentDialogs";
-import StudentFaceVerificationModal from "./StudentFaceVerificationModal";
-import StudentEnforcementOverlays from "./StudentEnforcementOverlays";
-import StudentFeeDetailsModal from "./StudentFeeDetailsModal";
 import StudentAttendanceActionSection from "./StudentAttendanceActionSection";
 import StudentLatestStatusCard from "./StudentLatestStatusCard";
 import StudentHomeInfoSection from "./StudentHomeInfoSection";
-import StudentProfileView from "./StudentProfileView";
-import StudentFieldEnforcementModal from "./StudentFieldEnforcementModal";
-import StudentPermissionsHistoryModal from "./StudentPermissionsHistoryModal";
 import { useStudentHistory } from "@/lib/useStudentHistory";
-import ParentConsentVideoModal from "./ParentConsentVideoModal";
 import { registerPushNotifications } from "@/lib/pushRegister";
 import { validateShortLeaveDuration } from "@/lib/leaveRules";
 import {
@@ -38,7 +25,6 @@ import {
     useParentConsentVideoPrefetch,
 } from "@/lib/parentConsentVideo";
 import { getInstallationId } from "@/lib/installationId";
-import LiveFaceCaptureModal from "./LiveFaceCaptureModal";
 import { formatToDDMMYYYY, formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from "@/lib/dateFormat";
 import { generateUndertakingPDF } from "@/lib/undertakingPdfGenerator";
 import {
@@ -47,7 +33,21 @@ import {
     isAndroidNativeApp,
 } from "@/lib/hardwarePlugin";
 import { isErpField, resolveCollegeAndErpPrefix, validateErpId } from "@/lib/erpValidation";
-import VideoCallButton from "@/components/video-call/VideoCallButton";
+
+const StudentDeviceRegistrationModal = dynamic(() => import("./StudentDialogs").then((m) => m.StudentDeviceRegistrationModal), { ssr: false });
+const StudentNotificationModal = dynamic(() => import("./StudentDialogs").then((m) => m.StudentNotificationModal), { ssr: false });
+const StudentPaymentModal = dynamic(() => import("./StudentDialogs").then((m) => m.StudentPaymentModal), { ssr: false });
+const StudentEditLeaveModal = dynamic(() => import("./StudentDialogs").then((m) => m.StudentEditLeaveModal), { ssr: false });
+const StudentUndertakingModal = dynamic(() => import("./StudentDialogs").then((m) => m.StudentUndertakingModal), { ssr: false });
+const StudentFaceVerificationModal = dynamic(() => import("./StudentFaceVerificationModal"), { ssr: false });
+const StudentEnforcementOverlays = dynamic(() => import("./StudentEnforcementOverlays"), { ssr: false });
+const StudentFeeDetailsModal = dynamic(() => import("./StudentFeeDetailsModal"), { ssr: false });
+const StudentProfileView = dynamic(() => import("./StudentProfileView"), { ssr: false });
+const StudentFieldEnforcementModal = dynamic(() => import("./StudentFieldEnforcementModal"), { ssr: false });
+const StudentPermissionsHistoryModal = dynamic(() => import("./StudentPermissionsHistoryModal"), { ssr: false });
+const ParentConsentVideoModal = dynamic(() => import("./ParentConsentVideoModal"), { ssr: false });
+const LiveFaceCaptureModal = dynamic(() => import("./LiveFaceCaptureModal"), { ssr: false });
+const VideoCallButton = dynamic(() => import("@/components/video-call/VideoCallButton"), { ssr: false });
 
 import {
     Permission,
@@ -869,16 +869,9 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         let idleCallbackId: number | null = null;
 
         const executeWarmup = () => {
-            console.log(`⚡ [Night Attendance Pre-Warm] Warming ${isMobile ? 'Mobile LITE' : 'Desktop PRO'} models in background...`);
-            faceMatching.loadFaceApiModels(!isMobile).then((ready) => {
-                if (ready) {
-                    console.log("✅ [Night Attendance Pre-Warm] Face AI models hot in RAM & GPU. Ready for instant attendance!");
-                }
-            }).catch((err) => {
-                console.warn("⚠️ [Night Attendance Pre-Warm] Non-fatal background note:", err);
-            });
-
-            // Also silently pre-load reference face descriptor into memory ref if not cached yet
+            // Defer heavy TensorFlow/Face-API model loading until the student clicks Mark Attendance
+            // so opening the dashboard never freezes the main thread.
+            // Silently pre-load reference face descriptor into memory ref if not cached yet.
             if (!referenceDescriptorRef.current || referenceDescriptorRef.current.length < 68) {
                 let ref = studentProfile?.faceDescriptor;
                 if (typeof ref === 'string') {
