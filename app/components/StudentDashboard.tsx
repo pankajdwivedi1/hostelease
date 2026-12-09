@@ -4618,7 +4618,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     return (
         <div 
-            className="min-h-screen bg-white relative flex flex-col justify-between overflow-x-hidden"
+            className="sm:min-h-screen bg-white relative flex flex-col sm:justify-between overflow-x-hidden"
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
@@ -4722,7 +4722,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                         setShowProfile(true);
                                         refreshStudentProfile();
                                     }}
-                                    className="w-14 h-14 md:w-16 md:h-16 rounded-full ring-2 ring-blue-100 ring-offset-2 overflow-hidden hover:opacity-90 transition-opacity flex-shrink-0 shadow-lg"
+                                    className="w-14 h-14 md:w-16 md:h-16 p-0 block rounded-md border border-blue-500 overflow-hidden hover:opacity-90 transition-opacity flex-shrink-0 shadow-lg"
                                 >
                                     {studentProfile?.profilePicture ? (
                                         <img
@@ -4732,7 +4732,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                             decoding="async"
                                             // @ts-ignore
                                             fetchPriority="high"
-                                            className="w-full h-full object-cover object-[center_20%]"
+                                            className="block w-full h-full object-cover object-[center_32%]"
                                         />
                                     ) : (
                                         <div className="w-full h-full bg-blue-600 text-white flex items-center justify-center font-bold text-lg">
@@ -5027,7 +5027,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 tenantLogo={tenantLogo}
             />
 
-            <footer className={`${showProfile ? 'hidden sm:block' : ''} mt-auto py-2 sm:py-6 border-t border-gray-100/50`}>
+            <footer className={`${showProfile ? 'hidden sm:block' : ''} mt-3 sm:mt-auto py-2 sm:py-6 border-t border-gray-100/50`}>
                 <div className="flex flex-col items-center gap-0.5 sm:gap-1.5 text-center px-4">
                     <p className="text-[8.5px] sm:text-[11px] font-bold tracking-widest text-gray-400/80 uppercase">
                         &copy; 2026 HOSTELEAZE. All Rights Reserved.

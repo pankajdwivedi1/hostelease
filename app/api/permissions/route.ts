@@ -178,6 +178,10 @@ export async function POST(request: NextRequest) {
     try {
       import("@/lib/pushNotification").then(({ sendPushNotification }) => {
         const studentPhoto = (student as any)?.profilePicture || (student as any)?.photoUrl || (student as any)?.photo || (student as any)?.image;
+        const notificationIcon =
+          typeof studentPhoto === "string" && studentPhoto.startsWith("https://")
+            ? `/api/notifications/avatar?src=${encodeURIComponent(studentPhoto)}`
+            : (studentPhoto || "/icons/icon-192x192.png");
 
         // If there's a warden for the student's hostel, notify them
         if (student.hostelName) {
@@ -191,8 +195,7 @@ export async function POST(request: NextRequest) {
                   title: "New Leave Application",
                   body: `${student.name} applied for ${requestType || "outing"}: "${reason}".`,
                   url: "/",
-                  icon: studentPhoto || "/icons/icon-192x192.png",
-                  image: studentPhoto || undefined
+                  icon: notificationIcon,
                 }).catch(err => console.error("Warden new leave push failed:", err));
               }
             }).catch(err => console.error("Hostel lookup for push failed:", err));
@@ -203,8 +206,7 @@ export async function POST(request: NextRequest) {
           title: "New Leave Application",
           body: `${student.name} applied for ${requestType || "outing"}: "${reason}".`,
           url: "/",
-          icon: studentPhoto || "/icons/icon-192x192.png",
-          image: studentPhoto || undefined
+          icon: notificationIcon,
         }).catch(err => console.error("Dean new leave push failed:", err));
       });
     } catch (e) {

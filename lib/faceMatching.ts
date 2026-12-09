@@ -74,6 +74,7 @@ async function ensureFaceApiCpuFallback(fa: any): Promise<boolean> {
 
 let loadingPromiseLite: Promise<boolean> | null = null;
 let loadingPromisePro: Promise<boolean> | null = null;
+let loadingPromiseScannerMobile: Promise<boolean> | null = null;
 
 /**
  * Load face-api.js models with clean non-blocking mutex and micro-yields to prevent browser freezes
@@ -106,13 +107,19 @@ export async function loadFaceApiModels(accurate: boolean = false): Promise<bool
                     await Promise.all(loads);
                 }
 
-                // ⚡ Pre-compile WebGL / GPU shaders with a dummy offscreen inference
-                // This eliminates the 3-5 second shader compile freeze when webcam opens
+                // ⚡ Pre-compile WebGL / GPU shaders with dummy offscreen inferences
+                // Explicitly run detectFaceLandmarks + computeFaceDescriptor so all 3 nets compile upfront
                 try {
                     const warmupCanvas = document.createElement('canvas');
-                    warmupCanvas.width = 64;
-                    warmupCanvas.height = 64;
-                    await fa.detectAllFaces(warmupCanvas, new fa.TinyFaceDetectorOptions({ inputSize: 128, scoreThreshold: 0.5 }));
+                    warmupCanvas.width = 112;
+                    warmupCanvas.height = 112;
+                    await fa.detectAllFaces(warmupCanvas, new fa.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }));
+                    if (fa.nets.faceLandmark68Net?.isLoaded) {
+                        await fa.detectFaceLandmarks(warmupCanvas).catch(() => {});
+                    }
+                    if (fa.nets.faceRecognitionNet?.isLoaded) {
+                        await fa.computeFaceDescriptor(warmupCanvas).catch(() => {});
+                    }
                     if (fa.nets.ssdMobilenetv1?.isLoaded) {
                         await fa.detectAllFaces(warmupCanvas, new fa.SsdMobilenetv1Options({ minConfidence: 0.5 }));
                     }
@@ -134,6 +141,7 @@ export async function loadFaceApiModels(accurate: boolean = false): Promise<bool
         return loadingPromisePro;
     } else {
         if (loadingPromisePro) return loadingPromisePro;
+        if (loadingPromiseScannerMobile) return loadingPromiseScannerMobile;
         if (loadingPromiseLite) return loadingPromiseLite;
         loadingPromiseLite = (async () => {
             try {
@@ -173,6 +181,70 @@ export async function loadFaceApiModels(accurate: boolean = false): Promise<bool
         })();
         return loadingPromiseLite;
     }
+}
+
+/**
+ * Fast model loader for the live Attendance Camera Scanner.
+ * Loads TinyFaceDetector + full 68-point faceLandmark68Net + 128D faceRecognitionNet first,
+ * and compiles ALL WebGL shaders (detector + landmarks + descriptor) upfront so the very first
+ * frame after "Ready" matches immediately without a 5-6s shader-compile stall.
+ * On desktop, SSD MobileNet fallback is warmed non-blockingly in the background.
+ */
+export async function loadScannerFaceModels(isDesktop: boolean): Promise<boolean> {
+    if (typeof window === 'undefined') return false;
+    if (proModelsLoaded || (liteModelsLoaded && faceapi?.nets?.faceLandmark68Net?.isLoaded && faceapi?.nets?.faceRecognitionNet?.isLoaded)) {
+        if (isDesktop && !proModelsLoaded) {
+            loadFaceApiModels(true).catch(() => false);
+        }
+        return true;
+    }
+    if (loadingPromisePro) return loadingPromisePro;
+    if (loadingPromiseScannerMobile) return loadingPromiseScannerMobile;
+
+    loadingPromiseScannerMobile = (async () => {
+        try {
+            const fa = await getFaceApi();
+            if (!fa) return false;
+
+            const MODEL_PATH = '/models';
+            const loads: Promise<any>[] = [];
+            if (!fa.nets.tinyFaceDetector.isLoaded) loads.push(fa.nets.tinyFaceDetector.loadFromUri(MODEL_PATH));
+            if (!fa.nets.faceLandmark68Net.isLoaded) loads.push(fa.nets.faceLandmark68Net.loadFromUri(MODEL_PATH));
+            if (!fa.nets.faceRecognitionNet.isLoaded) loads.push(fa.nets.faceRecognitionNet.loadFromUri(MODEL_PATH));
+
+            if (loads.length > 0) {
+                await Promise.all(loads);
+            }
+
+            try {
+                // Pre-warm exact inference sizes (224 + 320) + landmarks + descriptor nets directly
+                const warmupCanvas = document.createElement('canvas');
+                warmupCanvas.width = 112;
+                warmupCanvas.height = 112;
+                await fa.detectAllFaces(warmupCanvas, new fa.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
+                await fa.detectAllFaces(warmupCanvas, new fa.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }));
+                await fa.detectFaceLandmarks(warmupCanvas).catch(() => {});
+                await fa.computeFaceDescriptor(warmupCanvas).catch(() => {});
+            } catch (_) {
+                await ensureFaceApiCpuFallback(fa);
+            }
+
+            liteModelsLoaded = true;
+            if (isDesktop) {
+                // Load desktop SSD fallback in background without blocking scanner readiness
+                loadFaceApiModels(true).catch(() => false);
+            }
+            console.log('✅ [Face-API] Scanner models (TinyFace + 68-point Landmarks + 128D) pre-warmed');
+            return true;
+        } catch (err) {
+            console.error('❌ [Face-API] Scanner model load failed:', err);
+            return false;
+        } finally {
+            loadingPromiseScannerMobile = null;
+        }
+    })();
+
+    return loadingPromiseScannerMobile;
 }
 
 /**
@@ -1106,12 +1178,12 @@ export async function detectFace(
             }));
         }
 
-        // Tier 3 MOBILE-ONLY: Tiny retry with lowered threshold if first pass missed (bad lighting edge case)
-        // Uses same lightweight TinyFace — no SSD, no extra model load.
+        // Tier 3 MOBILE-ONLY: Retry at 320px inputSize when 224px misses (standing distance / portrait / dim lighting).
+        // Still uses lightweight TinyFace — no SSD, no extra model load.
         if (!accurate && (!detections || detections.length === 0) && fa.nets.tinyFaceDetector?.isLoaded) {
             detections = await runDetectorPass(new fa.TinyFaceDetectorOptions({
-                inputSize: 224,
-                scoreThreshold: 0.07
+                inputSize: 320,
+                scoreThreshold: 0.10
             }));
         }
 

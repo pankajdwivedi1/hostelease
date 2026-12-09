@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { calculateScore, detectFace, loadFaceApiModels } from "@/lib/faceMatching";
+import { calculateScore, detectFace, loadScannerFaceModels } from "@/lib/faceMatching";
 import { initClientMiniFASNet } from "@/lib/clientMiniFASNet";
 import { getClientTenantKey, loadBiometricGalleryWithSync } from "@/lib/localFaceGallery";
 import { getActiveTenantSlug } from "@/lib/adminConstants";
@@ -38,8 +38,8 @@ interface AttendanceCameraScannerProps {
 }
 
 const MIN_MATCH_PERCENT = 88;
-const BORDERLINE_MARGIN_DISTANCE = 0.34; // Above 91% match, allow even if duplicate test accounts exist
-const MIN_BORDERLINE_GAP = 0.02;
+const BORDERLINE_MARGIN_DISTANCE = 0.30; // Enforce #1 vs #2 separation for all matches below ~91.4%
+const MIN_BORDERLINE_GAP = 0.035;
 const TRACK_INTERVAL_MS = 50;
 const MATCH_INTERVAL_MS = 240;
 const REPEAT_COOLDOWN_MS = 2000;
@@ -250,8 +250,9 @@ export default function AttendanceCameraScanner({
     // checkLivenessClient() automatically delegates to /api/biometrics/verify-live.
     initClientMiniFASNet().catch(() => false);
 
-    // Always load full 68-point landmarks (faceLandmark68Net) for accurate 1:N gallery matching
-    loadFaceApiModels(true)
+    // Always load full 68-point landmarks (faceLandmark68Net) for accurate 1:N gallery matching,
+    // while skipping unused desktop-only SSD MobileNet weights on mobile devices.
+    loadScannerFaceModels(isDesktopDevice)
       .then((faceOk) => {
         if (!active) return;
         if (faceOk) {
@@ -350,7 +351,7 @@ export default function AttendanceCameraScanner({
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => {});
-          if (!cancelled && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
+          if (!cancelled) {
             setCameraReady(true);
           }
         }
@@ -597,7 +598,7 @@ export default function AttendanceCameraScanner({
         const vh = video.videoHeight;
 
         // Ignore tiny distant faces
-        if (rawBox.width / vw < 0.14 || rawBox.height / vh < 0.14) {
+        if (rawBox.width / vw < 0.12 || rawBox.height / vh < 0.12) {
           consecutiveMatchRef.current = null;
           updateLiveFaceOverlay(tightBox, "#2563eb");
           setStatusTone("scanning");
@@ -699,8 +700,11 @@ export default function AttendanceCameraScanner({
           return;
         }
 
-        if ((consecutiveMatchRef.current?.count || 0) < 2) {
+        const requiredFrames = matchPct >= 91 ? 2 : 3;
+        if ((consecutiveMatchRef.current?.count || 0) < requiredFrames) {
           updateLiveFaceOverlay(tightBox, "#2563eb");
+          setStatusTone("scanning");
+          setStatusMessage(`Verifying identity... (${matchPct}%)`);
           return;
         }
 
@@ -807,6 +811,11 @@ export default function AttendanceCameraScanner({
               autoPlay
               playsInline
               muted
+              onLoadedMetadata={() => {
+                if (videoRef.current && videoRef.current.videoWidth > 0) {
+                  setCameraReady(true);
+                }
+              }}
               onLoadedData={() => {
                 if (videoRef.current && videoRef.current.videoWidth > 0) {
                   setCameraReady(true);

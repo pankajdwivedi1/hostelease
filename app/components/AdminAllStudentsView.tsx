@@ -125,7 +125,25 @@ export default function AdminAllStudentsView({
 
                       setShowAllStudents(false);
 
-                      setSearchQuery(""); // Clear search when going back
+                      setSearchQuery("");
+
+                      setHostelFilter("all");
+
+                      setFloorFilter("all");
+
+                      setRoomFilter("all");
+
+                      setStatusFilter("all");
+
+                      setCollegeFilter("all");
+
+                      setBranchFilter("all");
+
+                      setSemesterFilter("all");
+
+                      setSectionFilter("all");
+
+                      setSelectedStudentIds([]);
 
                     }}
 
@@ -1183,7 +1201,7 @@ export default function AdminAllStudentsView({
 
                                 onClick={() => handleProfileClick(student.id)}
 
-                                className="w-full text-left rounded-xl border border-gray-200 bg-white p-2.5 sm:p-3 hover:shadow-md hover:border-blue-200 transition-all group cursor-pointer"
+                                className="w-full text-left rounded-xl border border-orange-200/80 bg-gradient-to-r from-orange-50/80 via-amber-50/40 to-blue-50/60 p-2.5 sm:p-3 hover:shadow-md hover:border-blue-200 transition-all group cursor-pointer"
 
                               >
 
@@ -1227,7 +1245,7 @@ export default function AdminAllStudentsView({
 
 
 
-                                  <div className="w-10 h-10 rounded-full bg-gray-100 text-gray-600 border border-gray-200 flex items-center justify-center font-bold text-xs flex-shrink-0 overflow-hidden">
+                                  <div className="w-10 h-10 rounded-md bg-gray-100 text-gray-600 border border-blue-500 flex items-center justify-center font-bold text-xs flex-shrink-0 overflow-hidden">
 
                                     {student.profilePicture ? (
 
@@ -1237,7 +1255,7 @@ export default function AdminAllStudentsView({
 
                                         alt={student.name} 
 
-                                        className="w-full h-full rounded-full object-cover" 
+                                        className="w-full h-full object-cover" 
 
                                         onError={(e) => {
 

@@ -2,7 +2,7 @@
 
 import React from "react";
 import AttendanceCameraScanner from "./AttendanceCameraScanner";
-import { unlockSpeechAudio } from "@/lib/attendanceCameraPad";
+import { preloadAttendanceScannerBackground, unlockSpeechAudio } from "@/lib/attendanceCameraPad";
 
 interface AdminAttendanceTabProps {
   currentTab: string;
@@ -147,6 +147,15 @@ export default function AdminAttendanceTab({
   userType,
   onCameraAttendanceRecorded,
 }: AdminAttendanceTabProps) {
+  const preloadedScannerRef = React.useRef(false);
+
+  // Preload face models, MiniFASNetV2 WASM, and biometric gallery immediately when Attendance tab opens
+  React.useEffect(() => {
+    if (currentTab !== "attendance" || preloadedScannerRef.current) return;
+    preloadedScannerRef.current = true;
+    preloadAttendanceScannerBackground({ immediate: true });
+  }, [currentTab]);
+
   const renderViewModeToggle = () => (
     <div className="bg-gray-100 p-0.5 sm:p-1 rounded-lg sm:rounded-xl inline-flex flex-wrap items-center gap-0.5 shrink-0">
       <button

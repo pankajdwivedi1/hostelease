@@ -1526,11 +1526,11 @@ export default function OnboardingPage() {
 
                       {capturedImage && (
                         <div className="flex flex-col items-center gap-2.5 my-2">
-                          <div className="relative w-28 h-28 rounded-2xl overflow-hidden border-2 border-blue-500 shadow-md">
+                          <div className="relative w-28 h-36 rounded-2xl overflow-hidden border-2 border-blue-500 shadow-md bg-slate-50">
                             <img
                               src={capturedImage}
                               alt="Captured profile"
-                              className={`w-full h-full object-cover ${isFaceProcessing ? 'opacity-50 grayscale' : ''}`}
+                              className={`w-full h-full object-cover object-[center_30%] ${isFaceProcessing ? 'opacity-50 grayscale' : ''}`}
                             />
                             {isFaceProcessing && (
                               <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40">

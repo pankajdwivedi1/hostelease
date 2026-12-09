@@ -61,21 +61,21 @@ import AdminNavTabsBar from "./AdminNavTabsBar";
 import AdminMainHeader from "./AdminMainHeader";
 import { usePullToRefresh } from "./PullToRefresh";
 
-const TenantSettingsView = dynamic(() => import("./TenantSettingsView"), { ssr: false });
-const DeanDisciplinaryAlertsConsole = dynamic(() => import("./DeanDisciplinaryAlertsConsole"), { ssr: false });
-const SuperAdminViewAsModal = dynamic(() => import("./SuperAdminViewAsModal"), { ssr: false });
-const DeveloperTools = dynamic(() => import("./DeveloperTools"), { ssr: false });
-const AdminSetupWizard = dynamic(() => import("./AdminSetupWizard"), { ssr: false });
-const SuperAdminCampusLocationsPanel = dynamic(() => import("./SuperAdminCampusLocationsPanel"), { ssr: false });
-const AdminSubscriptionAndGuide = dynamic(() => import("./AdminSubscriptionAndGuide"), { ssr: false });
-const AdminAttendanceTab = dynamic(() => import("./AdminAttendanceTab"), { ssr: false });
-const AdminPermissionsTab = dynamic(() => import("./AdminPermissionsTab"), { ssr: false });
-const AdminWifiSyncTab = dynamic(() => import("./AdminWifiSyncTab"), { ssr: false });
-const AdminMessagingTab = dynamic(() => import("./AdminMessagingTab"), { ssr: false });
-const AdminPaymentsTab = dynamic(() => import("./AdminPaymentsTab"), { ssr: false });
-const AdminAddStudentTab = dynamic(() => import("./AdminAddStudentTab"), { ssr: false });
-const AdminAllStudentsView = dynamic(() => import("./AdminAllStudentsView"), { ssr: false });
-const AdminRoomsTab = dynamic(() => import("./AdminRoomsTab"), { ssr: false });
+import TenantSettingsView from "./TenantSettingsView";
+import DeanDisciplinaryAlertsConsole from "./DeanDisciplinaryAlertsConsole";
+import SuperAdminViewAsModal from "./SuperAdminViewAsModal";
+import DeveloperTools from "./DeveloperTools";
+import AdminSetupWizard from "./AdminSetupWizard";
+import SuperAdminCampusLocationsPanel from "./SuperAdminCampusLocationsPanel";
+import AdminSubscriptionAndGuide from "./AdminSubscriptionAndGuide";
+import AdminAttendanceTab from "./AdminAttendanceTab";
+import AdminPermissionsTab from "./AdminPermissionsTab";
+import AdminWifiSyncTab from "./AdminWifiSyncTab";
+import AdminMessagingTab from "./AdminMessagingTab";
+import AdminPaymentsTab from "./AdminPaymentsTab";
+import AdminAddStudentTab from "./AdminAddStudentTab";
+import AdminAllStudentsView from "./AdminAllStudentsView";
+import AdminRoomsTab from "./AdminRoomsTab";
 const SystemSettingsModal = dynamic(() => import("./SystemSettingsModal"), { ssr: false });
 const AcademicPromotionModal = dynamic(() => import("./StudentPromotionModals").then((m) => m.AcademicPromotionModal), { ssr: false });
 const BulkDeleteOtpModal = dynamic(() => import("./StudentPromotionModals").then((m) => m.BulkDeleteOtpModal), { ssr: false });
@@ -449,6 +449,14 @@ export default function AdminDashboard({
   onCloseImpersonate?: (() => void) | null;
 }) {
   const router = useRouter();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      import("@/lib/attendanceCameraPad")
+        .then((m) => m.preloadAttendanceScannerBackground({ immediate: true }))
+        .catch(() => {});
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, []);
   const userType = impersonateConfig
     ? impersonateConfig.role
     : (typeof window !== "undefined" ? localStorage.getItem("userType") : null);
@@ -3198,7 +3206,30 @@ export default function AdminDashboard({
     return rightDate - leftDate;
   }), [filteredPermissions]);
   const permissionPageSize = 5;
-  const permissionResultCount = isShowingAllPermissions ? sortedFilteredPermissions.length : totalPermissionsCount;
+  const hasClientPermissionFilter = Boolean(
+    searchQuery.trim() ||
+    statusFilter !== "all" ||
+    hostelFilter !== "all" ||
+    collegeFilter !== "all" ||
+    semesterFilter !== "all" ||
+    branchFilter !== "all" ||
+    sectionFilter !== "all" ||
+    floorFilter !== "all" ||
+    roomFilter !== "all" ||
+    appliedPermissionDateFrom ||
+    appliedPermissionDateTo ||
+    (isWarden && authorizedHostels.length > 0)
+  );
+  const rawServerPageCount = permissions.length;
+  const hasClientReduction = sortedFilteredPermissions.length < rawServerPageCount;
+  const isSinglePageResult = permissionPage === 0 && rawServerPageCount < permissionPageSize;
+  const permissionResultCount = isShowingAllPermissions
+    ? sortedFilteredPermissions.length
+    : (hasClientReduction || isSinglePageResult
+        ? permissionPage * permissionPageSize + sortedFilteredPermissions.length
+        : (filter === "pending" && !hasClientPermissionFilter && pendingPermissionsCount !== null
+            ? pendingPermissionsCount
+            : Math.max(totalPermissionsCount, permissionPage * permissionPageSize + sortedFilteredPermissions.length)));
   const permissionPageCount = Math.max(1, Math.ceil(permissionResultCount / permissionPageSize));
   const activePermissionPage = Math.min(permissionPage, permissionPageCount - 1);
   const pagedPermissions = isShowingAllPermissions
@@ -3207,7 +3238,9 @@ export default function AdminDashboard({
 
     : sortedFilteredPermissions.slice(0, permissionPageSize);
   const permissionPageStart = permissionResultCount === 0 ? 0 : activePermissionPage * permissionPageSize + 1;
-  const permissionPageEnd = Math.min((activePermissionPage + 1) * permissionPageSize, permissionResultCount);
+  const permissionPageEnd = isShowingAllPermissions
+    ? Math.min((activePermissionPage + 1) * permissionPageSize, permissionResultCount)
+    : Math.min(activePermissionPage * permissionPageSize + sortedFilteredPermissions.length, permissionResultCount);
   const fetchPermissionsRef = useRef(fetchPermissions);
   fetchPermissionsRef.current = fetchPermissions;
 
@@ -3356,7 +3389,7 @@ export default function AdminDashboard({
   }, [students, searchQuery, collegeFilter, semesterFilter, branchFilter, sectionFilter, floorFilter, roomFilter, isWarden, wardenHostelName]);
 
   const filteredStudents = useMemo(() => {
-    return dropdownFilteredStudents.filter((student) => {
+    const result = dropdownFilteredStudents.filter((student) => {
       let matchesHostel = hostelFilter === "all";
 
       if (!matchesHostel) {
@@ -3370,7 +3403,21 @@ export default function AdminDashboard({
       const matchesStatus = statusFilter === "all" || student.studentStatus === statusFilter;
       return matchesHostel && matchesStatus;
     });
-  }, [dropdownFilteredStudents, hostelFilter, statusFilter, isWarden, authorizedHostels]);
+
+    if (floorFilter !== "all") {
+      return [...result].sort((a, b) => {
+        const roomA = String(a.roomNumber || "").trim();
+        const roomB = String(b.roomNumber || "").trim();
+        if (!roomA && roomB) return 1;
+        if (roomA && !roomB) return -1;
+        const roomCmp = roomA.localeCompare(roomB, undefined, { numeric: true, sensitivity: "base" });
+        if (roomCmp !== 0) return roomCmp;
+        return String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" });
+      });
+    }
+
+    return result;
+  }, [dropdownFilteredStudents, hostelFilter, statusFilter, floorFilter, isWarden, authorizedHostels]);
 
   const {
     showExportPreview,

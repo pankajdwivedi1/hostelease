@@ -670,7 +670,7 @@ export default function AdminPermissionsTab({
 
                                         onClick={() => handleProfileClick((student._id || student.id)?.toString())}
 
-                                        className="w-10 h-10 md:w-11 md:h-11 rounded-full bg-foreground text-background flex items-center justify-center font-semibold text-sm flex-shrink-0 overflow-hidden cursor-pointer hover:opacity-80 transition-opacity"
+                                        className="w-10 h-10 md:w-11 md:h-11 rounded-md border border-blue-500 bg-foreground text-background flex items-center justify-center font-semibold text-sm flex-shrink-0 overflow-hidden cursor-pointer hover:opacity-80 transition-opacity"
 
                                       >
 
@@ -686,7 +686,7 @@ export default function AdminPermissionsTab({
 
                                             decoding="async"
 
-                                            className="w-full h-full rounded-full object-cover" 
+                                            className="w-full h-full object-cover" 
 
                                             onError={(e) => {
 

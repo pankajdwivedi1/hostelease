@@ -59,13 +59,13 @@ export default function EditStudentModal({
 
               {/* Modal Header */}
 
-              <div className="p-4 md:p-6 border-b flex items-center justify-between bg-white relative z-10">
+              <div className="px-3 py-2.5 sm:p-4 md:p-6 border-b flex items-center justify-between bg-white relative z-10">
 
                 <div>
 
-                  <h3 className="text-xl font-black text-gray-900 tracking-tight">EDIT STUDENT DETAILS</h3>
+                  <h3 className="text-sm sm:text-xl font-black text-gray-900 tracking-tight">EDIT STUDENT DETAILS</h3>
 
-                  <p className="text-xs text-secondary font-bold uppercase tracking-widest mt-1">Updating profile for {editStudentForm.name}</p>
+                  <p className="text-[9px] sm:text-xs text-secondary font-bold uppercase tracking-wider sm:tracking-widest mt-0.5 sm:mt-1">Updating profile for {editStudentForm.name}</p>
 
                 </div>
 
@@ -89,11 +89,11 @@ export default function EditStudentModal({
 
                   }}
 
-                  className="w-10 h-10 rounded-full hover:bg-gray-100 flex items-center justify-center transition-colors"
+                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-gray-100 flex items-center justify-center transition-colors"
 
                 >
 
-                  <svg className="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                  <svg className="w-4 h-4 sm:w-6 sm:h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
 
                 </button>
 
@@ -103,7 +103,7 @@ export default function EditStudentModal({
 
               {/* Modal Body - Scrollable Form */}
 
-              <div className="flex-1 overflow-y-auto p-4 md:p-6 custom-scrollbar">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 custom-scrollbar">
 
                 <form id="editStudentForm" onSubmit={async (e) => {
 
@@ -397,25 +397,25 @@ export default function EditStudentModal({
 
                   }
 
-                }} className="space-y-6">
+                }} className="space-y-4 sm:space-y-6">
 
 
 
                   {/* Photo Section */}
 
-                  <div className="flex flex-col items-center gap-4 bg-gray-50 p-6 rounded-2xl border border-dashed border-gray-300">
+                  <div className="flex flex-col items-center gap-2.5 sm:gap-4 bg-gray-50 p-3.5 sm:p-6 rounded-2xl border border-dashed border-gray-300">
 
-                    <label className="text-xs font-black text-gray-500 uppercase tracking-widest">Profile Photo</label>
+                    <label className="text-[10px] sm:text-xs font-black text-gray-500 uppercase tracking-widest">Profile Photo</label>
 
 
 
                     {!isEditCameraOpen ? (
 
-                      <div className="flex flex-col items-center gap-3">
+                      <div className="flex flex-col items-center gap-2.5 sm:gap-3">
 
                         <div className="relative group">
 
-                          <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-white shadow-xl relative">
+                          <div className="w-20 h-20 sm:w-32 sm:h-32 rounded-full overflow-hidden border-4 border-white shadow-xl relative">
 
                             {editStudentForm.profilePicture ? (
 
@@ -709,13 +709,13 @@ export default function EditStudentModal({
 
                   {/* Form Fields Grid */}
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-6">
 
                     {/* Basic Info */}
 
                     <div className="col-span-full border-b pb-2">
 
-                      <h4 className="text-sm font-black text-blue-600 uppercase tracking-widest">Personal Information</h4>
+                      <h4 className="text-[11px] sm:text-sm font-black text-blue-600 uppercase tracking-wider sm:tracking-widest">Personal Information</h4>
 
                     </div>
 
@@ -723,7 +723,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Full Name</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Full Name</label>
 
                       <input
 
@@ -733,7 +733,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, name: e.target.value.toUpperCase() }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -743,7 +743,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Email Address</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Email Address</label>
 
                       <input
 
@@ -753,7 +753,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, email: e.target.value.toLowerCase() }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -763,7 +763,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Phone Number</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Phone Number</label>
 
                       <input
 
@@ -773,7 +773,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, phoneNumber: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -783,7 +783,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Gender</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Gender</label>
 
                       <select
 
@@ -791,7 +791,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, gender: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
 
                       >
 
@@ -807,7 +807,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Date of Birth</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Date of Birth</label>
 
                       <input
 
@@ -817,7 +817,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, dob: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -827,7 +827,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Category</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Category</label>
 
                       <select
 
@@ -835,7 +835,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, category: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
 
                       >
 
@@ -851,7 +851,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">ERP ID</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">ERP ID</label>
 
                       <input
 
@@ -861,7 +861,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, erpInformation: e.target.value.toUpperCase() }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -871,7 +871,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Registration ID</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Registration ID</label>
 
                       <input
 
@@ -881,7 +881,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, registrationId: e.target.value.toUpperCase() }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -893,7 +893,7 @@ export default function EditStudentModal({
 
                     <div className="col-span-full border-b pb-2 pt-4">
 
-                      <h4 className="text-sm font-black text-blue-600 uppercase tracking-widest">Institutional details</h4>
+                      <h4 className="text-[11px] sm:text-sm font-black text-blue-600 uppercase tracking-wider sm:tracking-widest">Institutional details</h4>
 
                     </div>
 
@@ -901,7 +901,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">College Name</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">College Name</label>
 
                       {(() => {
                         const cfgField = Array.isArray(savedFormBuilderConfig)
@@ -918,7 +918,7 @@ export default function EditStudentModal({
                             <select
                               value={editStudentForm.collegeName || ""}
                               onChange={(e) => setEditStudentForm(prev => ({ ...prev, collegeName: e.target.value }))}
-                              className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                              className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
                             >
                               <option value="">SELECT COLLEGE</option>
                               {dynamicOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
@@ -932,7 +932,7 @@ export default function EditStudentModal({
                             value={editStudentForm.collegeName || ""}
                             onChange={(e) => setEditStudentForm(prev => ({ ...prev, collegeName: e.target.value }))}
                             placeholder="Enter college / institute name"
-                            className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                            className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
                           />
                         );
                       })()}
@@ -943,7 +943,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Branch</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Branch</label>
 
                       <select
 
@@ -951,7 +951,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, branch: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       >
 
@@ -965,11 +965,11 @@ export default function EditStudentModal({
 
 
 
-                    <div className="grid grid-cols-3 gap-4 col-span-full">
+                    <div className="grid grid-cols-3 gap-2 sm:gap-4 col-span-full">
 
                       <div>
 
-                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Year</label>
+                        <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Year</label>
 
                         <select
 
@@ -977,7 +977,7 @@ export default function EditStudentModal({
 
                           onChange={(e) => setEditStudentForm(prev => ({ ...prev, year: e.target.value }))}
 
-                          className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                          className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                         >
 
@@ -991,7 +991,7 @@ export default function EditStudentModal({
 
                       <div>
 
-                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Semester</label>
+                        <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Semester</label>
 
                         <select
 
@@ -999,7 +999,7 @@ export default function EditStudentModal({
 
                           onChange={(e) => setEditStudentForm(prev => ({ ...prev, semester: e.target.value }))}
 
-                          className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                          className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                         >
 
@@ -1013,7 +1013,7 @@ export default function EditStudentModal({
 
                       <div>
 
-                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Section</label>
+                        <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Section</label>
 
                         <select
 
@@ -1021,7 +1021,7 @@ export default function EditStudentModal({
 
                           onChange={(e) => setEditStudentForm(prev => ({ ...prev, section: e.target.value.toUpperCase() }))}
 
-                          className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
+                          className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
 
                         >
 
@@ -1041,7 +1041,7 @@ export default function EditStudentModal({
 
                     <div className="col-span-full border-b pb-2 pt-4">
 
-                      <h4 className="text-sm font-black text-blue-600 uppercase tracking-widest">Hostel details</h4>
+                      <h4 className="text-[11px] sm:text-sm font-black text-blue-600 uppercase tracking-wider sm:tracking-widest">Hostel details</h4>
 
                     </div>
 
@@ -1049,7 +1049,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Hostel Name</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Hostel Name</label>
 
                       <select
 
@@ -1057,7 +1057,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, hostelName: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       >
 
@@ -1071,11 +1071,11 @@ export default function EditStudentModal({
 
 
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 col-span-full">
+                    <div className="grid grid-cols-3 gap-2 sm:gap-4 col-span-full">
 
                       <div>
 
-                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Room No</label>
+                        <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Room No</label>
 
                         <input
 
@@ -1085,7 +1085,7 @@ export default function EditStudentModal({
 
                           onChange={(e) => setEditStudentForm(prev => ({ ...prev, roomNumber: e.target.value.toUpperCase() }))}
 
-                          className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                          className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                         />
 
@@ -1093,7 +1093,7 @@ export default function EditStudentModal({
 
                       <div>
 
-                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Floor Number</label>
+                        <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Floor Number</label>
 
                         <select
 
@@ -1101,7 +1101,7 @@ export default function EditStudentModal({
 
                           onChange={(e) => setEditStudentForm(prev => ({ ...prev, floorNumber: e.target.value }))}
 
-                          className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                          className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                         >
 
@@ -1115,7 +1115,7 @@ export default function EditStudentModal({
 
                       <div>
 
-                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Joining Date</label>
+                        <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Joining Date</label>
 
                         <input
 
@@ -1125,7 +1125,7 @@ export default function EditStudentModal({
 
                           onChange={(e) => setEditStudentForm(prev => ({ ...prev, joiningDate: e.target.value }))}
 
-                          className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                          className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                         />
 
@@ -1139,7 +1139,7 @@ export default function EditStudentModal({
 
                     <div className="col-span-full border-b pb-2 pt-4">
 
-                      <h4 className="text-sm font-black text-blue-600 uppercase tracking-widest">Guardian details</h4>
+                      <h4 className="text-[11px] sm:text-sm font-black text-blue-600 uppercase tracking-wider sm:tracking-widest">Guardian details</h4>
 
                     </div>
 
@@ -1147,7 +1147,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Father's Name</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Father's Name</label>
 
                       <input
 
@@ -1157,7 +1157,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, fatherName: e.target.value.toUpperCase() }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -1167,7 +1167,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Father's No</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Father's No</label>
 
                       <input
 
@@ -1177,7 +1177,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, fatherNumber: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -1187,7 +1187,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Mother's Name</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Mother's Name</label>
 
                       <input
 
@@ -1197,7 +1197,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, motherName: e.target.value.toUpperCase() }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -1207,7 +1207,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Mother's No</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Mother's No</label>
 
                       <input
 
@@ -1217,7 +1217,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, motherNumber: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -1229,7 +1229,7 @@ export default function EditStudentModal({
 
                     <div className="col-span-full border-b pb-2 pt-4">
 
-                      <h4 className="text-sm font-black text-blue-600 uppercase tracking-widest">Address Information</h4>
+                      <h4 className="text-[11px] sm:text-sm font-black text-blue-600 uppercase tracking-wider sm:tracking-widest">Address Information</h4>
 
                     </div>
 
@@ -1237,7 +1237,7 @@ export default function EditStudentModal({
 
                     <div className="col-span-full">
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Permanent Address</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Permanent Address</label>
 
                       <input
 
@@ -1255,7 +1255,7 @@ export default function EditStudentModal({
 
                         }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -1265,7 +1265,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Home State</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Home State</label>
 
                       <select
 
@@ -1273,7 +1273,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, homeState: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       >
 
@@ -1291,7 +1291,7 @@ export default function EditStudentModal({
 
                     <div className="col-span-full border-b pb-2 pt-4">
 
-                      <h4 className="text-sm font-black text-blue-600 uppercase tracking-widest">Local Guardian Details</h4>
+                      <h4 className="text-[11px] sm:text-sm font-black text-blue-600 uppercase tracking-wider sm:tracking-widest">Local Guardian Details</h4>
 
                     </div>
 
@@ -1299,7 +1299,7 @@ export default function EditStudentModal({
 
                     <div className="col-span-full">
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Guardian Address</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Guardian Address</label>
 
                       <input
 
@@ -1309,7 +1309,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, localGuardianAddress: e.target.value.toUpperCase() }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -1319,7 +1319,7 @@ export default function EditStudentModal({
 
                     <div>
 
-                      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">Guardian Mobile No</label>
+                      <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">Guardian Mobile No</label>
 
                       <input
 
@@ -1329,7 +1329,7 @@ export default function EditStudentModal({
 
                         onChange={(e) => setEditStudentForm(prev => ({ ...prev, localGuardianPhoneNumber: e.target.value }))}
 
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
+                        className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800"
 
                       />
 
@@ -1391,7 +1391,7 @@ export default function EditStudentModal({
 
                           <div className="col-span-full border-b pb-2 pt-4">
 
-                            <h4 className="text-sm font-black text-blue-600 uppercase tracking-widest">Custom Onboarding Fields</h4>
+                            <h4 className="text-[11px] sm:text-sm font-black text-blue-600 uppercase tracking-wider sm:tracking-widest">Custom Onboarding Fields</h4>
 
                           </div>
 
@@ -1399,7 +1399,7 @@ export default function EditStudentModal({
 
                             <div key={field.id} className={field.type === 'textarea' ? 'col-span-full' : ''}>
 
-                              <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">
+                              <label className="block text-[8.5px] sm:text-[10px] font-black text-gray-500 uppercase tracking-wider sm:tracking-widest mb-1 sm:mb-1.5 px-0.5 sm:px-1 truncate">
 
                                 {field.label}
 
@@ -1425,7 +1425,7 @@ export default function EditStudentModal({
 
                                   }))}
 
-                                  className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
+                                  className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
 
                                 >
 
@@ -1485,7 +1485,7 @@ export default function EditStudentModal({
 
                                   }))}
 
-                                  className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
+                                  className="w-full h-9 sm:h-12 px-2.5 sm:px-4 text-xs sm:text-sm rounded-lg sm:rounded-xl border border-gray-200 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-bold text-gray-800 uppercase"
 
                                 />
 
@@ -1513,7 +1513,7 @@ export default function EditStudentModal({
 
               {/* Modal Footer */}
 
-              <div className="p-4 md:p-6 border-t bg-gray-50 flex items-center justify-end gap-4 sticky bottom-0 z-10">
+              <div className="px-3 py-2.5 sm:p-4 md:p-6 border-t bg-gray-50 flex items-center justify-end gap-2.5 sm:gap-4 sticky bottom-0 z-10">
 
                 <button
 
@@ -1521,7 +1521,7 @@ export default function EditStudentModal({
 
                   onClick={() => handleClose()}
 
-                  className="px-6 py-3 rounded-xl border border-gray-200 bg-white text-gray-600 font-bold hover:bg-gray-100 transition-all text-sm"
+                  className="px-4 py-2 sm:px-6 sm:py-3 rounded-lg sm:rounded-xl border border-gray-200 bg-white text-gray-600 font-bold hover:bg-gray-100 transition-all text-xs sm:text-sm"
 
                 >
 
@@ -1537,7 +1537,7 @@ export default function EditStudentModal({
 
                   disabled={isUpdatingStudent}
 
-                  className="px-8 py-3 rounded-xl bg-blue-600 text-white font-black hover:bg-blue-700 transition-all text-sm shadow-lg shadow-blue-100 disabled:opacity-50 flex items-center gap-2"
+                  className="px-5 py-2 sm:px-8 sm:py-3 rounded-lg sm:rounded-xl bg-blue-600 text-white font-black hover:bg-blue-700 transition-all text-xs sm:text-sm shadow-lg shadow-blue-100 disabled:opacity-50 flex items-center gap-2"
 
                 >
 

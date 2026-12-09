@@ -181,6 +181,14 @@ interface Tenant {
 
 
 export default function SuperAdminDashboard() {
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            import("@/lib/attendanceCameraPad")
+                .then((m) => m.preloadAttendanceScannerBackground({ skipGallery: true, immediate: true }))
+                .catch(() => {});
+        }, 3500);
+        return () => clearTimeout(timer);
+    }, []);
 
     const [tenants, setTenants] = useState<Tenant[]>([]);
 

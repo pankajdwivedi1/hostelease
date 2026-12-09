@@ -5,9 +5,11 @@
  * Runs 100% on the local device in browser memory with zero server round-trips.
  */
 
-import { detectMobileScreenDisplay } from "@/lib/faceMatching";
-import { checkLivenessClient, ClientLivenessResult } from "@/lib/clientMiniFASNet";
+import { detectMobileScreenDisplay, loadScannerFaceModels } from "@/lib/faceMatching";
+import { checkLivenessClient, ClientLivenessResult, initClientMiniFASNet } from "@/lib/clientMiniFASNet";
 import { pickBestGateVoice, warmupGateVoices } from "@/lib/gatepassAudio";
+import { getClientTenantKey, loadBiometricGalleryWithSync } from "@/lib/localFaceGallery";
+import { getActiveTenantSlug } from "@/lib/adminConstants";
 
 export interface LocalFacePadResult {
   isReal: boolean;
@@ -260,4 +262,41 @@ export function unlockSpeechAudio(): void {
       synth.addEventListener("voiceschanged", warmWithBestVoice, { once: true });
     }
   } catch {}
+}
+
+let backgroundWarmupDispatched = false;
+let backgroundWarmupTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Warms up face detection, 68-point landmarks, 128D recognition, MiniFASNetV2 WASM,
+ * and the local biometric face gallery in the background after initial dashboard data settles.
+ */
+export function preloadAttendanceScannerBackground(options?: { skipGallery?: boolean; immediate?: boolean }): void {
+  if (typeof window === "undefined" || backgroundWarmupDispatched) return;
+
+  const runWarmup = () => {
+    if (backgroundWarmupDispatched) return;
+    backgroundWarmupDispatched = true;
+    backgroundWarmupTimer = null;
+    const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    loadScannerFaceModels(isDesktop).catch(() => false);
+    initClientMiniFASNet().catch(() => false);
+    if (!options?.skipGallery) {
+      const tenantKey = getActiveTenantSlug() || getClientTenantKey();
+      loadBiometricGalleryWithSync(() => {}, tenantKey).catch(() => {});
+    }
+  };
+
+  if (options?.immediate) {
+    if (backgroundWarmupTimer) {
+      clearTimeout(backgroundWarmupTimer);
+      backgroundWarmupTimer = null;
+    }
+    runWarmup();
+    return;
+  }
+
+  if (backgroundWarmupTimer) return;
+  // Wait until initial dashboard hydration, tab chunks, and API data finish rendering
+  backgroundWarmupTimer = setTimeout(runWarmup, 3500);
 }

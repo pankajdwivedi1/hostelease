@@ -137,7 +137,7 @@ export default function FastAvatar({
             setIsLoaded(true);
           }}
           onError={() => setHasError(true)}
-          className={`w-full h-full object-cover object-[center_20%] transition-opacity duration-200 ease-out z-10 ${
+          className={`w-full h-full object-cover object-center transition-opacity duration-200 ease-out z-10 ${
             isLoaded ? "opacity-100" : "opacity-0"
           } ${avatarClassName}`}
         />
