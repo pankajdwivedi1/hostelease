@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import FastAvatar, { preloadFastImage } from "@/app/components/FastAvatar";
+import FastAvatar, { preloadFastImage, preloadFastImagesBatch } from "@/app/components/FastAvatar";
 import { formatToDDMMYYYY, formatDateDDMMYYYY, formatDateTimeDDMMYYYY, parseFlexibleDate } from "@/lib/dateFormat";
 import { playGateChime, playGateWarningBuzz, speakGateStatus, warmupGateVoices } from "@/lib/gatepassAudio";
 import { getGalleryFromIndexedDB, loadBiometricGalleryWithSync, searchLocalStudents, updateLocalStudentStatusInCache, withClientTenantParam } from "@/lib/localFaceGallery";
@@ -1243,6 +1243,15 @@ export default function GatepassView({
                 },
             }));
         } catch {}
+    }, [liveData]);
+
+    useEffect(() => {
+        if (!liveData) return;
+        const urls = [
+            ...(liveData.currentlyOut || []).map((r: any) => r?.profilePicture || r?.photo || r?.student?.profilePicture),
+            ...(liveData.recentActivity || []).map((r: any) => r?.profilePicture || r?.photo || r?.student?.profilePicture),
+        ];
+        preloadFastImagesBatch(urls, 40);
     }, [liveData]);
 
     // ===================== Real-time SSE Connection (/api/admin/events) =====================

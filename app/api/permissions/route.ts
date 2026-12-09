@@ -369,7 +369,69 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const { records: permissions, total } = await db.permissions.list(filters, options);
+    const requestedViewRole = (request.headers.get("x-user-type") || "").toLowerCase();
+    const isStaffViewer = session.role === "warden" || isPrivilegedSession(session);
+    const effectiveWardenView =
+      session.role === "warden" || (isPrivilegedSession(session) && requestedViewRole === "warden");
+
+    if (status === "pending" && isStaffViewer) {
+      filters.pendingRole = effectiveWardenView ? "warden" : "dean";
+    }
+
+    const computePendingCount = async (): Promise<number | undefined> => {
+      if (!isStaffViewer) return undefined;
+      try {
+        const tenantId = await db.getTenantIdOrThrow();
+        const studentWhere: any = { tenantId };
+        if (filters.authorizedHostels && filters.authorizedHostels.length > 0) {
+          const hostelVariations = filters.authorizedHostels.flatMap((h: string) => [
+            h,
+            h.toUpperCase(),
+            h.toLowerCase(),
+          ]);
+          studentWhere.hostelName = { in: hostelVariations };
+        } else if (filters.hostelName && filters.hostelName !== "all") {
+          studentWhere.hostelName = {
+            in: [filters.hostelName, filters.hostelName.toUpperCase(), filters.hostelName.toLowerCase()],
+          };
+        }
+
+        const rolePendingWhere: any = effectiveWardenView
+          ? {
+              wardenStatus: "pending",
+              status: "pending",
+              deanStatus: { notIn: ["rejected", "cancelled", "expired"] },
+            }
+          : {
+              deanStatus: "pending",
+              status: { notIn: ["rejected", "cancelled", "expired"] },
+              wardenStatus: { notIn: ["rejected", "cancelled", "expired"] },
+            };
+
+        return await prisma.permission.count({
+          where: {
+            student: studentWhere,
+            isHidden: false,
+            ...rolePendingWhere,
+            NOT: {
+              reason: {
+                contains: "Manual Management Override",
+                mode: "insensitive",
+              },
+            },
+            toDateTime: { gt: new Date(nowMs) },
+          },
+        });
+      } catch (err) {
+        console.error("computePendingCount error:", err);
+        return undefined;
+      }
+    };
+
+    const [{ records: permissions, total }, pendingCount] = await Promise.all([
+      db.permissions.list(filters, options),
+      computePendingCount(),
+    ]);
 
     const allowSyncIds: string[] = [];
     const rejectSyncIds: string[] = [];
@@ -408,9 +470,16 @@ export async function GET(request: NextRequest) {
         if (permId) expireSyncIds.push(permId);
       }
 
-      // If user is specifically querying for "pending", exclude any where dean already approved, rejected, cancelled, or expired
+      // If user is specifically querying for "pending", filter role-wise (Warden vs Dean) and exclude rejected/cancelled/expired
       if (status === 'pending') {
-        if (p.deanStatus === 'allowed' || p.deanStatus === 'rejected' || p.wardenStatus === 'rejected' || p.status !== 'pending' || isCancelled || p.status === 'expired' || (toTime > 0 && toTime < nowMs)) {
+        if (isStaffViewer) {
+          const isRolePending = effectiveWardenView
+            ? p.wardenStatus === 'pending' && p.status === 'pending' && p.deanStatus !== 'rejected'
+            : p.deanStatus === 'pending' && p.wardenStatus !== 'rejected' && p.status !== 'rejected';
+          if (!isRolePending || isCancelled || p.status === 'expired' || (toTime > 0 && toTime < nowMs)) {
+            return false;
+          }
+        } else if (p.deanStatus === 'allowed' || p.deanStatus === 'rejected' || p.wardenStatus === 'rejected' || p.status !== 'pending' || isCancelled || p.status === 'expired' || (toTime > 0 && toTime < nowMs)) {
           return false;
         }
       }
@@ -442,7 +511,8 @@ export async function GET(request: NextRequest) {
     return jsonWithEtag(request, { 
       permissions: realPermissions, 
       records: realPermissions,
-      total: typeof total === 'number' && total > 0 ? total : realPermissions.length, 
+      total: typeof total === 'number' && total > 0 ? total : realPermissions.length,
+      ...(typeof pendingCount === 'number' ? { pendingCount } : {}),
       success: true 
     }, 200);
   } catch (error: any) {

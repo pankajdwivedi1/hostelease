@@ -673,9 +673,16 @@ function LoginForm() {
         throw new Error(errorMessage);
       }
 
+      localStorage.removeItem("cachedParentStudentData");
+
+      localStorage.removeItem("parentSelectedStudentId");
+
       localStorage.setItem("userType", "parent");
 
       localStorage.setItem("parentPhone", parentPhone);
+
+      document.cookie =
+        "userType=parent; path=/; max-age=315360000; SameSite=Lax";
 
       router.push(`/${getTenantQuery()}`);
     } catch (err: any) {

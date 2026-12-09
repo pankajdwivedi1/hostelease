@@ -42,6 +42,7 @@ interface AdminPermissionsTabProps {
   permissionPageEnd: number;
   permissionResultCount: number;
   permissionPageSize: number;
+  pendingPermissionsCount?: number | null;
   fetchPermissions: (statusArg?: string, forceRefresh?: boolean, fetchAll?: boolean, targetHostel?: string, targetOffset?: number) => Promise<boolean> | void;
   fetchStudents: (refresh?: boolean) => Promise<void> | void;
   handleBulkDeletePermissions: () => Promise<void> | void;
@@ -97,6 +98,7 @@ export default function AdminPermissionsTab({
   permissionPageEnd,
   permissionResultCount,
   permissionPageSize,
+  pendingPermissionsCount,
   fetchPermissions,
   fetchStudents,
   handleBulkDeletePermissions,
@@ -148,11 +150,11 @@ export default function AdminPermissionsTab({
 
                         }}
 
-                        className={`flex-1 px-2 md:px-4 py-1.5 md:py-2 rounded-lg text-[11px] md:text-sm font-medium transition-colors ${filter === "pending" ? "bg-blue-600 text-background" : "bg-filler text-foreground hover:bg-[#E8E8E6]"}`}
+                        className={`flex-1 px-2 md:px-4 py-1.5 md:py-2 rounded-lg text-[11px] md:text-sm font-medium whitespace-nowrap transition-colors ${filter === "pending" ? "bg-blue-600 text-background" : "bg-filler text-foreground hover:bg-[#E8E8E6]"}`}
 
                       >
 
-                        Pending
+                        Pending{typeof pendingPermissionsCount === "number" ? ` (${pendingPermissionsCount})` : ""}
 
                       </button>
 

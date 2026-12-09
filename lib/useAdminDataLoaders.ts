@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import { auth } from "@/lib/firebase";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
 import { CACHE_KEYS, CACHE_DURATION, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
+import { preloadFastImagesBatch } from "@/app/components/FastAvatar";
 
 interface UseAdminDataLoadersProps {
   [key: string]: any;
@@ -55,6 +56,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     setIsLoadingAllPermissions = () => {},
     setIsShowingAllPermissions = () => {},
     setTotalPermissionsCount = () => {},
+    setPendingPermissionsCount = () => {},
     setAttendanceSummary = () => {},
     setAttendanceLogsLoading = () => {},
     setAnomalyAlertsLoading = () => {},
@@ -190,6 +192,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
             if (Array.isArray(parsed) && parsed.length > 0) {
               setStudents(parsed);
+              preloadFastImagesBatch(parsed.map((s: any) => s.profilePicture), 36);
               hasCache = true;
             }
           } catch (e) {
@@ -268,6 +271,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
           dynamicFields: s.dynamicFields || {}
         }));
         setStudents(formattedStudents);
+        preloadFastImagesBatch(formattedStudents.map((s: any) => s.profilePicture), 36);
         setLastUpdated(new Date());
 
         if (isOgiTenantSession()) {
@@ -357,6 +361,9 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         const list = Array.isArray(data.permissions) ? data.permissions : [];
         setPermissions(list);
         setTotalPermissionsCount(data.total || list.length);
+        if (typeof data.pendingCount === "number") {
+          setPendingPermissionsCount(data.pendingCount);
+        }
         setIsShowingAllPermissions(fetchAll);
 
         if (isOgiTenantSession() && list.length > 0) {

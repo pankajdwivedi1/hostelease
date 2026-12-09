@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 
 // ⚡ Global in-memory cache to track loaded image URLs during session
 const memoryLoadedUrls = new Set<string>();
+const inFlightPreloads = new Set<string>();
 
 export function getOptimizedImageUrl(src?: string | null): string {
   if (!src) return "";
@@ -13,10 +14,36 @@ export function getOptimizedImageUrl(src?: string | null): string {
 export function preloadFastImage(src?: string | null) {
   if (!src || typeof window === "undefined") return;
   const optimized = getOptimizedImageUrl(src);
-  if (memoryLoadedUrls.has(optimized)) return;
+  if (!optimized || memoryLoadedUrls.has(optimized) || inFlightPreloads.has(optimized)) return;
+  inFlightPreloads.add(optimized);
   const img = new Image();
+  img.decoding = "async";
+  // @ts-ignore
+  img.fetchPriority = "high";
+  img.onload = () => {
+    inFlightPreloads.delete(optimized);
+    memoryLoadedUrls.add(optimized);
+  };
+  img.onerror = () => {
+    inFlightPreloads.delete(optimized);
+  };
   img.src = optimized;
-  img.onload = () => memoryLoadedUrls.add(optimized);
+  if (img.complete && img.naturalWidth > 0) {
+    inFlightPreloads.delete(optimized);
+    memoryLoadedUrls.add(optimized);
+  }
+}
+
+export function preloadFastImagesBatch(srcs: Array<string | null | undefined>, maxCount = 36) {
+  if (typeof window === "undefined" || !Array.isArray(srcs) || srcs.length === 0) return;
+  let queued = 0;
+  for (const src of srcs) {
+    if (queued >= maxCount) break;
+    const optimized = getOptimizedImageUrl(src);
+    if (!optimized || memoryLoadedUrls.has(optimized) || inFlightPreloads.has(optimized)) continue;
+    preloadFastImage(optimized);
+    queued++;
+  }
 }
 
 interface FastAvatarProps {
@@ -57,7 +84,9 @@ export default function FastAvatar({
 
     // Eager preload
     const img = new Image();
-    img.src = resolvedSrc;
+    img.decoding = "async";
+    // @ts-ignore
+    img.fetchPriority = "high";
     img.onload = () => {
       memoryLoadedUrls.add(resolvedSrc);
       setIsLoaded(true);
@@ -65,6 +94,11 @@ export default function FastAvatar({
     img.onerror = () => {
       setHasError(true);
     };
+    img.src = resolvedSrc;
+    if (img.complete && img.naturalWidth > 0) {
+      memoryLoadedUrls.add(resolvedSrc);
+      setIsLoaded(true);
+    }
   }, [resolvedSrc]);
 
   const initial = (name?.trim()?.charAt(0) || "S").toUpperCase();
@@ -103,7 +137,7 @@ export default function FastAvatar({
             setIsLoaded(true);
           }}
           onError={() => setHasError(true)}
-          className={`w-full h-full object-cover transition-opacity duration-200 ease-out z-10 ${
+          className={`w-full h-full object-cover object-[center_20%] transition-opacity duration-200 ease-out z-10 ${
             isLoaded ? "opacity-100" : "opacity-0"
           } ${avatarClassName}`}
         />

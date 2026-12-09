@@ -2632,6 +2632,18 @@ export const db = {
                             { wardenStatus: 'approved' }
                         ]
                     });
+                } else if (filters.status === 'pending' && filters.pendingRole === 'warden') {
+                    andConditions.push({
+                        wardenStatus: 'pending',
+                        status: 'pending',
+                        deanStatus: { notIn: ['rejected', 'cancelled', 'expired'] }
+                    });
+                } else if (filters.status === 'pending' && filters.pendingRole === 'dean') {
+                    andConditions.push({
+                        deanStatus: 'pending',
+                        status: { notIn: ['rejected', 'cancelled', 'expired'] },
+                        wardenStatus: { notIn: ['rejected', 'cancelled', 'expired'] }
+                    });
                 } else {
                     andConditions.push({ status: filters.status });
                 }

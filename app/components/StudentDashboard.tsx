@@ -4728,7 +4728,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                         <img
                                             src={studentProfile.profilePicture}
                                             alt={studentProfile.name}
-                                            className="w-full h-full object-cover"
+                                            loading="eager"
+                                            decoding="async"
+                                            // @ts-ignore
+                                            fetchPriority="high"
+                                            className="w-full h-full object-cover object-[center_20%]"
                                         />
                                     ) : (
                                         <div className="w-full h-full bg-blue-600 text-white flex items-center justify-center font-bold text-lg">

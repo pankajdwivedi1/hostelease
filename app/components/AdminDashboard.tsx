@@ -542,6 +542,7 @@ export default function AdminDashboard({
 
     return 0;
   });
+  const [pendingPermissionsCount, setPendingPermissionsCount] = useState<number | null>(null);
 
   const [students, setStudents] = useState<StudentDetails[]>(() => {
     if (typeof window !== "undefined") {
@@ -2610,6 +2611,7 @@ export default function AdminDashboard({
     setIsLoadingAllPermissions,
     setIsShowingAllPermissions,
     setTotalPermissionsCount,
+    setPendingPermissionsCount,
     setAttendanceSummary,
     setAttendanceLogsLoading,
     setAnomalyAlertsLoading,
@@ -3111,7 +3113,10 @@ export default function AdminDashboard({
 
         matchesStatus = !p.isHidden && !isCancelled && !isExpired;
       } else if (filter === "pending") {
-        matchesStatus = !isCancelled && !isExpired && !isApproved && !isRejected && !p.isHidden;
+        const isRolePending = isWarden
+          ? (p.wardenStatus ? p.wardenStatus === 'pending' && p.status === 'pending' : !isApproved)
+          : (p.deanStatus ? p.deanStatus === 'pending' : !isApproved);
+        matchesStatus = !isCancelled && !isExpired && !isRejected && !p.isHidden && isRolePending;
       } else if (filter === "allowed") {
         matchesStatus = isApproved && !p.isHidden;
       } else if (filter === "rejected") {
@@ -4023,6 +4028,7 @@ export default function AdminDashboard({
                 permissionPageEnd={permissionPageEnd}
                 permissionResultCount={permissionResultCount}
                 permissionPageSize={permissionPageSize}
+                pendingPermissionsCount={pendingPermissionsCount}
                 fetchPermissions={fetchPermissions}
                 fetchStudents={fetchStudents}
                 handleBulkDeletePermissions={handleBulkDeletePermissions}

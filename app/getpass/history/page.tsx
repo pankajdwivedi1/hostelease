@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import ExcelJS from "exceljs";
-import FastAvatar, { preloadFastImage } from "@/app/components/FastAvatar";
+import FastAvatar, { preloadFastImage, preloadFastImagesBatch } from "@/app/components/FastAvatar";
 
 const formatYMD = (d: Date) => {
     const y = d.getFullYear();
@@ -243,6 +243,10 @@ export default function OutingHistoryPage() {
 
             if (data.success) {
                 setRecords(data.records);
+                preloadFastImagesBatch(
+                    (data.records || []).map((r: any) => r?.profilePicture || r?.photo || r?.student?.profilePicture),
+                    40
+                );
                 setPagination({
                     ...data.pagination,
                     leaveCount: data.summary?.leaveCount || 0,
