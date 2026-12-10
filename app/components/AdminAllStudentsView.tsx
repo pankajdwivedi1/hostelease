@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { getOutingBadgeMeta } from "@/lib/leaveRules";
 
 interface AdminAllStudentsViewProps {
@@ -112,6 +112,20 @@ export default function AdminAllStudentsView({
   normalizeFloorName,
   handleLogout,
 }: AdminAllStudentsViewProps) {
+  const permissionsByStudentId = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const p of permissions) {
+      if (!p?.studentId) continue;
+      const sid = typeof p.studentId === "object" ? p.studentId._id : p.studentId;
+      if (!sid) continue;
+      const key = String(sid);
+      const list = map.get(key);
+      if (list) list.push(p);
+      else map.set(key, [p]);
+    }
+    return map;
+  }, [permissions]);
+
   return (
             <>
 
@@ -1185,23 +1199,17 @@ export default function AdminAllStudentsView({
 
                         {(isListExpanded ? filteredStudents : filteredStudents.slice(0, 10)).map((student) => {
 
-                          const studentPermissions = permissions.filter((p) => {
-
-                            if (!p.studentId) return false;
-
-                            return typeof p.studentId === "object" ? p.studentId._id === student.id : p.studentId === student.id;
-
-                          });
+                          const studentPermissions = permissionsByStudentId.get(String(student.id)) || [];
 
                           return (
 
-                            <div key={student.id} className="group/card">
+                            <div key={student.id} className="group/card [content-visibility:auto] [contain-intrinsic-size:110px]">
 
                               <div
 
                                 onClick={() => handleProfileClick(student.id)}
 
-                                className="w-full text-left rounded-xl border border-orange-200/80 bg-gradient-to-r from-orange-50/80 via-amber-50/40 to-blue-50/60 p-2.5 sm:p-3 hover:shadow-md hover:border-blue-200 transition-all group cursor-pointer"
+                                className="w-full text-left rounded-xl border border-orange-200/80 bg-gradient-to-r from-orange-50/80 via-amber-50/40 to-blue-50/60 p-2.5 sm:p-3 hover:shadow-md hover:border-blue-200 transition-shadow group cursor-pointer"
 
                               >
 
@@ -1254,6 +1262,10 @@ export default function AdminAllStudentsView({
                                         src={student.profilePicture} 
 
                                         alt={student.name} 
+
+                                        loading="lazy"
+
+                                        decoding="async"
 
                                         className="w-full h-full object-cover" 
 

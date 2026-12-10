@@ -450,6 +450,11 @@ export default function AdminDashboard({
 }) {
   const router = useRouter();
   useEffect(() => {
+    // Skip heavy TFJS/ONNX WASM background warmup on mobile devices so UI stays instant;
+    // mobile loads scanner models on-demand when the Attendance camera is opened.
+    if (typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+      return;
+    }
     const timer = setTimeout(() => {
       import("@/lib/attendanceCameraPad")
         .then((m) => m.preloadAttendanceScannerBackground({ immediate: true }))
