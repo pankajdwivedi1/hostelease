@@ -193,28 +193,88 @@ export default function StudentScannerPage() {
     }, []);
 
     // ===================== Fetch outing history =====================
-    const fetchOutingHistory = async (uid: string) => {
+    const applyLatestDateSelection = (records: OutingRecord[]) => {
+        if (records.length > 0 && !hasUserSelectedDateRef.current) {
+            const todayStr = formatDateDDMMYYYY(new Date());
+            const hasToday = records.some(r => formatDateDDMMYYYY(r.checkOutISTDate || r.checkOutTime) === todayStr);
+            if (!hasToday) {
+                const latestDate = formatDateDDMMYYYY(records[0].checkOutISTDate || records[0].checkOutTime);
+                setSelectedDateStr(latestDate);
+                const parsed = parseFlexibleDate(records[0].checkOutTime || records[0].checkOutISTDate);
+                if (parsed) {
+                    setViewMonthDate(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
+                }
+            }
+        }
+    };
+
+    const fetchOutingHistory = async (uid: string, forceFull = false) => {
         if (!uid) return;
-        setLoadingHistory(true);
+        const cacheKey = `hosteleaze_outing_history_${uid}`;
+        const syncKey = `hosteleaze_outing_history_sync_${uid}`;
+
+        let cachedRecords: OutingRecord[] = [];
+        let lastSync = "";
+        if (typeof window !== "undefined") {
+            try {
+                const rawCache = localStorage.getItem(cacheKey);
+                const rawSync = localStorage.getItem(syncKey) || "";
+                if (rawCache) {
+                    const parsed = JSON.parse(rawCache);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        cachedRecords = parsed;
+                        lastSync = rawSync;
+                        setOutingHistory(cachedRecords);
+                        setLoadingHistory(false);
+                        applyLatestDateSelection(cachedRecords);
+                    }
+                }
+            } catch (_) {}
+        }
+
+        if (cachedRecords.length === 0) {
+            setLoadingHistory(true);
+        }
+
         try {
-            const res = await fetch(`/api/getpass/history?firebaseUID=${uid}&limit=100&t=${Date.now()}`);
+            const useDelta = !forceFull && cachedRecords.length > 0 && Boolean(lastSync);
+            const sinceParam = useDelta ? `&since=${encodeURIComponent(lastSync)}` : "";
+            const res = await fetch(`/api/getpass/history?firebaseUID=${uid}&limit=100${sinceParam}&t=${Date.now()}`);
             const data = await res.json();
             if (data.success) {
-                const records: OutingRecord[] = data.records || [];
-                setOutingHistory(records);
+                const incoming: OutingRecord[] = data.records || [];
+                let finalRecords: OutingRecord[] = incoming;
 
-                // Auto-select latest record if today has no outings and user hasn't explicitly clicked a date yet
-                if (records.length > 0 && !hasUserSelectedDateRef.current) {
-                    const todayStr = formatDateDDMMYYYY(new Date());
-                    const hasToday = records.some(r => formatDateDDMMYYYY(r.checkOutISTDate || r.checkOutTime) === todayStr);
-                    if (!hasToday) {
-                        const latestDate = formatDateDDMMYYYY(records[0].checkOutISTDate || records[0].checkOutTime);
-                        setSelectedDateStr(latestDate);
-                        const parsed = parseFlexibleDate(records[0].checkOutTime || records[0].checkOutISTDate);
-                        if (parsed) {
-                            setViewMonthDate(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
-                        }
+                if (useDelta && data.isDelta) {
+                    const byId = new Map<string, OutingRecord>();
+                    cachedRecords.forEach((r) => {
+                        const key = String((r as any)._id || (r as any).id || "");
+                        if (key) byId.set(key, r);
+                    });
+                    incoming.forEach((r) => {
+                        const key = String((r as any)._id || (r as any).id || "");
+                        if (key) byId.set(key, r);
+                    });
+                    finalRecords = Array.from(byId.values())
+                        .sort((a, b) => new Date(b.checkOutTime).getTime() - new Date(a.checkOutTime).getTime())
+                        .slice(0, 100);
+
+                    const serverTotal = data.summary?.total;
+                    if (typeof serverTotal === "number" && serverTotal < 100 && finalRecords.length !== serverTotal) {
+                        return fetchOutingHistory(uid, true);
                     }
+                }
+
+                setOutingHistory(finalRecords);
+                applyLatestDateSelection(finalRecords);
+
+                if (typeof window !== "undefined") {
+                    try {
+                        localStorage.setItem(cacheKey, JSON.stringify(finalRecords));
+                        if (data.serverTime) {
+                            localStorage.setItem(syncKey, String(data.serverTime));
+                        }
+                    } catch (_) {}
                 }
             }
         } catch (err) {

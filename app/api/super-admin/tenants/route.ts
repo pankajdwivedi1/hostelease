@@ -4,6 +4,7 @@ import { allocateNextCampusCode } from "@/lib/campusCode";
 import { sanitizeCustomPricingPayload } from "@/lib/subscriptionPricing";
 import crypto from "crypto";
 import { isSuperAdminSession } from "@/lib/authSession";
+import { clearSettingsCache } from "@/lib/dbAdapter";
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -293,6 +294,7 @@ export async function PATCH(request: NextRequest) {
                     data: { tenantId: id, universityBankDetails: bankDetails }
                 });
             }
+            clearSettingsCache(id);
         }
 
         const formattedTenant = {

@@ -2078,6 +2078,13 @@ export const db = {
                 }
             }
 
+            if (filter.since) {
+                const sinceDate = new Date(filter.since);
+                if (!isNaN(sinceDate.getTime())) {
+                    whereClause.updatedAt = { gt: sinceDate };
+                }
+            }
+
             if (filter.collegeName && filter.collegeName !== 'all') {
                 whereClause.student = {
                     ...(whereClause.student || {}),
@@ -2621,6 +2628,14 @@ export const db = {
                             { deanStatus: 'approved' }
                         ]
                     });
+                    if (!filters.isWardenView) {
+                        andConditions.push({
+                            OR: [
+                                { deanStatus: null },
+                                { deanStatus: { not: 'pending' } }
+                            ]
+                        });
+                    }
                 } else if (filters.status === 'approved_any') {
                     andConditions.push({
                         OR: [
@@ -2647,6 +2662,23 @@ export const db = {
                 } else {
                     andConditions.push({ status: filters.status });
                 }
+            }
+
+            if (filters.excludeInactive) {
+                const nowDate = new Date();
+                andConditions.push(
+                    { status: { notIn: ['cancelled', 'expired'] } },
+                    { OR: [{ wardenStatus: null }, { wardenStatus: { notIn: ['cancelled', 'expired'] } }] },
+                    { OR: [{ deanStatus: null }, { deanStatus: { notIn: ['cancelled', 'expired'] } }] },
+                    {
+                        OR: [
+                            { toDateTime: { gt: nowDate } },
+                            { status: { in: ['allowed', 'approved', 'rejected', 'completed'] } },
+                            { deanStatus: { in: ['allowed', 'approved', 'rejected'] } },
+                            { wardenStatus: { in: ['rejected'] } }
+                        ]
+                    }
+                );
             }
 
             if (andConditions.length > 0) {

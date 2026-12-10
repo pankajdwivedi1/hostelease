@@ -221,19 +221,21 @@ export async function resolveRequestTenantId(request?: { nextUrl?: { searchParam
 /**
  * Returns tenant-specific UI configurations like branding colors and name.
  */
-export async function getTenantConfig() {
+export async function getTenantConfig(options?: { universityBankDetails?: any }) {
     const tenant = await getTenantFromRequest();
     if (!tenant) return null;
 
     let defaultCountryCode = "+91";
     try {
-        const { prisma } = await import("@/lib/prisma");
-        const settings = await prisma.adminSettings.findFirst({
-            where: { tenantId: tenant._id },
-            select: { universityBankDetails: true }
-        });
-
-        const bankDetails: any = settings?.universityBankDetails || {};
+        let bankDetails: any = options?.universityBankDetails;
+        if (bankDetails === undefined) {
+            const { prisma } = await import("@/lib/prisma");
+            const settings = await prisma.adminSettings.findFirst({
+                where: { tenantId: tenant._id },
+                select: { universityBankDetails: true }
+            });
+            bankDetails = settings?.universityBankDetails || {};
+        }
         if (bankDetails?.defaultCountryCode) {
             defaultCountryCode = bankDetails.defaultCountryCode;
         }
@@ -255,7 +257,7 @@ export async function getTenantConfig() {
 /**
  * Returns the subscription status and days remaining for the current tenant.
  */
-export async function getSubscriptionStatus() {
+export async function getSubscriptionStatus(options?: { universityBankDetails?: any }) {
     const tenant = await getTenantFromRequest();
     if (!tenant) return null;
 
@@ -307,13 +309,17 @@ export async function getSubscriptionStatus() {
         });
     } catch (e) {}
 
-    let settings: any = null;
-    try {
-        settings = await prisma.adminSettings.findFirst({
-            where: { tenantId },
-            select: { universityBankDetails: true }
-        });
-    } catch (e) {}
+    let settings: any = options?.universityBankDetails !== undefined
+        ? { universityBankDetails: options.universityBankDetails }
+        : null;
+    if (!settings) {
+        try {
+            settings = await prisma.adminSettings.findFirst({
+                where: { tenantId },
+                select: { universityBankDetails: true }
+            });
+        } catch (e) {}
+    }
 
     const bankDetails: any = settings?.universityBankDetails || {};
     const renewalUtr = bankDetails.renewalUtr || null;

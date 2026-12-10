@@ -449,19 +449,6 @@ export default function AdminDashboard({
   onCloseImpersonate?: (() => void) | null;
 }) {
   const router = useRouter();
-  useEffect(() => {
-    // Skip heavy TFJS/ONNX WASM background warmup on mobile devices so UI stays instant;
-    // mobile loads scanner models on-demand when the Attendance camera is opened.
-    if (typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      import("@/lib/attendanceCameraPad")
-        .then((m) => m.preloadAttendanceScannerBackground({ immediate: true }))
-        .catch(() => {});
-    }, 3500);
-    return () => clearTimeout(timer);
-  }, []);
   const userType = impersonateConfig
     ? impersonateConfig.role
     : (typeof window !== "undefined" ? localStorage.getItem("userType") : null);
@@ -1658,6 +1645,27 @@ export default function AdminDashboard({
     };
     checkSubscription();
   }, []);
+
+  // Always fetch live tenant payment config & subscription status when opening Renewal Modal
+  useEffect(() => {
+    if (!showRenewalModal) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/subscription-status", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.success) {
+          setSubscriptionStatus(data);
+        }
+      } catch (e) {
+        console.warn("Live renewal pricing refresh failed", e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showRenewalModal]);
 
   const fetchBillingHistory = async () => {
     setLoadingBillingHistory(true);
@@ -3131,7 +3139,7 @@ export default function AdminDashboard({
           : (p.deanStatus ? p.deanStatus === 'pending' : !isApproved);
         matchesStatus = !isCancelled && !isExpired && !isRejected && !p.isHidden && isRolePending;
       } else if (filter === "allowed") {
-        matchesStatus = isApproved && !p.isHidden;
+        matchesStatus = isApproved && !p.isHidden && (isWarden || p.deanStatus !== 'pending');
       } else if (filter === "rejected") {
         matchesStatus = isRejected && !p.isHidden;
       } else {
@@ -3226,8 +3234,8 @@ export default function AdminDashboard({
     (isWarden && authorizedHostels.length > 0)
   );
   const rawServerPageCount = permissions.length;
-  const hasClientReduction = sortedFilteredPermissions.length < rawServerPageCount;
-  const isSinglePageResult = permissionPage === 0 && rawServerPageCount < permissionPageSize;
+  const hasClientReduction = hasClientPermissionFilter && sortedFilteredPermissions.length < rawServerPageCount;
+  const isSinglePageResult = permissionPage === 0 && rawServerPageCount < permissionPageSize && totalPermissionsCount <= rawServerPageCount;
   const permissionResultCount = isShowingAllPermissions
     ? sortedFilteredPermissions.length
     : (hasClientReduction || isSinglePageResult

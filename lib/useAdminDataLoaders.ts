@@ -182,7 +182,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
       // 1. Immediately read from cache first for instant display (OGI only)
 
-      if (isOgiTenantSession()) {
+      if (!forceRefresh && isOgiTenantSession()) {
         const cached = localStorage.getItem(CACHE_KEYS.STUDENTS);
         const timestamp = localStorage.getItem(CACHE_KEYS.TIMESTAMP);
 
@@ -220,7 +220,14 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         cache: "no-store",
         headers: { "x-user-type": userTypeHeader },
       });
-      if (!response.ok) throw new Error(`Failed to fetch students: ${response.status}`);
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          showToast("Session expired or unauthorized — please log out and log in again to sync live data.", "error");
+        } else if (forceRefresh) {
+          showToast(`Failed to sync students (HTTP ${response.status})`, "error");
+        }
+        throw new Error(`Failed to fetch students: ${response.status}`);
+      }
       const data = await response.json();
 
       if (data.students) {
@@ -329,7 +336,8 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     try {
       const limitQuery = fetchAll ? '' : '&limit=5';
       const offsetQuery = !fetchAll && targetOffset > 0 ? `&offset=${targetOffset}` : '';
-      const url = new URL(`/api/permissions?light=true&status=${status}${limitQuery}${offsetQuery}`, window.location.origin);
+      const excludeInactiveQuery = status === "all" ? '&excludeInactive=true' : '';
+      const url = new URL(`/api/permissions?light=true&status=${status}${limitQuery}${offsetQuery}${excludeInactiveQuery}`, window.location.origin);
       const targetSlug = getActiveTenantSlug();
       url.searchParams.set("tenant", targetSlug);
 

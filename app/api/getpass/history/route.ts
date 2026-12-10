@@ -32,6 +32,7 @@ export async function GET(request: NextRequest) {
         const startTime = searchParams.get("startTime");
         const endTime = searchParams.get("endTime");
         const timeMode = searchParams.get("timeMode") || "out";
+        const since = searchParams.get("since");
         const limit = parseInt(searchParams.get("limit") || "50");
         const page = parseInt(searchParams.get("page") || "1");
 
@@ -74,6 +75,7 @@ export async function GET(request: NextRequest) {
         if (startTime) filters.startTime = startTime;
         if (endTime) filters.endTime = endTime;
         if (timeMode) filters.timeMode = timeMode;
+        if (since) filters.since = since;
 
         const populateParam = searchParams.get("populate");
         const populate = populateParam === "false" ? false : true;
@@ -220,6 +222,8 @@ export async function GET(request: NextRequest) {
 
         return jsonWithEtag(request, {
             success: true,
+            isDelta: Boolean(filters.since),
+            serverTime: new Date().toISOString(),
             records,
             summary: {
                 total: grandTotal,

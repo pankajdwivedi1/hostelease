@@ -29,7 +29,7 @@ export default function TenantGuard({ children }: { children: React.ReactNode })
                 const sessionCached = sessionStorage.getItem("cached_tenant_guard_v1");
                 if (sessionCached) {
                     const parsed = JSON.parse(sessionCached);
-                    if (parsed && (Date.now() - parsed.timestamp < CACHE_TTL)) {
+                    if (parsed && !parsed.data?.isExpired && parsed.data?.paymentSettings && (Date.now() - parsed.timestamp < CACHE_TTL)) {
                         setStatus(parsed.data);
                         return;
                     }

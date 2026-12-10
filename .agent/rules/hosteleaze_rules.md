@@ -32,9 +32,9 @@
   - **NEVER use active gesture challenges (eye-blinking, head-turning, smiling)**; they are vulnerable to video replays and rejected by users.
 
 ## 5. LOCAL DEVELOPMENT SERVER
-- **Auto-Restart Local Server**:
-  - Keep the local development server active for local testing.
-  - If the local server closes or terminates, restart it immediately (`npm run dev`).
+- **Manual Start Only**:
+  - **NEVER** start, auto-start, or auto-restart `npm run dev` or any local server on port `3000` automatically.
+  - The local development server must ONLY run when the user manually starts `npm run dev`.
 
 ## 6. PRESERVATION OF SETTINGS & CODE INTEGRITY
 - **Strict Settings Preservation**:

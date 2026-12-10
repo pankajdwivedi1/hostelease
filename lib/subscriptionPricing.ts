@@ -56,37 +56,17 @@ export function sanitizeCustomPricingPayload(input: any): CustomCampusPricing | 
 }
 
 /**
- * Resolves effective billing settings for a tenant by layering optional campus-specific
- * pricing overrides on top of the global `boss_payment_config` defaults.
+ * Pure helper that layers optional campus-specific pricing overrides on top of
+ * preloaded global `boss_payment_config` settings.
  */
-export async function resolveTenantPaymentConfig(
-  tenantId?: string | null,
-  preloadedBankDetails?: any
+export function buildEffectiveTenantPaymentConfig(
+  globalRowSettings?: any,
+  bankDetails?: any
 ) {
-  let globalSettings: any = { ...DEFAULT_GLOBAL_PAYMENT_SETTINGS };
-  try {
-    const row = await prisma.platformSetting.findUnique({
-      where: { id: "boss_payment_config" },
-    });
-    if (row?.settings && typeof row.settings === "object") {
-      globalSettings = { ...DEFAULT_GLOBAL_PAYMENT_SETTINGS, ...(row.settings as any) };
-    }
-  } catch (err: any) {
-    console.warn("Failed to load global boss_payment_config:", err?.message);
-  }
-
-  let bankDetails = preloadedBankDetails;
-  if (!bankDetails && tenantId) {
-    try {
-      const adminSettings = await prisma.adminSettings.findFirst({
-        where: { tenantId },
-        select: { universityBankDetails: true },
-      });
-      bankDetails = (adminSettings?.universityBankDetails as any) || {};
-    } catch (err: any) {
-      console.warn("Failed to load tenant adminSettings for pricing:", err?.message);
-    }
-  }
+  const globalSettings: any =
+    globalRowSettings && typeof globalRowSettings === "object"
+      ? { ...DEFAULT_GLOBAL_PAYMENT_SETTINGS, ...globalRowSettings }
+      : { ...DEFAULT_GLOBAL_PAYMENT_SETTINGS };
 
   const customPricing = sanitizeCustomPricingPayload(bankDetails?.customPricing);
   if (customPricing?.enabled) {
@@ -108,6 +88,42 @@ export async function resolveTenantPaymentConfig(
     isCustomPricing: false,
     customPricing: customPricing || null,
   };
+}
+
+/**
+ * Resolves effective billing settings for a tenant by layering optional campus-specific
+ * pricing overrides on top of the global `boss_payment_config` defaults.
+ */
+export async function resolveTenantPaymentConfig(
+  tenantId?: string | null,
+  preloadedBankDetails?: any
+) {
+  let globalRowSettings: any = null;
+  try {
+    const row = await prisma.platformSetting.findUnique({
+      where: { id: "boss_payment_config" },
+    });
+    if (row?.settings && typeof row.settings === "object") {
+      globalRowSettings = row.settings;
+    }
+  } catch (err: any) {
+    console.warn("Failed to load global boss_payment_config:", err?.message);
+  }
+
+  let bankDetails = preloadedBankDetails;
+  if (!bankDetails && tenantId) {
+    try {
+      const adminSettings = await prisma.adminSettings.findFirst({
+        where: { tenantId },
+        select: { universityBankDetails: true },
+      });
+      bankDetails = (adminSettings?.universityBankDetails as any) || {};
+    } catch (err: any) {
+      console.warn("Failed to load tenant adminSettings for pricing:", err?.message);
+    }
+  }
+
+  return buildEffectiveTenantPaymentConfig(globalRowSettings, bankDetails);
 }
 
 export function calculateSubscriptionPlanAmount(opts: {

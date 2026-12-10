@@ -181,15 +181,6 @@ interface Tenant {
 
 
 export default function SuperAdminDashboard() {
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            import("@/lib/attendanceCameraPad")
-                .then((m) => m.preloadAttendanceScannerBackground({ skipGallery: true, immediate: true }))
-                .catch(() => {});
-        }, 3500);
-        return () => clearTimeout(timer);
-    }, []);
-
     const [tenants, setTenants] = useState<Tenant[]>([]);
 
     const [viewMode, setViewMode] = useState<"active" | "recycle" | "audit" | "billing" | "expired">("active");
@@ -1822,13 +1813,13 @@ export default function SuperAdminDashboard() {
 
         }
 
-        
+    }, [isAuthorized, isMounted]);
 
-        // Auto-refresh stats every 30 seconds for live traffic
+    useEffect(() => {
+
+        // Auto-refresh stats every 30 seconds for live traffic when active tab is visible
 
         const interval = setInterval(() => {
-
-            // ⚡ OPTIMIZATION: Only refresh if tab is visible to save bandwidth
 
             if (isAuthorized && isMounted && viewMode === 'active' && document.visibilityState === 'visible') {
 
@@ -1837,8 +1828,6 @@ export default function SuperAdminDashboard() {
             }
 
         }, 30000);
-
-        
 
         return () => clearInterval(interval);
 
@@ -3374,7 +3363,7 @@ export default function SuperAdminDashboard() {
 
 
 
-                                                    {/* Row 2: Campus Code + Active Tab & Subscription History Tab side-by-side */}
+                                                    {/* Row 2: Campus Code + Active Tab + Operational Status */}
 
                                                     <div className="flex items-center gap-1.5 flex-wrap mt-0.5 sm:mt-1">
 
@@ -3410,7 +3399,43 @@ export default function SuperAdminDashboard() {
 
                                                         </span>
 
+                                                        {viewMode === 'active' ? (
 
+                                                            <button
+
+                                                                onClick={() => toggleTenantStatus(tenant._id, tenant.isActive)}
+
+                                                                className={`shrink-0 text-[8.5px] sm:text-[6.5px] font-black uppercase tracking-wider sm:tracking-widest flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors cursor-pointer leading-none ${tenant.isActive ? 'text-emerald-600 border-emerald-100 bg-emerald-50 hover:bg-emerald-100' : 'text-red-500 border-red-100 bg-red-50 hover:bg-red-100'}`}
+
+                                                            >
+
+                                                                <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${tenant.isActive ? 'bg-emerald-500 shadow-emerald-500 shadow-sm' : 'bg-red-500 animate-pulse'}`}></span>
+
+                                                                {tenant.isActive ? 'OPERATIONAL' : 'OFFLINE'}
+
+                                                            </button>
+
+                                                        ) : (
+
+                                                            <span className="shrink-0 text-[8.5px] sm:text-[6.5px] font-black text-red-500/60 uppercase tracking-wider sm:tracking-widest px-1.5 py-0.5 bg-red-50/50 rounded border border-red-100/50 leading-none">
+
+                                                                Deleted
+
+                                                            </span>
+
+                                                        )}
+
+                                                        {viewMode === 'active' && tenant.liveTraffic && tenant.liveTraffic > 0 ? (
+
+                                                            <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+
+                                                        ) : null}
+
+                                                    </div>
+
+                                                    {/* Row 3: Custom Rate + Subscription History side-by-side */}
+
+                                                    <div className="flex items-center gap-1.5 flex-wrap mt-1">
 
                                                         {tenant.customPricing?.enabled && (
 
@@ -3427,8 +3452,6 @@ export default function SuperAdminDashboard() {
                                                             </span>
 
                                                         )}
-
-                                                        {/* Subscription History Tab right beside Active Tab */}
 
                                                         <button
 
@@ -3458,14 +3481,6 @@ export default function SuperAdminDashboard() {
 
                                                         </button>
 
-
-
-                                                        {viewMode === 'active' && tenant.liveTraffic && tenant.liveTraffic > 0 ? (
-
-                                                            <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
-
-                                                        ) : null}
-
                                                     </div>
 
 
@@ -3480,41 +3495,9 @@ export default function SuperAdminDashboard() {
 
 
 
-                                            {/* Circled Operational Tab & Action Icons (Shifted to top right gap area) */}
+                                            {/* Top-right Action Icons: Settings & Trash */}
 
-                                            <div className="flex flex-col items-end gap-1 shrink-0">
-
-                                                {viewMode === 'active' ? (
-
-                                                    <button
-
-                                                        onClick={() => toggleTenantStatus(tenant._id, tenant.isActive)}
-
-                                                        className={`shrink-0 text-[8.5px] sm:text-[7px] font-black uppercase tracking-wider sm:tracking-widest flex items-center gap-1 sm:gap-1.5 px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md sm:rounded-lg border transition-colors cursor-pointer ${tenant.isActive ? 'text-emerald-600 border-emerald-100 bg-emerald-50 hover:bg-emerald-100' : 'text-red-500 border-red-100 bg-red-50 hover:bg-red-100'}`}
-
-                                                    >
-
-                                                        <div className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${tenant.isActive ? 'bg-emerald-500 shadow-emerald-500 shadow-sm' : 'bg-red-500 animate-pulse'}`}></div>
-
-                                                        {tenant.isActive ? 'OPERATIONAL' : 'OFFLINE'}
-
-                                                    </button>
-
-                                                ) : (
-
-                                                    <div className="shrink-0 text-[8.5px] sm:text-[7px] font-black text-red-500/60 uppercase tracking-wider sm:tracking-widest px-1.5 py-0.5 sm:px-2 sm:py-1 bg-red-50/50 rounded-md sm:rounded-lg border border-red-100/50">
-
-                                                        Deleted
-
-                                                    </div>
-
-                                                )}
-
-
-
-                                                {/* Action Icons: Settings & Trash shifted here */}
-
-                                                <div className="flex items-center gap-1">
+                                            <div className="flex items-center gap-1 shrink-0">
 
                                                     {viewMode === 'active' ? (
 
@@ -3524,13 +3507,13 @@ export default function SuperAdminDashboard() {
 
                                                                 onClick={() => setEditingTenant(tenant)} 
 
-                                                                className="w-5.5 h-5.5 sm:w-6.5 sm:h-6.5 bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-slate-600 border border-slate-200/80 rounded-md flex items-center justify-center active:scale-95 transition-all cursor-pointer shadow-2xs"
+                                                                className="p-1 bg-transparent text-slate-500 hover:text-slate-800 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
 
                                                                 title={`Settings for ${tenant.name}`}
 
                                                             >
 
-                                                                <Settings className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                                                                <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
 
                                                             </button>
 
@@ -3538,13 +3521,13 @@ export default function SuperAdminDashboard() {
 
                                                                 onClick={() => setSoftDeletingTenant(tenant)} 
 
-                                                                className="w-5.5 h-5.5 sm:w-6.5 sm:h-6.5 bg-red-50 hover:bg-red-100 text-red-500/70 hover:text-red-600 border border-red-100 rounded-md flex items-center justify-center active:scale-95 transition-all cursor-pointer shadow-2xs"
+                                                                className="p-1 bg-transparent text-red-500/80 hover:text-red-600 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
 
                                                                 title={`Delete ${tenant.name}`}
 
                                                             >
 
-                                                                <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                                                                <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
 
                                                             </button>
 
@@ -3556,19 +3539,17 @@ export default function SuperAdminDashboard() {
 
                                                             onClick={() => setDeletingTenant(tenant)} 
 
-                                                            className="w-5.5 h-5.5 sm:w-6.5 sm:h-6.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 rounded-md flex items-center justify-center active:scale-95 transition-all cursor-pointer shadow-2xs"
+                                                            className="p-1 bg-transparent text-red-500/80 hover:text-red-600 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
 
                                                             title={`Permanently Delete ${tenant.name}`}
 
                                                         >
 
-                                                            <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                                                            <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
 
                                                         </button>
 
                                                     )}
-
-                                                </div>
 
                                             </div>
 

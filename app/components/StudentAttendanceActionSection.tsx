@@ -606,11 +606,11 @@ export default function StudentAttendanceActionSection({
 
                             {showRequestForm && (
                                 <div className="p-3.5 sm:p-5 md:p-6 rounded-2xl sm:rounded-3xl border border-blue-100 bg-gradient-to-br from-white to-blue-50/30 shadow-xl shadow-blue-100/50 space-y-3 sm:space-y-4 md:space-y-6 mb-3 sm:mb-6 animate-in slide-in-from-top-4 duration-300">
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1 sm:mb-2">
-                                        <h3 className="text-xs sm:text-sm md:text-base font-black text-gray-900 uppercase tracking-tight">
-                                            {requestType === 'short_leave' ? '⏱️ New Short Leave Request' : requestType === 'leave' ? '🏠 New Home Leave Request' : '🚶‍♂️ New Gatepass Request'}
+                                    <div className="flex flex-row items-center justify-between gap-1.5 sm:gap-2 mb-1 sm:mb-2">
+                                        <h3 className="text-[10px] sm:text-xs md:text-sm font-bold text-gray-900 tracking-tight truncate">
+                                            {requestType === 'short_leave' ? '⏱️ New short leave request' : requestType === 'leave' ? '🏠 New home leave request' : '🚶‍♂️ New gatepass request'}
                                         </h3>
-                                        <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto">
+                                        <div className="inline-flex items-center gap-1 sm:gap-0 sm:p-1 sm:bg-slate-100 sm:rounded-xl sm:border sm:border-slate-200 shrink-0">
                                             <button
                                                 type="button"
                                                 onClick={() => {
@@ -618,7 +618,7 @@ export default function StudentAttendanceActionSection({
                                                     setLeaveReasonCategory("");
                                                     setReason("");
                                                 }}
-                                                className={`px-3 py-1 text-[10px] sm:text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${
+                                                className={`px-2 py-0.5 sm:px-3 sm:py-1 text-[9px] sm:text-xs font-bold sm:font-black rounded-lg transition-all flex items-center gap-1 sm:gap-1.5 whitespace-nowrap ${
                                                     requestType === "leave"
                                                         ? "bg-white text-blue-700 shadow-sm border border-blue-200/60"
                                                         : "text-slate-600 hover:text-slate-900"
@@ -635,7 +635,7 @@ export default function StudentAttendanceActionSection({
                                                     setReason("");
                                                     setToDateTime(clampShortLeaveToInput(fromDateTime, toDateTime));
                                                 }}
-                                                className={`px-3 py-1 text-[10px] sm:text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${
+                                                className={`px-2 py-0.5 sm:px-3 sm:py-1 text-[9px] sm:text-xs font-bold sm:font-black rounded-lg transition-all flex items-center gap-1 sm:gap-1.5 whitespace-nowrap ${
                                                     requestType === "short_leave"
                                                         ? "bg-amber-500 text-white shadow-sm"
                                                         : "text-slate-600 hover:text-slate-900"
@@ -649,8 +649,8 @@ export default function StudentAttendanceActionSection({
 
                                     <div className="grid grid-cols-2 gap-2 md:gap-4">
                                         <div>
-                                            <label className="block text-[8.5px] sm:text-[9.5px] md:text-[11px] font-black text-gray-400 uppercase tracking-widest mb-1 sm:mb-2 px-1">
-                                                From Date & Time
+                                            <label className="block text-[8px] sm:text-[9px] md:text-[10px] font-bold text-gray-500 tracking-normal mb-1 sm:mb-1.5 px-1">
+                                                From date & time
                                             </label>
                                             <input
                                                 type="datetime-local"
@@ -666,10 +666,10 @@ export default function StudentAttendanceActionSection({
                                             />
                                         </div>
                                         <div>
-                                            <label className="flex items-center justify-between text-[8.5px] sm:text-[9.5px] md:text-[11px] font-black text-gray-400 uppercase tracking-widest mb-1 sm:mb-2 px-1">
-                                                <span>To Date & Time</span>
+                                            <label className="flex items-center justify-between text-[8px] sm:text-[9px] md:text-[10px] font-bold text-gray-500 tracking-normal mb-1 sm:mb-1.5 px-1">
+                                                <span>To date & time</span>
                                                 {requestType === "short_leave" && (
-                                                    <span className="text-[8px] sm:text-[9px] font-black text-amber-600 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full normal-case tracking-normal">
+                                                    <span className="text-[8px] sm:text-[9px] font-bold text-amber-600 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full">
                                                         Max 6 hrs
                                                     </span>
                                                 )}
@@ -684,51 +684,71 @@ export default function StudentAttendanceActionSection({
                                             />
                                         </div>
                                     </div>
-                                    {requestType === "short_leave" && (() => {
-                                        const check = fromDateTime && toDateTime
-                                            ? validateShortLeaveDuration(fromDateTime, toDateTime, requestType)
-                                            : { valid: true };
+                                    {requestType === "short_leave" && fromDateTime && toDateTime && (() => {
+                                        const check = validateShortLeaveDuration(fromDateTime, toDateTime, requestType);
+                                        if (check.valid) return null;
                                         return (
-                                            <p className={`text-[10px] sm:text-xs font-bold px-2.5 py-1.5 rounded-xl border ${
-                                                !check.valid
-                                                    ? "bg-red-50 text-red-700 border-red-200"
-                                                    : "bg-amber-50/80 text-amber-700 border-amber-200/80"
-                                            }`}>
-                                                {!check.valid ? `⚠️ ${check.error}` : "⏱️ Short Leave is allowed for a maximum duration of 6 hours."}
+                                            <p className="text-[10px] sm:text-xs font-bold px-2.5 py-1.5 rounded-xl border bg-red-50 text-red-700 border-red-200">
+                                                {`⚠️ ${check.error}`}
                                             </p>
                                         );
                                     })()}
 
                                     {(requestType === 'leave' || requestType === 'short_leave') ? (
                                         <div className="space-y-2.5 sm:space-y-3">
-                                            <div>
-                                                <label className="block text-[8.5px] sm:text-[9.5px] md:text-[11px] font-black text-gray-400 uppercase tracking-widest mb-1 sm:mb-2 px-1">
-                                                    {requestType === 'short_leave' ? 'Reason for Short Leave' : 'Reason for Home Leave'}
-                                                </label>
-                                                <div className="relative">
-                                                    <select
-                                                        value={leaveReasonCategory}
-                                                        onChange={(e) => {
-                                                            const val = e.target.value;
-                                                            setLeaveReasonCategory(val);
-                                                            if (val === "Other (Please Specify)") {
-                                                                setReason(customLeaveReason);
-                                                            } else {
-                                                                setReason(val);
-                                                            }
-                                                        }}
-                                                        className="w-full h-9 sm:h-10 md:h-12 px-2.5 sm:px-3 md:px-4 rounded-xl border border-gray-200 bg-white text-[10px] sm:text-xs md:text-sm text-gray-800 font-bold focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all outline-none cursor-pointer appearance-none pr-8 sm:pr-10"
-                                                    >
-                                                        <option value="">-- Select Reason for {requestType === 'short_leave' ? 'Short Leave' : 'Leave'} --</option>
-                                                        {(requestType === 'short_leave' ? SHORT_LEAVE_REASONS : HOME_LEAVE_REASONS).map((r, i) => (
-                                                            <option key={i} value={r}>{r}</option>
-                                                        ))}
-                                                    </select>
-                                                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-gray-400">
-                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
-                                                        </svg>
+                                            <div className="flex flex-row sm:flex-col items-end sm:items-stretch gap-1.5 sm:gap-3">
+                                                <div className="flex-1 min-w-0">
+                                                    <label className="block text-[8px] sm:text-[9px] md:text-[10px] font-bold text-gray-500 tracking-normal mb-1 sm:mb-1.5 px-1">
+                                                        {requestType === 'short_leave' ? 'Reason for short leave' : 'Reason for home leave'}
+                                                    </label>
+                                                    <div className="relative">
+                                                        <select
+                                                            value={leaveReasonCategory}
+                                                            onChange={(e) => {
+                                                                const val = e.target.value;
+                                                                setLeaveReasonCategory(val);
+                                                                if (val === "Other (Please Specify)") {
+                                                                    setReason(customLeaveReason);
+                                                                } else {
+                                                                    setReason(val);
+                                                                }
+                                                            }}
+                                                            className="w-full h-9 sm:h-10 md:h-12 px-2 sm:px-3 md:px-4 rounded-xl border border-gray-200 bg-white text-[10px] sm:text-xs md:text-sm text-gray-800 font-bold focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all outline-none cursor-pointer appearance-none pr-6 sm:pr-10 truncate"
+                                                        >
+                                                            <option value="">-- Select Reason for {requestType === 'short_leave' ? 'Short Leave' : 'Leave'} --</option>
+                                                            {(requestType === 'short_leave' ? SHORT_LEAVE_REASONS : HOME_LEAVE_REASONS).map((r, i) => (
+                                                                <option key={i} value={r}>{r}</option>
+                                                            ))}
+                                                        </select>
+                                                        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 sm:px-3 text-gray-400">
+                                                            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
+                                                            </svg>
+                                                        </div>
                                                     </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 sm:w-full">
+                                                    <button
+                                                        onClick={() => handleRequestPermission(requestType)}
+                                                        disabled={submitting}
+                                                        className="px-2.5 sm:px-4 sm:flex-1 h-9 sm:h-10 md:h-11 rounded-xl bg-blue-600 text-white font-bold text-[9.5px] sm:text-[11px] md:text-xs tracking-normal whitespace-nowrap shadow-md sm:shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-[0.98] transition-all disabled:opacity-50"
+                                                    >
+                                                        {submitting ? "Processing..." : requestType === 'short_leave' ? 'Request short leave' : 'Request home leave'}
+                                                    </button>
+                                                    <button
+                                                        onClick={() => {
+                                                            setShowRequestForm(false);
+                                                            setFromDateTime("");
+                                                            setToDateTime("");
+                                                            setReason("");
+                                                            setLeaveReasonCategory("");
+                                                            setCustomLeaveReason("");
+                                                        }}
+                                                        className="w-9 sm:w-auto sm:px-5 md:px-6 h-9 sm:h-10 md:h-11 rounded-xl border border-gray-200 bg-white text-gray-500 font-black text-[10px] sm:text-xs md:text-sm uppercase tracking-widest hover:bg-gray-50 active:scale-[0.98] transition-all flex items-center justify-center shrink-0"
+                                                    >
+                                                        ✕
+                                                    </button>
                                                 </div>
                                             </div>
 
@@ -758,49 +778,50 @@ export default function StudentAttendanceActionSection({
                                             )}
                                         </div>
                                     ) : (
-                                        <div>
-                                            <label className="block text-[8.5px] sm:text-[9.5px] md:text-[11px] font-black text-gray-400 uppercase tracking-widest mb-1 sm:mb-2 px-1">
-                                                Reason for Short Outing
-                                            </label>
-                                            <textarea
-                                                value={reason}
-                                                onChange={(e) => {
-                                                    const val = e.target.value;
-                                                    const wordCount = val.trim() === '' ? 0 : val.trim().split(/\s+/).length;
-                                                    if (wordCount <= 100) {
-                                                        setReason(val);
-                                                    }
-                                                }}
-                                                placeholder="Local market, hospital, etc."
-                                                rows={2}
-                                                className="w-full px-2.5 md:px-4 py-2 sm:py-3 rounded-xl border border-gray-200 bg-white text-[10px] sm:text-xs md:text-sm text-gray-800 font-bold placeholder:text-gray-300 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all outline-none resize-none tracking-tighter sm:tracking-normal"
-                                            />
-                                            <p className="text-right text-[9px] sm:text-[10px] text-gray-400 font-bold mt-0.5 uppercase tracking-tighter">{(reason.trim() === '' ? 0 : reason.trim().split(/\s+/).length)}/100 WORDS</p>
+                                        <div className="space-y-2.5 sm:space-y-3">
+                                            <div>
+                                                <label className="block text-[8.5px] sm:text-[9.5px] md:text-[11px] font-black text-gray-400 uppercase tracking-widest mb-1 sm:mb-2 px-1">
+                                                    Reason for Short Outing
+                                                </label>
+                                                <textarea
+                                                    value={reason}
+                                                    onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        const wordCount = val.trim() === '' ? 0 : val.trim().split(/\s+/).length;
+                                                        if (wordCount <= 100) {
+                                                            setReason(val);
+                                                        }
+                                                    }}
+                                                    placeholder="Local market, hospital, etc."
+                                                    rows={2}
+                                                    className="w-full px-2.5 md:px-4 py-2 sm:py-3 rounded-xl border border-gray-200 bg-white text-[10px] sm:text-xs md:text-sm text-gray-800 font-bold placeholder:text-gray-300 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all outline-none resize-none tracking-tighter sm:tracking-normal"
+                                                />
+                                                <p className="text-right text-[9px] sm:text-[10px] text-gray-400 font-bold mt-0.5 uppercase tracking-tighter">{(reason.trim() === '' ? 0 : reason.trim().split(/\s+/).length)}/100 WORDS</p>
+                                            </div>
+                                            <div className="flex gap-2 md:gap-3 pt-1 sm:pt-2">
+                                                <button
+                                                    onClick={() => handleRequestPermission(requestType)}
+                                                    disabled={submitting}
+                                                    className="flex-1 h-9 sm:h-10 md:h-11 rounded-xl bg-blue-600 text-white font-bold text-[9px] sm:text-[11px] md:text-xs tracking-normal shadow-md sm:shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-[0.98] transition-all disabled:opacity-50"
+                                                >
+                                                    {submitting ? "Processing..." : 'Request outing'}
+                                                </button>
+                                                <button
+                                                    onClick={() => {
+                                                        setShowRequestForm(false);
+                                                        setFromDateTime("");
+                                                        setToDateTime("");
+                                                        setReason("");
+                                                        setLeaveReasonCategory("");
+                                                        setCustomLeaveReason("");
+                                                    }}
+                                                    className="px-3.5 sm:px-5 md:px-6 h-9 sm:h-10 md:h-11 rounded-xl border border-gray-200 bg-white text-gray-500 font-black text-[10px] sm:text-xs md:text-sm uppercase tracking-widest hover:bg-gray-50 active:scale-[0.98] transition-all"
+                                                >
+                                                    ✕
+                                                </button>
+                                            </div>
                                         </div>
                                     )}
-
-                                    <div className="flex gap-2 md:gap-3 pt-1 sm:pt-2">
-                                        <button
-                                            onClick={() => handleRequestPermission(requestType)}
-                                            disabled={submitting}
-                                            className="flex-1 h-9 sm:h-10 md:h-12 rounded-xl bg-blue-600 text-white font-black text-[9.5px] sm:text-xs md:text-sm uppercase tracking-widest shadow-md sm:shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-[0.98] transition-all disabled:opacity-50"
-                                        >
-                                            {submitting ? "Processing..." : requestType === 'short_leave' ? 'Request Short Leave' : requestType === 'leave' ? 'Request Home Leave' : 'Request Outing'}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setShowRequestForm(false);
-                                                setFromDateTime("");
-                                                setToDateTime("");
-                                                setReason("");
-                                                setLeaveReasonCategory("");
-                                                setCustomLeaveReason("");
-                                            }}
-                                            className="px-3.5 sm:px-5 md:px-6 h-9 sm:h-10 md:h-12 rounded-xl border border-gray-200 bg-white text-gray-500 font-black text-[10px] sm:text-xs md:text-sm uppercase tracking-widest hover:bg-gray-50 active:scale-[0.98] transition-all"
-                                        >
-                                            ✕
-                                        </button>
-                                    </div>
                                 </div>
                             )}
     </>

@@ -2818,6 +2818,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                 curDyn.dynamicFields?.requiresFaceRecapture
                             ) || (currentStudent as any)?.requiresFaceRecapture
                         );
+                        const versionCheckParam = `${cachedUpdatedAt ? `&versionCheck=true&updatedAt=${encodeURIComponent(cachedUpdatedAt)}` : ''}&cachedRequiresFaceRecapture=${cachedFlag}`;
                         const tenantSlugVal = getTenantParam(false).replace(/^&tenant=/, "");
                         const syncData = await getSharedStudentSync(
                             {
@@ -2987,8 +2988,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             try {
                                 localStorage.setItem("cachedStudentPermissions", JSON.stringify(list));
                             } catch (e) {}
-                        } else if (!permResponse.ok && isMounted) {
-                            console.warn(`Permissions fetch returned status ${permResponse.status}`);
+                        } else if (!syncData?.permissions?.ok && isMounted) {
+                            console.warn(`Permissions fetch returned status ${syncData?.permissions?.status ?? "unknown"}`);
                         }
                     } catch (error) {
                         console.error("Error fetching permissions:", error);

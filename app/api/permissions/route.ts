@@ -320,6 +320,9 @@ export async function GET(request: NextRequest) {
     if (status && status !== "all") {
       filters.status = status;
     }
+    if (searchParams.get("excludeInactive") === "true" && (!status || status === "all")) {
+      filters.excludeInactive = true;
+    }
     if (hostelName) {
       filters.hostelName = hostelName;
     }
@@ -378,6 +381,9 @@ export async function GET(request: NextRequest) {
 
     if (status === "pending" && isStaffViewer) {
       filters.pendingRole = effectiveWardenView ? "warden" : "dean";
+    }
+    if (status === "allowed" && isStaffViewer) {
+      filters.isWardenView = effectiveWardenView;
     }
 
     const computePendingCount = async (): Promise<number | undefined> => {

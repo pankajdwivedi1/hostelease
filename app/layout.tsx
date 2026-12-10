@@ -117,6 +117,25 @@ export default function RootLayout({
             `,
           }}
         />
+        {/* Safeguard: Unregister any lingering Service Workers and clear old PWA caches */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker.getRegistrations().then(function(regs) {
+                    regs.forEach(function(reg) { reg.unregister(); });
+                  }).catch(function() {});
+                }
+                if ('caches' in window) {
+                  caches.keys().then(function(names) {
+                    names.forEach(function(name) { caches.delete(name); });
+                  }).catch(function() {});
+                }
+              })();
+            `,
+          }}
+        />
       </head>
       <body className={`${lora.variable} antialiased`} suppressHydrationWarning>
         <InstallPWA />

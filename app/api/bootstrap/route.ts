@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
-import { getTenantConfig, getSubscriptionStatus } from "@/lib/tenant";
+import { getTenantConfig, getSubscriptionStatus, getCurrentTenantId } from "@/lib/tenant";
+import { buildEffectiveTenantPaymentConfig, resolveTenantPaymentConfig } from "@/lib/subscriptionPricing";
 import { db } from "@/lib/dbAdapter";
 import { prisma } from "@/lib/prisma";
 
@@ -14,24 +15,65 @@ import { prisma } from "@/lib/prisma";
  */
 export async function GET(request: NextRequest) {
     try {
-        const [config, subscription, settings, maintenanceRow] = await Promise.all([
-            getTenantConfig().catch(() => ({
+        const [settings, platformRows] = await Promise.all([
+            db.settings.get().catch(() => null),
+            prisma.platformSetting
+                .findMany({
+                    where: { id: { in: ["boss_maintenance_mode", "boss_payment_config"] } },
+                })
+                .catch(() => []),
+        ]);
+
+        const bankOpt = settings ? { universityBankDetails: settings.universityBankDetails } : undefined;
+        const [config, subscription] = await Promise.all([
+            getTenantConfig(bankOpt).catch(() => ({
                 name: "Hosteleaze",
                 logo: null,
                 primaryColor: "#3b82f6",
                 secondaryColor: "#1e40af",
                 defaultCountryCode: "+91",
             })),
-            getSubscriptionStatus().catch(() => ({
+            getSubscriptionStatus(bankOpt).catch(() => ({
                 isExpired: false,
                 daysRemaining: 30,
                 status: "active",
             })),
-            db.settings.get().catch(() => null),
-            prisma.platformSetting
-                .findUnique({ where: { id: "boss_maintenance_mode" } })
-                .catch(() => null),
         ]);
+
+        const maintenanceRow = platformRows.find((r) => r.id === "boss_maintenance_mode") || null;
+        const paymentConfigRow = platformRows.find((r) => r.id === "boss_payment_config") || null;
+
+        let paymentSettings: any = null;
+        if (settings) {
+            paymentSettings = buildEffectiveTenantPaymentConfig(
+                paymentConfigRow?.settings,
+                settings.universityBankDetails
+            );
+        } else {
+            const resolvedTenantId =
+                (subscription as any)?.tenantId ||
+                (await getCurrentTenantId().catch(() => null));
+            paymentSettings = await resolveTenantPaymentConfig(
+                resolvedTenantId,
+                settings?.universityBankDetails
+            ).catch(() => null);
+        }
+
+        let safePaymentSettings: any = undefined;
+        if (paymentSettings) {
+            safePaymentSettings = { ...paymentSettings };
+            delete safePaymentSettings.razorpayKeySecret;
+        }
+
+        const subscriptionWithPayment = subscription
+            ? {
+                  ...subscription,
+                  ...(safePaymentSettings ? { paymentSettings: safePaymentSettings } : {}),
+              }
+            : {
+                  isDefault: true,
+                  ...(safePaymentSettings ? { paymentSettings: safePaymentSettings } : {}),
+              };
 
         const mSettings = (maintenanceRow?.settings as any) || {};
         const maintenance = {
@@ -50,7 +92,7 @@ export async function GET(request: NextRequest) {
                 success: true,
                 maintenance,
                 tenant: config,
-                subscription,
+                subscription: subscriptionWithPayment,
                 settings: {
                     success: true,
                     startTime: settings?.attendanceStartTime || "21:00",
