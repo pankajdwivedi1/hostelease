@@ -141,14 +141,16 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ 
             success: true, 
             tenants: formattedTenants,
-            globalStats: {
-                totalActiveTraffic: globalPulse || 0,
-                revenueSummary: {
-                    active: tenants.filter((t: any) => t.subscription_status === 'active').length || 0,
-                    trial: tenants.filter((t: any) => t.subscription_status === 'trial').length || 0,
-                    expired: tenants.filter((t: any) => t.subscription_status === 'expired').length || 0
+            ...(showDeleted ? {} : {
+                globalStats: {
+                    totalActiveTraffic: globalPulse || 0,
+                    revenueSummary: {
+                        active: tenants.filter((t: any) => t.subscription_status === 'active').length || 0,
+                        trial: tenants.filter((t: any) => t.subscription_status === 'trial').length || 0,
+                        expired: tenants.filter((t: any) => t.subscription_status === 'expired').length || 0
+                    }
                 }
-            }
+            })
         });
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 });

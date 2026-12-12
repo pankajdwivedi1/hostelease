@@ -449,9 +449,12 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     }
                 }
 
-                // 2. Client-side public IP resolution fallback (only re-query server if ipify IP differs from server-detected IP)
+                // 2. Client-side public IP resolution fallback (2.5s timeout so 2G networks never stall)
                 try {
-                    const ipRes = await fetch("https://api.ipify.org?format=json");
+                    const ipController = new AbortController();
+                    const ipTimeout = setTimeout(() => ipController.abort(), 2500);
+                    const ipRes = await fetch("https://api.ipify.org?format=json", { signal: ipController.signal });
+                    clearTimeout(ipTimeout);
                     const ipData = await ipRes.json();
                     const clientIp = ipData?.ip;
                     if (clientIp && clientIp !== serverIp) {
@@ -760,6 +763,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     const isAnalyzingBiometricsRef = useRef<boolean>(false);
     const matchStreakRef = useRef<number>(0);
     const mismatchStreakRef = useRef<number>(0);
+    const greenBoxStartTimeRef = useRef<number | null>(null);
     const detectionIntervalRef = useRef<NodeJS.Timeout | null>(null);
     const isProcessingRef = useRef<boolean>(false);
     const consecutiveFailuresRef = useRef<number>(0);
@@ -1137,6 +1141,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                     if (liveDet.multipleFacesDetected || (liveDet.faceCount && liveDet.faceCount > 1)) {
                                         console.warn("🛑 [Fraud Shield] Multiple faces in frame");
                                         matchStreakRef.current = 0;
+                                        greenBoxStartTimeRef.current = null;
                                         return;
                                     }
 
@@ -1172,16 +1177,23 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                     if (localMatch.isMatch && localMatch.score >= 75) {
                                         matchStreakRef.current++;
                                         mismatchStreakRef.current = 0;
+                                        if (!greenBoxStartTimeRef.current) {
+                                            greenBoxStartTimeRef.current = Date.now();
+                                        }
+                                        const elapsedMs = Date.now() - greenBoxStartTimeRef.current;
+                                        const holdPct = Math.min(100, Math.round((elapsedMs / 1500) * 100));
+                                        setScanHoldProgress(holdPct);
+                                        setFaceMatchProgress(Math.min(95, 35 + Math.round((elapsedMs / 1500) * 60)));
 
-                                        // ⚡ INSTANT 1-FRAME LOCK: Immediate lock on first clean match (Zero lag, <0.3s)
-                                        if (matchStreakRef.current >= 1 && !isProcessingRef.current) {
+                                        // Keep green box visible & tracking in real time for 1.5 seconds, then process attendance
+                                        if (elapsedMs >= 1500 && !isProcessingRef.current) {
                                             active = false;
                                             isProcessingRef.current = true;
                                             setFaceMatchStep('matching');
                                             setFaceMatchProgress(95);
 
                                             // 🛡️ 1 SINGLE ATOMIC CALL: Stop camera and send face snapshot directly to attendance endpoint
-                                            const liveImageBase64 = canvas.toDataURL('image/jpeg', 0.88);
+                                            const liveImageBase64 = canvas.toDataURL('image/jpeg', 0.75);
                                             stopCamera();
 
                                             proceedWithAttendance({
@@ -1196,6 +1208,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                     } else {
                                         // Score < 75%
                                         matchStreakRef.current = 0;
+                                        greenBoxStartTimeRef.current = null;
+                                        setScanHoldProgress(0);
                                         mismatchStreakRef.current++;
 
                                         // If student face consistently does not match for ~4-5 seconds (12 checks)
@@ -1223,6 +1237,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         setFaceBox(null);
                         setLiveBiometricScore(0);
                         matchStreakRef.current = 0;
+                        greenBoxStartTimeRef.current = null;
+                        setScanHoldProgress(0);
                         consecutiveFailuresRef.current += 1;
                     }
                 } catch (err) {
@@ -1418,6 +1434,27 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
                             // 1. Student profile sync
                             const stuRes = syncData.student;
+                            if (stuRes?.status === 401) {
+                                const fbUser = firebaseAuth.currentUser;
+                                if (fbUser) {
+                                    fbUser
+                                        .getIdToken(true)
+                                        .then((t: string) =>
+                                            fetch("/api/auth/session", {
+                                                method: "POST",
+                                                headers: { Authorization: `Bearer ${t}` },
+                                                cache: "no-store",
+                                            })
+                                        )
+                                        .catch(() => {});
+                                } else if (typeof window !== "undefined" && navigator.onLine !== false) {
+                                    ["userType", "cachedStudentData", "cachedStudentPermissions", "studentStatus"].forEach((k) => {
+                                        try { localStorage.removeItem(k); } catch {}
+                                    });
+                                    router.replace("/login?session=expired");
+                                }
+                                return;
+                            }
                             if (stuRes?.status === 404) {
                                 localStorage.removeItem("cachedStudentData");
                                 localStorage.removeItem("userType");
@@ -2371,9 +2408,14 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 // If cached notifications exist, skip server request on startup (refreshes on pull-to-refresh)
                 if (hasCachedNotifs) return;
 
+                if (!studentProfile?._id) return;
+
                 try {
-                    const res = await fetch(`/api/student/notifications?studentId=${encodeURIComponent(studentProfile._id)}&hostelName=${encodeURIComponent(studentProfile.hostelName)}${getTenantParam(false)}`);
-                    if (!res.ok) throw new Error(`Failed to fetch notifications: ${res.status}`);
+                    const res = await fetch(`/api/student/notifications?studentId=${encodeURIComponent(studentProfile._id)}&hostelName=${encodeURIComponent(studentProfile.hostelName || "")}${getTenantParam(false)}`);
+                    if (!res.ok) {
+                        console.warn(`Silent notification fetch skipped: ${res.status}`);
+                        return;
+                    }
                     const data = await res.json();
                     if (data.success && data.notifications.length > 0) {
                         const currentDismissed = JSON.parse(localStorage.getItem("dismissed_notifs") || "[]");
@@ -2406,7 +2448,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         }
                     }
                 } catch (e) {
-                    console.error("Error fetching notifications:", e);
+                    console.warn("Silent notification fetch error:", e);
                 }
             };
 
@@ -2697,32 +2739,50 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     const handleLogout = async () => {
         try {
-            await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-            try {
-                await firebaseSignOut(firebaseAuth);
-            } catch (e) {
+            // Fire session & auth cleanup non-blockingly so logout is instant even on 2G
+            fetch("/api/auth/session", { method: "DELETE", keepalive: true }).catch(() => {});
+            firebaseSignOut(firebaseAuth).catch((e) => {
                 console.warn("Firebase sign out error:", e);
-            }
-            try {
-                const { Capacitor } = await import("@capacitor/core");
-                if (Capacitor.isNativePlatform()) {
-                    const { GoogleAuth } = await import("@codetrix-studio/capacitor-google-auth");
-                    try {
-                        await GoogleAuth.initialize({
-                            clientId: '729813273338-btdk8vrja4u1eqmba6hdi3cicp0d4n4h.apps.googleusercontent.com',
-                            scopes: ['profile', 'email'],
-                            grantOfflineAccess: false,
-                        });
-                    } catch (initErr) {
-                        console.warn("GoogleAuth init before signOut:", initErr);
+            });
+            import("@capacitor/core")
+                .then(async ({ Capacitor }) => {
+                    if (Capacitor.isNativePlatform()) {
+                        const { GoogleAuth } = await import("@codetrix-studio/capacitor-google-auth");
+                        try {
+                            await GoogleAuth.initialize({
+                                clientId: '729813273338-btdk8vrja4u1eqmba6hdi3cicp0d4n4h.apps.googleusercontent.com',
+                                scopes: ['profile', 'email'],
+                                grantOfflineAccess: false,
+                            });
+                        } catch (initErr) {
+                            console.warn("GoogleAuth init before signOut:", initErr);
+                        }
+                        await GoogleAuth.signOut();
                     }
-                    await GoogleAuth.signOut();
-                }
-            } catch (nativeSignOutErr) {
-                console.warn("Native Google sign out error:", nativeSignOutErr);
-            }
-            localStorage.clear();
-            router.push("/login?logout=success");
+                })
+                .catch((nativeSignOutErr) => {
+                    console.warn("Native Google sign out error:", nativeSignOutErr);
+                });
+
+            // Clear only user/session keys so static/app caches survive for fast re-login on 2G
+            const sessionKeys = [
+                "userType",
+                "firebaseUID",
+                "userEmail",
+                "studentEmail",
+                "studentStatus",
+                "studentName",
+                "getpass_uid",
+                "cachedStudentData",
+                "cachedStudentPermissions",
+                "cachedParentStudentData",
+            ];
+            sessionKeys.forEach((k) => {
+                try { localStorage.removeItem(k); } catch {}
+            });
+            try { sessionStorage.removeItem("cached_student_network_v1"); } catch {}
+
+            router.replace("/login?logout=success");
         } catch (error) {
             console.error("Error signing out:", error);
             alert("Failed to sign out. Please try again.");
@@ -3967,7 +4027,16 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             isAnalyzingBiometricsRef.current = false;
             matchStreakRef.current = 0;
             mismatchStreakRef.current = 0;
+            greenBoxStartTimeRef.current = null;
             latestDetectionRef.current = null;
+            // Pre-warm speechSynthesis on user gesture so "Thank you" plays in milliseconds after server check
+            try {
+                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                    const warmup = new SpeechSynthesisUtterance(" ");
+                    warmup.volume = 0;
+                    window.speechSynthesis.speak(warmup);
+                }
+            } catch {}
             consecutiveFailuresRef.current = 0;
             consecutiveSpoofCountRef.current = 0;
             steadyHoldCountRef.current = 0;
@@ -4329,7 +4398,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             // All 4 local fraud checks passed and match score >= 75%!
             setFaceMatchProgress(100);
             stopCamera();
-            const liveImageBase64 = canvas.toDataURL('image/jpeg', 0.88);
+            const liveImageBase64 = canvas.toDataURL('image/jpeg', 0.75);
             return {
                 percentage: localMatch.score,
                 status: 'auto-approved',
@@ -4549,12 +4618,14 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     setAttendanceStep('done');
                     setIsAttendanceMarked(true);
 
-                    // 🔊 Audio Voice Confirmation: Speak "Thank you"
+                    // 🔊 Audio Voice Confirmation: Speak "Thank you" instantly (skip unnecessary cancel() delay when idle)
                     try {
                         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                            window.speechSynthesis.cancel();
+                            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+                                window.speechSynthesis.cancel();
+                            }
                             const utterance = new SpeechSynthesisUtterance("Thank you");
-                            utterance.rate = 1.0;
+                            utterance.rate = 1.05;
                             utterance.pitch = 1.0;
                             utterance.lang = "en-US";
                             window.speechSynthesis.speak(utterance);

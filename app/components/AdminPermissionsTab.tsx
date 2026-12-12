@@ -1198,13 +1198,23 @@ export default function AdminPermissionsTab({
 
                                 <div className="flex-1 min-w-0 flex flex-col justify-center">
 
-                                  <div className="bg-white/40 p-2 md:p-3 rounded-lg border border-gray-100 h-full">
+                                  <div className="bg-white/40 p-2 md:p-3 rounded-lg border border-gray-100 h-full flex flex-wrap items-center justify-between gap-2">
 
                                     <p className="text-[10px] md:text-xs text-foreground/90 font-medium leading-relaxed italic text-justify">
 
                                       "{permission.reason}"
 
                                     </p>
+
+                                    {permission.createdAt && (
+
+                                      <span className="ml-auto inline-flex items-center shrink-0 px-2 py-0.5 rounded-md border border-dotted border-blue-500 bg-blue-50/70 text-[8.5px] md:text-[10px] font-bold text-blue-700 whitespace-nowrap animate-pulse">
+
+                                        Applied on: {formatToDDMMYYYY(permission.createdAt, true).replace(", ", " @ ")}
+
+                                      </span>
+
+                                    )}
 
                                   </div>
 

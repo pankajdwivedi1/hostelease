@@ -723,11 +723,30 @@ function LoginForm() {
     let studentDataObj: any = null;
 
     let tenantSlugRes: string | null = null;
+    let primaryCheckDone = false;
 
     try {
-      const response = await fetch(
-        `/api/students?firebaseUID=${encodeURIComponent(user.uid)}&email=${encodeURIComponent(cleanEmail)}&minimal=true`,
-      );
+      // Establish server session cookie in parallel with student DB lookup so the dashboard never loads without a cookie
+      const sessionPromise = user
+        .getIdToken()
+        .then((idToken) =>
+          fetch("/api/auth/session", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              "x-force-student-session": "true",
+            },
+            cache: "no-store",
+          })
+        )
+        .catch(() => null);
+
+      const [response] = await Promise.all([
+        fetch(
+          `/api/students?firebaseUID=${encodeURIComponent(user.uid)}&email=${encodeURIComponent(cleanEmail)}&minimal=true`,
+        ),
+        sessionPromise,
+      ]);
 
       if (response.ok) {
         const resJson = await response.json();
@@ -735,14 +754,16 @@ function LoginForm() {
         studentDataObj = resJson.student;
 
         tenantSlugRes = resJson.tenantSlug;
+        primaryCheckDone = true;
+      } else if (response.status === 404) {
+        primaryCheckDone = true;
       }
     } catch (err) {
       console.warn("Primary student verification error:", err);
     }
 
-    // Fallback query by email alone if primary check returned nothing
-
-    if (!studentDataObj && cleanEmail) {
+    // Fallback query by email alone only if primary check failed due to network/server error
+    if (!primaryCheckDone && !studentDataObj && cleanEmail) {
       try {
         const fallbackRes = await fetch(
           `/api/students?email=${encodeURIComponent(cleanEmail)}`,
@@ -783,7 +804,7 @@ function LoginForm() {
 
       setLoadingText("Opening your dashboard...");
 
-      window.location.href = tenantSlugRes ? `/?tenant=${encodeURIComponent(tenantSlugRes)}` : `/${getTenantQuery()}`;
+      router.replace(tenantSlugRes ? `/?tenant=${encodeURIComponent(tenantSlugRes)}` : `/${getTenantQuery()}`);
 
       return;
     } else {
@@ -803,7 +824,7 @@ function LoginForm() {
         localStorage.setItem("studentEmail", cleanEmail);
       }
 
-      window.location.href = "/onboarding";
+      router.replace("/onboarding");
 
       return;
     }

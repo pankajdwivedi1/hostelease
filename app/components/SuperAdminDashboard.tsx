@@ -1465,17 +1465,31 @@ export default function SuperAdminDashboard() {
 
 
 
-    const fetchTenants = async () => {
+    const [tenantsError, setTenantsError] = useState<string | null>(null);
+
+    const fetchTenants = async (modeOverride?: "active" | "recycle" | "audit" | "billing" | "expired") => {
 
         try {
 
-            const isExpiredView = viewMode === 'expired';
+            setTenantsError(null);
 
-            const isRecycleView = viewMode === 'recycle';
+            const activeMode = modeOverride ?? viewMode;
 
-            const res = await fetch(`/api/super-admin/tenants${isRecycleView ? '?deleted=true' : ''}`);
+            const isExpiredView = activeMode === 'expired';
 
-            const data = await res.json();
+            const isRecycleView = activeMode === 'recycle';
+
+            const res = await fetch(`/api/super-admin/tenants${isRecycleView ? '?deleted=true' : ''}`, { cache: 'no-store' });
+
+            const data = await res.json().catch(() => null);
+
+            if (!res.ok || !data?.success) {
+
+                setTenantsError(data?.error || `Failed to load nodes (HTTP ${res.status})`);
+
+                return;
+
+            }
 
             if (data.success) {
 
@@ -1523,13 +1537,19 @@ export default function SuperAdminDashboard() {
 
                 setTenants(filtered);
 
-                setGlobalStats(data.globalStats);
+                if (data.globalStats) {
+
+                    setGlobalStats(data.globalStats);
+
+                }
 
             }
 
-        } catch (error) {
+        } catch (error: any) {
 
             console.error("Failed to fetch tenants", error);
+
+            setTenantsError(error?.message || "Network error while loading nodes");
 
         } finally {
 
@@ -1801,8 +1821,6 @@ export default function SuperAdminDashboard() {
 
         if (isAuthorized && isMounted) {
 
-            fetchTenants();
-
             fetchPaymentSettings();
 
             fetchMaintenanceSettings();
@@ -1814,6 +1832,20 @@ export default function SuperAdminDashboard() {
         }
 
     }, [isAuthorized, isMounted]);
+
+    useEffect(() => {
+
+        if (isAuthorized && isMounted && (viewMode === 'active' || viewMode === 'recycle' || viewMode === 'expired')) {
+
+            setLoading(true);
+
+            setTenants([]);
+
+            fetchTenants(viewMode);
+
+        }
+
+    }, [isAuthorized, isMounted, viewMode]);
 
     useEffect(() => {
 
@@ -2113,29 +2145,8 @@ export default function SuperAdminDashboard() {
 
         logAdminAction("IMPERSONATE_ADMIN", `Logged in to proxy console for tenant '${slug}'`);
 
-        const hostname = window.location.hostname;
-
-        let impersonateUrl = "";
-
-        
-
-        if (hostname === "localhost") {
-
-            impersonateUrl = `http://localhost:3000/auth/impersonate?type=admin&token=BOSS_PROXY_${Date.now()}&tenant=${slug}`;
-
-        } else if (hostname.includes("hosteleaze.com")) {
-
-            impersonateUrl = `https://www.hosteleaze.com/auth/impersonate?type=admin&token=BOSS_PROXY_${Date.now()}&tenant=${slug}`;
-
-        } else {
-
-            // For vercel.app domains, codespaces, IPs, etc. -> Use query param which middleware will convert to cookie
-
-            impersonateUrl = `${window.location.protocol}//${window.location.host}/auth/impersonate?type=admin&token=BOSS_PROXY_${Date.now()}&tenant=${slug}`;
-
-        }
-
-
+        // Always open on the exact same origin/host/port so the authenticated hosteleaze-session cookie is preserved
+        const impersonateUrl = `${window.location.protocol}//${window.location.host}/auth/impersonate?type=admin&token=BOSS_PROXY_${Date.now()}&tenant=${slug}`;
 
         window.open(impersonateUrl, "_blank");
 
@@ -2787,9 +2798,9 @@ export default function SuperAdminDashboard() {
 
                     <button
 
-                        onClick={async () => {
+                        onClick={() => {
 
-                            await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
+                            fetch("/api/auth/session", { method: "DELETE", keepalive: true }).catch(() => {});
 
                             localStorage.removeItem("superadmin_session");
 
@@ -3289,13 +3300,35 @@ export default function SuperAdminDashboard() {
 
                                     </div>
 
+                                ) : tenantsError ? (
+
+                                    <div className="col-span-full bg-white p-6 sm:p-8 rounded-2xl sm:rounded-[32px] border border-rose-100 text-center flex flex-col items-center gap-3">
+
+                                        <p className="text-rose-600 text-xs font-bold">{tenantsError}</p>
+
+                                        <button
+
+                                            onClick={() => { setLoading(true); fetchTenants(viewMode); }}
+
+                                            className="px-4 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-black uppercase tracking-widest transition-all"
+
+                                        >
+
+                                            Retry
+
+                                        </button>
+
+                                    </div>
+
                                 ) : tenants.length === 0 ? (
 
                                     <div className="col-span-full bg-white p-6 sm:p-8 rounded-2xl sm:rounded-[32px] border border-gray-100 text-center flex flex-col items-center gap-3">
 
                                         <Globe className="w-8 h-8 text-gray-200 mx-auto" />
 
-                                        <p className="text-gray-400 text-[10px] italic font-bold">No global nodes provisioned yet.</p>
+                                        <p className="text-gray-400 text-[10px] italic font-bold">
+                                            {viewMode === 'recycle' ? 'Recycle Bin is empty.' : viewMode === 'expired' ? 'No expired nodes found.' : 'No global nodes provisioned yet.'}
+                                        </p>
 
                                     </div>
 

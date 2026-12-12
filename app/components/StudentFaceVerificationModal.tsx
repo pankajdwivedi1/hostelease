@@ -122,13 +122,7 @@ export default function StudentFaceVerificationModal({
                                                     </div>
                                                 ) : (
                                                     /* Full-frame scanning guide when searching for face */
-                                                    <div className="absolute inset-4 pointer-events-none border-2 border-dashed border-white/20 rounded-2xl flex items-center justify-center">
-                                                        <div className="text-center">
-                                                            <p className="text-[11px] font-bold text-white/60 tracking-wider uppercase">
-                                                                Scanning Full View • Position Face
-                                                            </p>
-                                                        </div>
-                                                    </div>
+                                                    <div className="absolute inset-4 pointer-events-none border-2 border-dashed border-white/20 rounded-2xl" />
                                                 )}
 
                                                 {/* Non-intrusive final submission pill (never blocks the camera view) */}

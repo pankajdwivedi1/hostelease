@@ -18,16 +18,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
-            if (!user) return;
+            // Never let background Firebase student auth overwrite an active Staff / Admin / SuperAdmin / Parent session
+            const activeUserType = typeof window !== "undefined" ? localStorage.getItem("userType") : null;
+            if (activeUserType && activeUserType !== "student") {
+                return;
+            }
+
+            if (user) {
+                try {
+                    const idToken = await user.getIdToken();
+                    await fetch("/api/auth/session", {
+                        method: "POST",
+                        headers: { Authorization: `Bearer ${idToken}` },
+                        cache: "no-store",
+                    });
+                } catch (sessionError) {
+                    console.error("Could not establish server session", sessionError);
+                }
+                return;
+            }
+
+            // If Firebase has no user but localStorage still thinks a student is logged in,
+            // verify whether the server session cookie is also gone (e.g. WebView/browser wiped auth)
             try {
-                const idToken = await user.getIdToken();
-                await fetch("/api/auth/session", {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${idToken}` },
-                    cache: "no-store",
-                });
-            } catch (sessionError) {
-                console.error("Could not establish server session", sessionError);
+                if (typeof window === "undefined" || navigator.onLine === false) return;
+                if (localStorage.getItem("userType") !== "student") return;
+                const path = window.location.pathname;
+                if (path.startsWith("/login") || path.startsWith("/onboarding") || path.startsWith("/privacy") || path.startsWith("/terms")) return;
+
+                const res = await fetch("/api/auth/session", { cache: "no-store" });
+                if (!res.ok) return;
+                const data = await res.json().catch(() => null);
+                if (data && data.authenticated === false) {
+                    [
+                        "userType",
+                        "firebaseUID",
+                        "userEmail",
+                        "studentEmail",
+                        "studentStatus",
+                        "studentName",
+                        "getpass_uid",
+                        "cachedStudentData",
+                        "cachedStudentPermissions",
+                        "cachedParentStudentData",
+                    ].forEach((k) => {
+                        try { localStorage.removeItem(k); } catch {}
+                    });
+                    router.replace("/login?session=expired");
+                }
+            } catch {
+                // Ignore transient network errors
             }
         });
 

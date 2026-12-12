@@ -1,15 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminAuth } from "@/lib/firebase-admin";
-import { clearAuthSessionCookie, setAuthSessionCookie } from "@/lib/authSession";
+import { clearAuthSessionCookie, getAuthSession, setAuthSessionCookie } from "@/lib/authSession";
 import { prisma } from "@/lib/prisma";
 import { getTenantById, getTenantFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
+export async function GET(request: NextRequest) {
+  const session = getAuthSession(request);
+  return NextResponse.json(
+    {
+      authenticated: Boolean(session),
+      role: session?.role || null,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+}
+
 export async function POST(request: NextRequest) {
   const authorization = request.headers.get("authorization") || "";
   const idToken = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   if (!idToken) return NextResponse.json({ error: "Firebase ID token required" }, { status: 401 });
+
+  // Protect existing non-student sessions from being overwritten by background Firebase token refreshes
+  const existingSession = getAuthSession(request);
+  const forceStudent = request.headers.get("x-force-student-session") === "true";
+  if (existingSession && existingSession.role !== "student" && !forceStudent) {
+    return NextResponse.json({
+      success: true,
+      preservedRole: existingSession.role,
+    });
+  }
 
   try {
     const decoded = await adminAuth.verifyIdToken(idToken);

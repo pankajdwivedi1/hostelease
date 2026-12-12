@@ -2884,27 +2884,26 @@ export default function AdminDashboard({
       return;
     }
 
+    const activeSlug = getActiveTenantSlug();
+    const tenantSuffix = activeSlug ? `&tenant=${encodeURIComponent(activeSlug)}` : "";
+
     try {
-      await fetch("/api/auth/session", { method: "DELETE" });
-      await signOut(auth);
+      // Fire session & Firebase signOut non-blockingly for instant logout on 2G
+      fetch("/api/auth/session", { method: "DELETE", keepalive: true }).catch(() => {});
+      signOut(auth).catch(() => {});
 
       // ⚡ CLEAR ALL CACHES ON LOGOUT
-
       localStorage.removeItem("userType");
       localStorage.removeItem("firebaseUID");
       localStorage.removeItem(CACHE_KEYS.STUDENTS);
       localStorage.removeItem(CACHE_KEYS.HOSTELS);
       localStorage.removeItem(CACHE_KEYS.TIMESTAMP);
       sessionStorage.removeItem('hosteleaze_permissions_cache');
-      const activeSlug = getActiveTenantSlug();
-      const tenantSuffix = activeSlug ? `&tenant=${encodeURIComponent(activeSlug)}` : "";
-      router.push(`/login?logout=success${tenantSuffix}`);
+      router.replace(`/login?logout=success${tenantSuffix}`);
     } catch (error) {
       console.error("Logout error:", error);
-      await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-      const activeSlug = getActiveTenantSlug();
-      const tenantSuffix = activeSlug ? `&tenant=${encodeURIComponent(activeSlug)}` : "";
-      router.push(`/login?logout=success${tenantSuffix}`);
+      fetch("/api/auth/session", { method: "DELETE", keepalive: true }).catch(() => {});
+      router.replace(`/login?logout=success${tenantSuffix}`);
     }
   };
 
@@ -3214,9 +3213,12 @@ export default function AdminDashboard({
   }, [permissions, filter, statusFilter, searchQuery, hostelFilter, collegeFilter, semesterFilter, branchFilter, sectionFilter, floorFilter, roomFilter, isWarden, authorizedHostels, appliedPermissionDateFrom, appliedPermissionDateTo]);
 
   const sortedFilteredPermissions = useMemo(() => [...filteredPermissions].sort((left, right) => {
-    const leftDate = parseFlexibleDate(left.fromDateTime || left.createdAt)?.getTime() || 0;
-    const rightDate = parseFlexibleDate(right.fromDateTime || right.createdAt)?.getTime() || 0;
-    return rightDate - leftDate;
+    const leftCreated = parseFlexibleDate(left.createdAt || left.fromDateTime)?.getTime() || 0;
+    const rightCreated = parseFlexibleDate(right.createdAt || right.fromDateTime)?.getTime() || 0;
+    if (rightCreated !== leftCreated) return rightCreated - leftCreated;
+    const leftFrom = parseFlexibleDate(left.fromDateTime)?.getTime() || 0;
+    const rightFrom = parseFlexibleDate(right.fromDateTime)?.getTime() || 0;
+    return rightFrom - leftFrom;
   }), [filteredPermissions]);
   const permissionPageSize = 5;
   const hasClientPermissionFilter = Boolean(
