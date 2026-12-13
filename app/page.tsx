@@ -133,11 +133,43 @@ export default function Dashboard() {
           }
         }
 
-        if (storedUserType === "admin") { setUserType("admin"); setLoading(false); return; }
-        if (storedUserType === "warden") { setUserType("warden"); setLoading(false); return; }
-        if (storedUserType === "superadmin") { setUserType("superadmin"); setLoading(false); return; }
-        if (storedUserType === "dean") { setUserType("dean"); setLoading(false); return; }
-        if (storedUserType === "getpass") { router.push("/getpass"); setLoading(false); return; }
+        const staffRoles = new Set(["admin", "warden", "superadmin", "dean", "getpass"]);
+        if (storedUserType && staffRoles.has(storedUserType)) {
+          const isStaffSessionValid = (storedType: string, serverRole: string | null | undefined) => {
+            if (!serverRole) return false;
+            if (serverRole === "superadmin") return true;
+            if (serverRole === "admin" || serverRole === "dean") {
+              return storedType === "admin" || storedType === "dean" || storedType === "warden" || storedType === "getpass";
+            }
+            if (serverRole === "warden") return storedType === "warden" || storedType === "getpass";
+            if (serverRole === "getpass") return storedType === "getpass";
+            return false;
+          };
+
+          try {
+            if (typeof navigator === "undefined" || navigator.onLine !== false) {
+              const sessionUrl = `/api/auth/session${activeTenant && activeTenant !== "default" ? `?tenant=${encodeURIComponent(activeTenant)}` : ""}`;
+              const sessionRes = await fetch(sessionUrl, { cache: "no-store" });
+              if (sessionRes.ok) {
+                const sessionData = await sessionRes.json().catch(() => null);
+                if (sessionData && !isStaffSessionValid(storedUserType, sessionData.role)) {
+                  localStorage.removeItem("userType");
+                  document.cookie = "userType=; path=/; max-age=0; SameSite=Lax";
+                  const tenantSuffix = activeTenant && activeTenant !== "default" ? `&tenant=${encodeURIComponent(activeTenant)}` : "";
+                  window.location.replace(`/login?session=expired${tenantSuffix}`);
+                  return;
+                }
+              }
+            }
+          } catch {
+            // Keep existing dashboard on transient network errors
+          }
+
+          if (storedUserType === "getpass") { router.push("/getpass"); setLoading(false); return; }
+          setUserType(storedUserType);
+          setLoading(false);
+          return;
+        }
 
         // ⚡ FAST PATH FOR STUDENTS: Instant load from cache
         if (storedUserType === "student") {

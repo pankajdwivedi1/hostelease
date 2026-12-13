@@ -233,6 +233,10 @@ function LoginForm() {
       setShowWardenPassword(true);
     }
 
+    if (searchParams.get("session") === "expired") {
+      showToast("Your session expired or was signed out. Please log in again.", "error");
+    }
+
     if (searchParams.get("logout") === "success") {
       if (
         typeof window !== "undefined" &&

@@ -3,6 +3,21 @@ import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
+const APP_VERSION_CACHE_TTL_MS = 60_000;
+let cachedVersionPayload: {
+    latestVersion: string;
+    apkUrl: string;
+    releaseNotes: string;
+    forceUpdate: boolean;
+} | null = null;
+let cachedVersionAt = 0;
+
+const VERSION_CACHE_HEADERS = {
+    "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+    "CDN-Cache-Control": "public, max-age=300, stale-while-revalidate=600",
+    "Cloudflare-CDN-Cache-Control": "public, max-age=300, stale-while-revalidate=600",
+};
+
 /**
  * GET /api/app-version
  * Public endpoint — no auth required.
@@ -17,6 +32,17 @@ export const dynamic = "force-dynamic";
  *        FORCE_APP_UPDATE   = "false" | "true"
  */
 export async function GET() {
+    const now = Date.now();
+    if (cachedVersionPayload && now - cachedVersionAt < APP_VERSION_CACHE_TTL_MS) {
+        return NextResponse.json(
+            {
+                success: true,
+                ...cachedVersionPayload,
+            },
+            { headers: VERSION_CACHE_HEADERS }
+        );
+    }
+
     let dbConfig: any = null;
     try {
         const row = await prisma.platformSetting.findUnique({
@@ -29,27 +55,26 @@ export async function GET() {
         // Fallback to env vars on DB lookup failure
     }
 
-    const latestVersion = dbConfig?.latestVersion || process.env.LATEST_APP_VERSION || "1.0.0";
-    const apkUrl = dbConfig?.apkUrl || process.env.LATEST_APK_URL || "";
-    const releaseNotes = dbConfig?.releaseNotes || process.env.APK_RELEASE_NOTES || "Performance improvements and bug fixes.";
-    const forceUpdate =
-        dbConfig?.forceUpdate === true ||
-        dbConfig?.forceUpdate === "true" ||
-        process.env.FORCE_APP_UPDATE === "true";
+    const payload = {
+        latestVersion: dbConfig?.latestVersion || process.env.LATEST_APP_VERSION || "1.0.0",
+        apkUrl: dbConfig?.apkUrl || process.env.LATEST_APK_URL || "",
+        releaseNotes: dbConfig?.releaseNotes || process.env.APK_RELEASE_NOTES || "Performance improvements and bug fixes.",
+        forceUpdate:
+            dbConfig?.forceUpdate === true ||
+            dbConfig?.forceUpdate === "true" ||
+            process.env.FORCE_APP_UPDATE === "true",
+    };
+
+    cachedVersionPayload = payload;
+    cachedVersionAt = now;
 
     return NextResponse.json(
         {
             success: true,
-            latestVersion,
-            apkUrl,
-            releaseNotes,
-            forceUpdate,
+            ...payload,
         },
         {
-            headers: {
-                "Cache-Control": "no-store, no-cache",
-                "Pragma": "no-cache",
-            },
+            headers: VERSION_CACHE_HEADERS,
         }
     );
 }

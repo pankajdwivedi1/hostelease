@@ -66,6 +66,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     setDashboardStats = () => {},
     setHostelStats = () => {},
     setPresentStudentIds = () => {},
+    presentStudentIds = [],
     setSelectedRoomStudents = () => {},
     setSelectedStudent = () => {},
     setLastUpdated = () => {},
@@ -222,6 +223,28 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       });
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
+          let shouldRedirectToLogin = false;
+          try {
+            const sessionRes = await fetch(`/api/auth/session?tenant=${encodeURIComponent(targetSlug)}`, { cache: "no-store" });
+            if (sessionRes.ok) {
+              const sessionData = await sessionRes.json().catch(() => null);
+              const staffRoles = new Set(["admin", "dean", "warden", "superadmin"]);
+              if (!sessionData?.authenticated || !staffRoles.has(sessionData?.role)) {
+                shouldRedirectToLogin = true;
+              }
+            }
+          } catch {}
+
+          if (shouldRedirectToLogin) {
+            try {
+              localStorage.removeItem("userType");
+              document.cookie = "userType=; path=/; max-age=0; SameSite=Lax";
+            } catch {}
+            showToast("Session expired — please log in again.", "error");
+            const tenantSuffix = targetSlug && targetSlug !== "default" ? `&tenant=${encodeURIComponent(targetSlug)}` : "";
+            window.location.replace(`/login?session=expired${tenantSuffix}`);
+            return;
+          }
           showToast("Session expired or unauthorized — please log out and log in again to sync live data.", "error");
         } else if (forceRefresh) {
           showToast(`Failed to sync students (HTTP ${response.status})`, "error");
@@ -837,6 +860,29 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     }
   }, []);
 
+  const liveFilterRef = useRef({
+    selectedDate,
+    isWarden,
+    wardenHostelName,
+    authorizedHostels,
+    hostelFilter,
+    filter,
+    presentStudentIds,
+    permissions,
+  });
+  liveFilterRef.current = {
+    selectedDate,
+    isWarden,
+    wardenHostelName,
+    authorizedHostels,
+    hostelFilter,
+    filter,
+    presentStudentIds,
+    permissions,
+  };
+  const seenAttendanceSseRef = useRef<Set<string>>(new Set());
+  const seenPermissionSseRef = useRef<Set<string>>(new Set());
+
   // ⚡ UNIVERSAL NATIVE REAL-TIME EVENT STREAM (Works with MongoDB, Prisma, Supabase, Postgres)
 
   // Automatically pushes live gatepass scan events (IN / OUT) to Warden & Dean dashboards instantly!
@@ -847,7 +893,11 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     let reconnectTimeout: any = null;
     const connectSSE = () => {
       try {
-        eventSource = new EventSource("/api/admin/events");
+        const activeSlug = getActiveTenantSlug();
+        const sseUrl = activeSlug
+          ? `/api/admin/events?tenant=${encodeURIComponent(activeSlug)}`
+          : "/api/admin/events";
+        eventSource = new EventSource(sseUrl);
 
         eventSource.addEventListener("gate_status", (event: MessageEvent) => {
           try {
@@ -968,6 +1018,166 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
             }
           } catch (err) {
             console.warn("⚠️ Failed to parse SSE gate settings event:", err);
+          }
+        });
+
+        // ⚡ REAL-TIME ATTENDANCE MARKED (In-place React state update, 0 extra HTTP requests)
+        eventSource.addEventListener("attendance_marked", (event: MessageEvent) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (!data || !data.studentId) return;
+
+            const current = liveFilterRef.current;
+            const todayIST = new Date().toLocaleDateString("en-IN", {
+              timeZone: "Asia/Kolkata",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).split("/").reverse().join("-");
+            const activeDate = current.selectedDate || todayIST;
+            if (data.date && activeDate && data.date !== activeDate) return;
+
+            const targetId = String(data.studentId);
+            const dedupKey = `${activeDate}_${targetId}`;
+            const alreadyKnown =
+              seenAttendanceSseRef.current.has(dedupKey) ||
+              (Array.isArray(current.presentStudentIds) && current.presentStudentIds.includes(targetId));
+            seenAttendanceSseRef.current.add(dedupKey);
+
+            setPresentStudentIds((prev: string[]) =>
+              prev.includes(targetId) ? prev : [...prev, targetId]
+            );
+
+            if (data.hostelName && !alreadyKnown) {
+              setAttendanceSummary((prev: Record<string, number>) => {
+                const hRaw = String(data.hostelName).trim();
+                const matchedKey = Object.keys(prev).find(
+                  (k) => k.toLowerCase() === hRaw.toLowerCase()
+                ) || hRaw;
+                return {
+                  ...prev,
+                  [matchedKey]: (prev[matchedKey] || 0) + 1,
+                };
+              });
+            }
+
+            setAttendanceLogs((prev: any[]) => {
+              const exists = prev.some(
+                (log: any) =>
+                  String(log.studentId?._id || log.studentId?.id || log.studentId) === targetId &&
+                  (!data.date || log.date === data.date)
+              );
+              if (exists) return prev;
+              const newLog = {
+                _id: `sse_${targetId}_${data.timestamp || Date.now()}`,
+                studentId: targetId,
+                registrationId: data.registrationId,
+                name: data.name,
+                hostelName: data.hostelName,
+                roomNumber: data.roomNumber,
+                date: data.date,
+                istTime: data.istTime,
+                istDate: data.istDate,
+                status: data.status || "present",
+                verificationMethod: data.verificationMethod,
+                verifiedBy: data.verifiedBy,
+                faceMatchPercentage: data.faceMatchPercentage,
+                faceMatchStatus: data.faceMatchStatus,
+                needsReview: Boolean(data.needsReview),
+                timestamp: new Date(data.timestamp || Date.now()).toISOString(),
+              };
+              return [newLog, ...prev];
+            });
+            setLastUpdated(new Date());
+          } catch (err) {
+            console.warn("⚠️ Failed to parse SSE attendance_marked event:", err);
+          }
+        });
+
+        // ⚡ REAL-TIME NEW LEAVE REQUEST (In-place React state update, 0 extra HTTP requests)
+        eventSource.addEventListener("new_permission", (event: MessageEvent) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (!data || !data.permissionId) return;
+
+            const current = liveFilterRef.current;
+            const hostelLower = String(data.hostelName || "").trim().toLowerCase();
+            if (current.isWarden) {
+              const allowed = [
+                ...(Array.isArray(current.authorizedHostels) ? current.authorizedHostels : []),
+                ...(current.wardenHostelName ? [current.wardenHostelName] : []),
+              ].map((h: string) => String(h).trim().toLowerCase()).filter(Boolean);
+              if (allowed.length > 0 && hostelLower && !allowed.includes(hostelLower)) return;
+            } else if (current.hostelFilter && current.hostelFilter !== "all") {
+              if (hostelLower !== String(current.hostelFilter).trim().toLowerCase()) return;
+            }
+
+            const newPerm = {
+              _id: data.permissionId,
+              id: data.permissionId,
+              studentId: {
+                _id: data.studentId,
+                id: data.studentId,
+                name: data.studentName || "Student",
+                hostelName: data.hostelName || "",
+                roomNumber: data.roomNumber || "",
+                registrationId: data.registrationId || "",
+                profilePicture: data.profilePicture || "",
+              },
+              fromDateTime: data.fromDateTime,
+              toDateTime: data.toDateTime,
+              reason: data.reason || "",
+              requestType: data.requestType || "outing",
+              status: data.status || "pending",
+              wardenStatus: data.wardenStatus || "pending",
+              deanStatus: data.deanStatus || "pending",
+              parentStatus: data.parentStatus ?? null,
+              createdAt: new Date(data.timestamp || Date.now()).toISOString(),
+            };
+
+            const permIdStr = String(data.permissionId);
+            const alreadyKnownPerm =
+              seenPermissionSseRef.current.has(permIdStr) ||
+              (Array.isArray(current.permissions) &&
+                current.permissions.some((p: any) => String(p._id || p.id) === permIdStr));
+            if (alreadyKnownPerm) return;
+            seenPermissionSseRef.current.add(permIdStr);
+
+            setPermissions((prev: any[]) => {
+              const exists = prev.some(
+                (p: any) => String(p._id || p.id) === permIdStr
+              );
+              if (exists) return prev;
+              return [newPerm, ...prev];
+            });
+
+            setTotalPermissionsCount((c: number) => (typeof c === "number" ? c + 1 : 1));
+            setPendingPermissionsCount((c: number | null) => (typeof c === "number" ? c + 1 : 1));
+          } catch (err) {
+            console.warn("⚠️ Failed to parse SSE new_permission event:", err);
+          }
+        });
+
+        // ⚡ REAL-TIME PERMISSION DECISION SYNC ACROSS WARDEN/DEAN TABS
+        eventSource.addEventListener("permission_update", (event: MessageEvent) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (!data || !data.permissionId) return;
+            setPermissions((prev: any[]) =>
+              prev.map((p: any) =>
+                String(p._id || p.id) === String(data.permissionId)
+                  ? {
+                      ...p,
+                      ...(data.status !== undefined ? { status: data.status } : {}),
+                      ...(data.wardenStatus !== undefined ? { wardenStatus: data.wardenStatus } : {}),
+                      ...(data.deanStatus !== undefined ? { deanStatus: data.deanStatus } : {}),
+                      ...(data.parentStatus !== undefined ? { parentStatus: data.parentStatus } : {}),
+                    }
+                  : p
+              )
+            );
+          } catch (err) {
+            console.warn("⚠️ Failed to parse SSE permission_update event:", err);
           }
         });
 

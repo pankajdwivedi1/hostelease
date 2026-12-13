@@ -63,6 +63,23 @@ const nextConfig = {
                     },
                 ],
             },
+            ...[
+                '/favicon.ico',
+                '/logo.jpeg',
+                '/apple-touch-icon.png',
+                '/icon-192x192.png',
+                '/icon-512x512.png',
+                '/uvw_logo.jpg',
+            ].map((source) => ({
+                // ⚡ Static root brand/icon files: Cache for 30 days
+                source,
+                headers: [
+                    {
+                        key: 'Cache-Control',
+                        value: 'public, max-age=2592000, stale-while-revalidate=604800',
+                    },
+                ],
+            })),
             {
                 // ⚡ Public legal / policy pages
                 source: '/:path(terms|privacy)',

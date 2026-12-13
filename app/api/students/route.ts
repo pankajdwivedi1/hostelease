@@ -578,9 +578,10 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      await enrichStudentOuting(student);
-
-      const tenant = student?.tenantId ? await getTenantById(student.tenantId) : null;
+      const [, tenant] = await Promise.all([
+        enrichStudentOuting(student),
+        student?.tenantId ? getTenantById(student.tenantId) : Promise.resolve(null),
+      ]);
       return NextResponse.json({ 
         student, 
         students: matchedList,

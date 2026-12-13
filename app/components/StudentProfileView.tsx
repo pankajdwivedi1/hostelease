@@ -19,6 +19,7 @@ function formatDate(date: any): string {
 
 export interface StudentProfileViewProps {
   studentProfile: any;
+  tenantName?: string;
   missingRequiredFields: string[];
   setShowProfile: (val: boolean) => void;
   mobileProfileTab: string;
@@ -36,6 +37,7 @@ export interface StudentProfileViewProps {
 
 export default function StudentProfileView({
   studentProfile,
+  tenantName,
   missingRequiredFields,
   setShowProfile,
   mobileProfileTab,
@@ -110,7 +112,9 @@ export default function StudentProfileView({
                                                 <span className="inline-block text-[8px] sm:text-[9px] font-black uppercase tracking-widest bg-orange-100/80 text-orange-800 px-2.5 py-0.5 rounded-full border border-orange-200">
                                                     Digital Hostel ID Pass
                                                 </span>
-                                                <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-tight leading-tight text-slate-500 truncate">ORIENTAL GROUP OF INSTITUTES</h3>
+                                                <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-tight leading-tight text-slate-500 truncate">
+                                                    {tenantName || studentProfile?.tenant?.name || studentProfile?.collegeName || "Campus Hostel"}
+                                                </h3>
                                                 <div className="pt-0.5">
                                                     <div className="flex items-center gap-1.5 flex-wrap">
                                                         <h2 className="text-sm sm:text-base font-black text-slate-900 leading-tight truncate">{studentProfile.name}</h2>

@@ -6,11 +6,6 @@ import { checkRateLimit } from "@/lib/requestLimiter";
 import { formatDateTimeDDMMYYYY } from "@/lib/dateFormat";
 import { assertTenantActive } from "@/lib/tenant";
 
-// Cache for AdminSettings to reduce DB load during peak times
-let cachedAdminSettings: any = null;
-let lastCacheUpdate = 0;
-const CACHE_DURATION = 5000; // 5 seconds
-
 // Haversine formula to calculate distance between two coordinates
 function calculateDistance(
     lat1: number,
@@ -96,7 +91,6 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const nowMs = Date.now();
         const candidateStudentId = (studentId && typeof studentId === "string" && studentId.trim()) ? studentId.trim() : null;
 
         // Today's date in IST
@@ -135,12 +129,13 @@ export async function POST(request: NextRequest) {
         };
 
         // ⚡ 5 SEQUENTIAL QUERIES PARALLELIZED: Run Tenant, Student, GatePass, Today's Attendance & Settings simultaneously!
+        // Note: db.settings.get() already provides a tenant-isolated 5s in-memory cache.
         const [subCheck, student, initialGatePass, initialTodayAttendance, fetchedSettings] = await Promise.all([
             assertTenantActive(),
             lookupStudent(),
             candidateStudentId ? db.gatePasses.findOne({ studentId: candidateStudentId, status: "out" }) : Promise.resolve(null),
             candidateStudentId ? db.attendance.checkToday(candidateStudentId, today) : Promise.resolve(null),
-            (cachedAdminSettings && (nowMs - lastCacheUpdate < CACHE_DURATION)) ? Promise.resolve(cachedAdminSettings) : db.settings.get()
+            db.settings.get()
         ]);
 
         // 🔒 Subscription Guard: Prevent recording attendance if subscription has ended
@@ -153,10 +148,6 @@ export async function POST(request: NextRequest) {
         }
 
         let adminSettings = fetchedSettings;
-        if (adminSettings && (!cachedAdminSettings || (nowMs - lastCacheUpdate >= CACHE_DURATION))) {
-            cachedAdminSettings = adminSettings;
-            lastCacheUpdate = nowMs;
-        }
 
         const actualStudentId = (student._id || student.id || studentId).toString();
         const isTester = false;
@@ -271,9 +262,7 @@ export async function POST(request: NextRequest) {
 
         // 3. Verify Location and Time (Using pre-fetched settings from parallel step)
         if (!adminSettings) {
-            adminSettings = cachedAdminSettings || await db.settings.get();
-            cachedAdminSettings = adminSettings;
-            lastCacheUpdate = Date.now();
+            adminSettings = await db.settings.get();
         }
 
         // ⚡ NEW: WiFi BSSID Verification (Primary Method - FAST!)
@@ -500,8 +489,6 @@ export async function POST(request: NextRequest) {
                             db.settings.update({ wifiWhitelist: updatedWhitelist }).catch((err: any) => {
                                 console.error("Error updating self-healing IP whitelist:", err);
                             });
-                            cachedAdminSettings = null;
-                            lastCacheUpdate = 0;
                             console.log(`🔄 [Self-Healing] Automatically whitelisted IP ${clientIp} for ${hostelName} by student ${student.name}`);
                         }
                     } catch (err: any) {
@@ -561,6 +548,28 @@ export async function POST(request: NextRequest) {
 
         console.log(`✅ Attendance saved via DB ADAPTER for ${student.name}`);
 
+        // ⚡ Real-time SSE push to Staff (Warden/Dean) dashboards (never sent to students)
+        try {
+            const { broadcastAttendanceMarked } = await import("@/lib/eventEmitter");
+            broadcastAttendanceMarked({
+                tenantId: student.tenantId,
+                studentId: actualStudentId,
+                registrationId: attendanceData.registrationId,
+                name: attendanceData.name,
+                hostelName: attendanceData.hostelName,
+                roomNumber: attendanceData.roomNumber,
+                date: attendanceData.date,
+                istTime: attendanceData.istTime,
+                istDate: attendanceData.istDate,
+                status: attendanceData.status,
+                verificationMethod: attendanceData.verificationMethod,
+                verifiedBy: attendanceData.verifiedBy,
+                faceMatchPercentage: attendanceData.faceMatchPercentage,
+                faceMatchStatus: attendanceData.faceMatchStatus,
+                needsReview: attendanceData.needsReview,
+            });
+        } catch {}
+
         // 🚨 Dispatch Scan Review / Anomaly Push Notification to Warden if flagged
         if (finalFaceMatchStatus === 'flagged' || attendanceData.needsReview) {
             try {
@@ -608,26 +617,6 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: "Student ID required" }, { status: 400 });
         }
 
-        const nowMs = Date.now();
-        let student: any = null;
-        let adminSettings: any = null;
-
-        try {
-            const studentPromise = db.students.getById(studentId);
-            const settingsPromise = (cachedAdminSettings && (nowMs - lastCacheUpdate < CACHE_DURATION))
-                ? Promise.resolve(cachedAdminSettings)
-                : db.settings.get();
-
-            [student, adminSettings] = await Promise.all([studentPromise, settingsPromise]);
-
-            if (adminSettings && (!cachedAdminSettings || (nowMs - lastCacheUpdate >= CACHE_DURATION))) {
-                cachedAdminSettings = adminSettings;
-                lastCacheUpdate = nowMs;
-            }
-        } catch (err: any) {
-            console.warn("GET attendance student/settings fetch warning:", err?.message);
-        }
-
         const today = new Date().toLocaleDateString("en-IN", {
             timeZone: "Asia/Kolkata",
             year: "numeric",
@@ -635,12 +624,21 @@ export async function GET(request: NextRequest) {
             day: "2-digit",
         }).split('/').reverse().join('-');
 
-        let attendance: any = null;
-        try {
-            attendance = await db.attendance.checkToday(studentId, today);
-        } catch (attErr: any) {
-            console.warn("GET attendance checkToday warning:", attErr?.message);
+        // Run settings lookup (tenant-cached for 5s in dbAdapter) and today's attendance check in parallel
+        const [settingsRes, attendanceRes] = await Promise.allSettled([
+            db.settings.get(),
+            db.attendance.checkToday(studentId, today),
+        ]);
+
+        if (settingsRes.status === "rejected") {
+            console.warn("GET attendance settings fetch warning:", settingsRes.reason?.message);
         }
+        if (attendanceRes.status === "rejected") {
+            console.warn("GET attendance checkToday warning:", attendanceRes.reason?.message);
+        }
+
+        const adminSettings = settingsRes.status === "fulfilled" ? settingsRes.value : null;
+        const attendance = attendanceRes.status === "fulfilled" ? attendanceRes.value : null;
 
         const actualStartTime = adminSettings?.attendanceStartTime || "21:00";
         const actualEndTime = adminSettings?.attendanceEndTime || "22:00";

@@ -71,6 +71,8 @@ export async function GET(request: NextRequest) {
         headers: {
           "Content-Type": cached.contentType,
           "Cache-Control": "public, max-age=31536000, immutable",
+          "CDN-Cache-Control": "public, max-age=2592000",
+          "Cloudflare-CDN-Cache-Control": "public, max-age=2592000",
           "Access-Control-Allow-Origin": "*",
           "X-Image-Cache": "HIT-MEMORY",
         },
@@ -115,6 +117,8 @@ export async function GET(request: NextRequest) {
       headers: {
         "Content-Type": contentType,
         "Cache-Control": "public, max-age=31536000, immutable",
+        "CDN-Cache-Control": "public, max-age=2592000",
+        "Cloudflare-CDN-Cache-Control": "public, max-age=2592000",
         "Access-Control-Allow-Origin": "*",
         "X-Image-Cache": "MISS",
       },

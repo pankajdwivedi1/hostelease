@@ -2642,6 +2642,7 @@ export default function AdminDashboard({
     setDashboardStats,
     setHostelStats,
     setPresentStudentIds,
+    presentStudentIds,
     setSelectedRoomStudents,
     setSelectedStudent,
     setLastUpdated,

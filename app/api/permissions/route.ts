@@ -174,6 +174,29 @@ export async function POST(request: NextRequest) {
       status: "pending",
     });
 
+    // ⚡ Real-time SSE push to Staff (Warden/Dean) dashboards (never sent to students)
+    try {
+      const { broadcastNewPermission } = await import("@/lib/eventEmitter");
+      broadcastNewPermission({
+        tenantId: student.tenantId,
+        permissionId: String((permission as any)?._id || (permission as any)?.id || ""),
+        studentId: String(studentId),
+        studentName: student.name,
+        hostelName: student.hostelName,
+        roomNumber: student.roomNumber,
+        registrationId: student.registrationId,
+        profilePicture: student.profilePicture,
+        requestType: requestType || "outing",
+        reason,
+        fromDateTime: new Date(fromDateTime).toISOString(),
+        toDateTime: new Date(toDateTime).toISOString(),
+        status: (permission as any)?.status || "pending",
+        wardenStatus: (permission as any)?.wardenStatus || "pending",
+        deanStatus: (permission as any)?.deanStatus || "pending",
+        parentStatus: (permission as any)?.parentStatus ?? null,
+      });
+    } catch {}
+
     // Send Web Push Notification to Warden (Fire & Forget)
     try {
       import("@/lib/pushNotification").then(({ sendPushNotification }) => {

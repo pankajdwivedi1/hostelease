@@ -15,6 +15,8 @@ export function clearMaintenanceCache() {
 
 const CACHE_HEADERS = {
     "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+    "CDN-Cache-Control": "public, max-age=300, stale-while-revalidate=600",
+    "Cloudflare-CDN-Cache-Control": "public, max-age=300, stale-while-revalidate=600",
 };
 
 export async function GET() {

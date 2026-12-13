@@ -332,20 +332,32 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     };
 
     const [tenantLogo, setTenantLogo] = useState<string>("");
+    const [tenantName, setTenantName] = useState<string>("");
 
     useEffect(() => {
         if (typeof window !== 'undefined') {
             const cachedLogo = localStorage.getItem("lastTenantLogo") || localStorage.getItem("tenantLogo");
             if (cachedLogo) setTenantLogo(cachedLogo);
+            const cachedName = localStorage.getItem("lastTenantName") || localStorage.getItem("tenantName");
+            if (cachedName) setTenantName(cachedName);
         }
         getSharedBootstrap(tenantFromUrl || undefined)
             .then(boot => {
                 const logo = boot?.tenant?.logo;
+                const name = boot?.tenant?.name;
                 if (logo) {
                     setTenantLogo(logo);
                     if (typeof window !== 'undefined') {
                         try {
                             localStorage.setItem("lastTenantLogo", logo);
+                        } catch (e) {}
+                    }
+                }
+                if (name) {
+                    setTenantName(name);
+                    if (typeof window !== 'undefined') {
+                        try {
+                            localStorage.setItem("lastTenantName", name);
                         } catch (e) {}
                     }
                 }
@@ -1735,6 +1747,31 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             });
                             try {
                                 localStorage.setItem("cachedStudentPermissions", JSON.stringify(updated));
+                            } catch (e) {}
+                            return updated;
+                        });
+                    } catch (err) {}
+                });
+
+                es.addEventListener("gate_status", (event: MessageEvent) => {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (!data || !data.studentId) return;
+                        const myId = studentProfileRef.current?._id || studentProfileRef.current?.id;
+                        if (myId && String(data.studentId) !== String(myId)) return;
+
+                        const newStatus: "in" | "out" = data.studentStatus || (data.action === "checkin" ? "in" : "out");
+                        setStudentProfile(prev => {
+                            if (!prev) return prev;
+                            const updated: StudentProfile = {
+                                ...prev,
+                                studentStatus: newStatus,
+                                outingType: newStatus === "in" ? undefined : (data.outingType || prev.outingType || "outing"),
+                                ...(newStatus === "in" ? { leaveFrom: undefined, leaveTo: undefined, leaveReason: undefined } : {}),
+                            };
+                            try {
+                                const cachedKey = localStorage.getItem("userType") === "parent" ? "cachedParentStudentData" : "cachedStudentData";
+                                localStorage.setItem(cachedKey, JSON.stringify(updated));
                             } catch (e) {}
                             return updated;
                         });
@@ -5029,6 +5066,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     ) : (
                         <StudentProfileView
                             studentProfile={studentProfile}
+                            tenantName={tenantName}
                             missingRequiredFields={missingRequiredFields}
                             setShowProfile={setShowProfile}
                             mobileProfileTab={mobileProfileTab}

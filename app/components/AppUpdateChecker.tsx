@@ -49,10 +49,7 @@ export default function AppUpdateChecker() {
 
         const checkForUpdate = async () => {
             try {
-                const res = await fetch(`/api/app-version?_t=${Date.now()}`, {
-                    cache: "no-store",
-                    headers: { "Cache-Control": "no-cache, no-store" },
-                });
+                const res = await fetch("/api/app-version");
                 if (!res.ok) return;
                 const data = await res.json();
                 if (!data.success || !data.latestVersion) return;
