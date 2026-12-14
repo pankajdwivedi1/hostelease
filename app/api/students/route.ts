@@ -117,10 +117,24 @@ export async function POST(request: NextRequest) {
 
     // ✅ Check for duplicate face scan belonging to another student (if enforced)
     if (adminSettings?.enforceUniqueFace && faceDescriptor && Array.isArray(faceDescriptor) && faceDescriptor.length > 0) {
-      const allStudents = await db.students.list({});
+      const { prisma } = await import("@/lib/prisma");
+      const allStudents = await prisma.student.findMany({
+        where: {
+          ...(tenantId ? { tenantId } : {}),
+          faceDescriptor: { isEmpty: false }
+        },
+        select: {
+          id: true,
+          firebaseUid: true,
+          name: true,
+          registrationId: true,
+          phoneNumber: true,
+          faceDescriptor: true
+        }
+      });
       for (const s of allStudents) {
         if (!s) continue;
-        if (existingStudent && (s.firebaseUID === existingStudent.firebaseUID || s._id === existingStudent._id)) continue;
+        if (existingStudent && (s.firebaseUid === existingStudent.firebaseUID || s.id === (existingStudent._id || existingStudent.id))) continue;
         if (s.faceDescriptor && Array.isArray(s.faceDescriptor) && s.faceDescriptor.length === faceDescriptor.length) {
           let sum = 0;
           for (let i = 0; i < faceDescriptor.length; i++) {
@@ -170,7 +184,11 @@ export async function POST(request: NextRequest) {
       // Extract prefix from format (e.g. BOYS from BOYS-{SEQ4})
       prefix = targetFormat ? targetFormat.split(/[-_{]/)[0].toUpperCase() : "";
       if (!prefix) {
-        const colName = collegeName ? collegeName.toUpperCase().replace(/[^A-Z]/g, '') : "UNK";
+        const cleanCollege = collegeName ? collegeName.toUpperCase().replace(/[^A-Z0-9]/g, '') : "";
+        const cleanHostelPrefix = hostelName
+          ? hostelName.toUpperCase().replace(/\bHOSTEL\b/g, '').trim().split(/\s+/)[0]?.replace(/[^A-Z0-9]/g, '')
+          : "";
+        const colName = cleanCollege || cleanHostelPrefix || "STU";
         const yearStr = joiningDate ? new Date(joiningDate).getFullYear().toString().slice(-2) : new Date().getFullYear().toString().slice(-2);
         prefix = `ST${colName}${yearStr}`;
       }

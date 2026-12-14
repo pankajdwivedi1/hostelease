@@ -203,7 +203,7 @@ export function useAdminSystemSettings({
       }
 
       const response = await fetch(`/api/admin/settings?tenant=${targetSlug}`, {
-        cache: "no-store",
+        cache: "no-cache",
         headers: { "x-user-type": userTypeHeader }
       });
       if (!response.ok) return;
@@ -592,7 +592,7 @@ export function useAdminSystemSettings({
       // ⚡ PARALLEL LIVE FETCH: Fetch tenant branding and fresh settings together (eliminates sequential waterfall)
       const requests: Promise<any>[] = [
         fetch(`/api/admin/settings?tenant=${targetSlug}`, {
-          cache: "no-store",
+          cache: "no-cache",
           headers: { "x-user-type": userTypeHeader }
         }).then(async (settingsRes) => {
           if (settingsRes.ok) {
@@ -615,7 +615,7 @@ export function useAdminSystemSettings({
       if (includeHostels) {
         requests.push(
           fetch(`/api/admin/hostels?tenant=${targetSlug}`, {
-            cache: "no-store",
+            cache: "no-cache",
             headers: { "x-user-type": userTypeHeader }
           }).then(async (hostelsRes) => {
             if (hostelsRes.ok) {

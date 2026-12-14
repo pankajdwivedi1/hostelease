@@ -2,7 +2,7 @@
 
 import React from "react";
 import { showToast } from "@/lib/toast";
-import { collegeTemplate } from "@/lib/formTemplates";
+import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
 
 interface AdminAddStudentTabProps {
   currentTab: string;
@@ -68,7 +68,13 @@ export default function AdminAddStudentTab({
 
                       // Get all unique sections
 
-                      const defaultFields = formBuilderFields.length > 0 ? formBuilderFields : collegeTemplate;
+                      const defaultFields = formBuilderFields.length > 0
+                        ? formBuilderFields
+                        : buildDefaultFormBuilderConfig({
+                            tenantSlug: typeof window !== "undefined"
+                              ? (new URLSearchParams(window.location.search).get("tenant") || localStorage.getItem("lastTenantSlug"))
+                              : null
+                          });
 
 
 

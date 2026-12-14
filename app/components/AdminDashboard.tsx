@@ -17,7 +17,7 @@ import { useAdminStudentHistory } from "@/lib/useAdminStudentHistory";
 import { useAdminPushNotifications } from "@/lib/useAdminPushNotifications";
 import { useAdminAuditStats } from "@/lib/useAdminAuditStats";
 import { useAdminHomeLeave } from "@/lib/useAdminHomeLeave";
-import { CACHE_KEYS, CACHE_DURATION, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, CACHE_DURATION, getActiveTenantSlug, getTenantCacheKeys, isOgiTenantSession } from "@/lib/adminConstants";
 import { useAdminSystemSettings } from "@/lib/useAdminSystemSettings";
 import { useAdminBulkStudents } from "@/lib/useAdminBulkStudents";
 import { useAdminHostelAndFormSettings } from "@/lib/useAdminHostelAndFormSettings";
@@ -55,27 +55,31 @@ const FieldEnforcementComponent = dynamic(() => import("./FieldEnforcementCompon
   ssr: false,
   loading: () => <div className="h-64 w-full bg-gray-100 animate-pulse rounded-xl flex items-center justify-center text-gray-400 text-xs">Loading Field Enforcement...</div>
 });
-import { formTemplates, collegeTemplate } from "@/lib/formTemplates";
+import { formTemplates as baseFormTemplates, getFormTemplatesForTenant } from "@/lib/formTemplates";
 import { classifyOutingBadge } from "@/lib/leaveRules";
 import AdminNavTabsBar from "./AdminNavTabsBar";
 import AdminMainHeader from "./AdminMainHeader";
 import { usePullToRefresh } from "./PullToRefresh";
 
-import TenantSettingsView from "./TenantSettingsView";
-import DeanDisciplinaryAlertsConsole from "./DeanDisciplinaryAlertsConsole";
-import SuperAdminViewAsModal from "./SuperAdminViewAsModal";
-import DeveloperTools from "./DeveloperTools";
-import AdminSetupWizard from "./AdminSetupWizard";
-import SuperAdminCampusLocationsPanel from "./SuperAdminCampusLocationsPanel";
+const TabSkeleton = () => (
+  <div className="h-48 w-full bg-gray-100/80 animate-pulse rounded-2xl flex items-center justify-center text-gray-400 text-xs font-bold uppercase tracking-widest">
+    Loading...
+  </div>
+);
+
+const TenantSettingsView = dynamic(() => import("./TenantSettingsView"), { ssr: false, loading: TabSkeleton });
+const DeanDisciplinaryAlertsConsole = dynamic(() => import("./DeanDisciplinaryAlertsConsole"), { ssr: false, loading: TabSkeleton });
+const SuperAdminViewAsModal = dynamic(() => import("./SuperAdminViewAsModal"), { ssr: false });
+const SuperAdminCampusLocationsPanel = dynamic(() => import("./SuperAdminCampusLocationsPanel"), { ssr: false });
 import AdminSubscriptionAndGuide from "./AdminSubscriptionAndGuide";
-import AdminAttendanceTab from "./AdminAttendanceTab";
+const AdminAttendanceTab = dynamic(() => import("./AdminAttendanceTab"), { ssr: false, loading: TabSkeleton });
 import AdminPermissionsTab from "./AdminPermissionsTab";
-import AdminWifiSyncTab from "./AdminWifiSyncTab";
-import AdminMessagingTab from "./AdminMessagingTab";
-import AdminPaymentsTab from "./AdminPaymentsTab";
-import AdminAddStudentTab from "./AdminAddStudentTab";
-import AdminAllStudentsView from "./AdminAllStudentsView";
-import AdminRoomsTab from "./AdminRoomsTab";
+const AdminWifiSyncTab = dynamic(() => import("./AdminWifiSyncTab"), { ssr: false, loading: TabSkeleton });
+const AdminMessagingTab = dynamic(() => import("./AdminMessagingTab"), { ssr: false, loading: TabSkeleton });
+const AdminPaymentsTab = dynamic(() => import("./AdminPaymentsTab"), { ssr: false, loading: TabSkeleton });
+const AdminAddStudentTab = dynamic(() => import("./AdminAddStudentTab"), { ssr: false, loading: TabSkeleton });
+const AdminAllStudentsView = dynamic(() => import("./AdminAllStudentsView"), { ssr: false, loading: TabSkeleton });
+const AdminRoomsTab = dynamic(() => import("./AdminRoomsTab"), { ssr: false, loading: TabSkeleton });
 const SystemSettingsModal = dynamic(() => import("./SystemSettingsModal"), { ssr: false });
 const AcademicPromotionModal = dynamic(() => import("./StudentPromotionModals").then((m) => m.AcademicPromotionModal), { ssr: false });
 const BulkDeleteOtpModal = dynamic(() => import("./StudentPromotionModals").then((m) => m.BulkDeleteOtpModal), { ssr: false });
@@ -499,13 +503,12 @@ export default function AdminDashboard({
   const [permissions, setPermissions] = useState<Permission[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        if (isOgiTenantSession()) {
-          const cached = sessionStorage.getItem("hosteleaze_permissions_cache") || localStorage.getItem("hosteleaze_permissions_cache");
+        const tenantKeys = getTenantCacheKeys();
+        const cached = sessionStorage.getItem(tenantKeys.PERMISSIONS) || localStorage.getItem(tenantKeys.PERMISSIONS);
 
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-          }
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         }
       } catch (e) {}
     }
@@ -533,10 +536,9 @@ export default function AdminDashboard({
   const [totalPermissionsCount, setTotalPermissionsCount] = useState<number>(() => {
     if (typeof window !== "undefined") {
       try {
-        if (isOgiTenantSession()) {
-          const cached = localStorage.getItem("hosteleaze_permissions_total");
-          if (cached) return parseInt(cached, 10);
-        }
+        const tenantKeys = getTenantCacheKeys();
+        const cached = localStorage.getItem(tenantKeys.PERMISSIONS_TOTAL);
+        if (cached) return parseInt(cached, 10);
       } catch (e) {}
     }
 
@@ -547,13 +549,12 @@ export default function AdminDashboard({
   const [students, setStudents] = useState<StudentDetails[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        if (isOgiTenantSession()) {
-          const cached = localStorage.getItem(CACHE_KEYS.STUDENTS);
+        const tenantKeys = getTenantCacheKeys();
+        const cached = localStorage.getItem(tenantKeys.STUDENTS);
 
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-          }
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         }
       } catch (e) {}
     }
@@ -584,13 +585,12 @@ export default function AdminDashboard({
   const [hostels, setHostels] = useState<Array<{ _id: string; id?: string; name: string; attendanceMode?: 'strict' | 'gps-only' | 'biometric' }>>(() => {
     if (typeof window !== "undefined") {
       try {
-        if (isOgiTenantSession()) {
-          const cached = localStorage.getItem(CACHE_KEYS.HOSTELS);
+        const tenantKeys = getTenantCacheKeys();
+        const cached = localStorage.getItem(tenantKeys.HOSTELS);
 
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-          }
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         }
       } catch (e) {}
     }
@@ -1057,6 +1057,8 @@ export default function AdminDashboard({
   const [isSavingStudent, setIsSavingStudent] = useState(false);
   const [isWardenCameraOpen, setIsWardenCameraOpen] = useState(false);
   const wardenVideoRef = useRef<HTMLVideoElement>(null);
+  const wardenStreamRef = useRef<MediaStream | null>(null);
+  const wardenCameraCancelledRef = useRef(false);
   const [duplicateWarnings, setDuplicateWarnings] = useState<Record<string, string>>({});
 
   // Audit States & Selectors managed by useAdminAuditStats hook
@@ -1765,29 +1767,62 @@ export default function AdminDashboard({
     import("@/lib/faceMatching").then(m => m.loadFaceApiModels(true)).catch(() => {});
 
     try {
+      stopWardenCamera();
+      wardenCameraCancelledRef.current = false;
       setIsWardenCameraOpen(true);
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
 
+      if (wardenCameraCancelledRef.current) {
+        stream.getTracks().forEach(track => {
+          try { track.stop(); } catch {}
+        });
+        return;
+      }
+
+      wardenStreamRef.current = stream;
+
       setTimeout(() => {
+        if (wardenCameraCancelledRef.current) {
+          stream.getTracks().forEach(track => {
+            try { track.stop(); } catch {}
+          });
+          wardenStreamRef.current = null;
+          return;
+        }
         if (wardenVideoRef.current) {
           wardenVideoRef.current.srcObject = stream;
         }
       }, 100);
     } catch (err) {
       showToast("Could not access camera: " + err, "error");
-      setIsWardenCameraOpen(false);
+      stopWardenCamera();
     }
   };
 
   const stopWardenCamera = () => {
+    wardenCameraCancelledRef.current = true;
+    if (wardenStreamRef.current) {
+      wardenStreamRef.current.getTracks().forEach(track => {
+        try { track.stop(); } catch {}
+      });
+      wardenStreamRef.current = null;
+    }
     if (wardenVideoRef.current && wardenVideoRef.current.srcObject) {
       const stream = wardenVideoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach(track => track.stop());
+      stream.getTracks().forEach(track => {
+        try { track.stop(); } catch {}
+      });
       wardenVideoRef.current.srcObject = null;
     }
 
     setIsWardenCameraOpen(false);
   };
+
+  useEffect(() => {
+    return () => {
+      stopWardenCamera();
+    };
+  }, []);
 
   const captureWardenPhoto = async (fieldId: string) => {
     if (wardenVideoRef.current) {
@@ -2095,7 +2130,11 @@ export default function AdminDashboard({
 
         ? excelTemplate
 
-        : formTemplates.find(t => t.id === selectedTemplateId);
+        : getFormTemplatesForTenant({
+            tenantSlug: typeof window !== "undefined"
+              ? (new URLSearchParams(window.location.search).get("tenant") || localStorage.getItem("lastTenantSlug"))
+              : null
+          }).find(t => t.id === selectedTemplateId) || baseFormTemplates.find(t => t.id === selectedTemplateId);
       let exportData: any[] = [];
       let filename = "hosteleaze_form_template_sample.xlsx";
 
@@ -2894,12 +2933,15 @@ export default function AdminDashboard({
       signOut(auth).catch(() => {});
 
       // ⚡ CLEAR ALL CACHES ON LOGOUT
+      const tenantKeys = getTenantCacheKeys(activeSlug);
       localStorage.removeItem("userType");
       localStorage.removeItem("firebaseUID");
-      localStorage.removeItem(CACHE_KEYS.STUDENTS);
-      localStorage.removeItem(CACHE_KEYS.HOSTELS);
-      localStorage.removeItem(CACHE_KEYS.TIMESTAMP);
-      sessionStorage.removeItem('hosteleaze_permissions_cache');
+      localStorage.removeItem(tenantKeys.STUDENTS);
+      localStorage.removeItem(tenantKeys.HOSTELS);
+      localStorage.removeItem(tenantKeys.TIMESTAMP);
+      localStorage.removeItem(tenantKeys.PERMISSIONS);
+      localStorage.removeItem(tenantKeys.PERMISSIONS_TOTAL);
+      sessionStorage.removeItem(tenantKeys.PERMISSIONS);
       router.replace(`/login?logout=success${tenantSuffix}`);
     } catch (error) {
       console.error("Logout error:", error);
@@ -4109,6 +4151,7 @@ export default function AdminDashboard({
                 userType={userType}
               />
 
+              {currentTab === "attendance" && (
               <AdminAttendanceTab
                 currentTab={currentTab}
                 attendanceViewMode={attendanceViewMode}
@@ -4180,8 +4223,10 @@ export default function AdminDashboard({
                 userType={userType}
                 onCameraAttendanceRecorded={handleCameraAttendanceRecorded}
               />
+              )}
 
-              <div className={currentTab === 'settings' ? 'block space-y-6' : 'hidden'}>
+              {currentTab === "settings" && (
+              <div className="block space-y-6">
 
                   {/* Settings Sub-Navigation */}
 
@@ -4256,7 +4301,9 @@ export default function AdminDashboard({
                   </div>
 
               </div>
+              )}
 
+              {currentTab === "wifi_sync" && (
               <AdminWifiSyncTab
                 currentTab={currentTab}
                 wifiWhitelist={wifiWhitelist}
@@ -4269,7 +4316,9 @@ export default function AdminDashboard({
                 handleUpdateSettings={handleUpdateSettings}
                 students={students}
               />
+              )}
 
+              {currentTab === "messaging" && (
               <AdminMessagingTab
                 currentTab={currentTab}
                 isWarden={isWarden}
@@ -4289,7 +4338,9 @@ export default function AdminDashboard({
                 handleDeleteNotification={handleDeleteNotification}
                 formatDateDDMMYYYY={formatDateDDMMYYYY}
               />
+              )}
 
+              {currentTab === "payments" && (
               <AdminPaymentsTab
                 currentTab={currentTab}
                 hostels={hostels}
@@ -4314,7 +4365,9 @@ export default function AdminDashboard({
                 handleManualPaymentAction={handleManualPaymentAction}
                 formatDateDDMMYYYY={formatDateDDMMYYYY}
               />
+              )}
 
+              {currentTab === "rooms" && (
               <AdminRoomsTab
                 currentTab={currentTab}
                 isWarden={isWarden}
@@ -4343,7 +4396,9 @@ export default function AdminDashboard({
                 showAttendanceStatusUntilMidnight={showAttendanceStatusUntilMidnight}
                 showFlashingBlueDot={showFlashingBlueDot}
               />
+              )}
 
+              {currentTab === "alerts" && (
               <DeanDisciplinaryAlertsConsole
                 currentTab={currentTab}
                 alertsConsoleFilter={alertsConsoleFilter}
@@ -4351,7 +4406,9 @@ export default function AdminDashboard({
                 disciplinaryAlerts={disciplinaryAlerts}
                 handleLockStudentProfile={handleLockStudentProfile}
               />
+              )}
 
+              {currentTab === "add_student" && (
               <AdminAddStudentTab
                 currentTab={currentTab}
                 setCurrentTab={setCurrentTab}
@@ -4373,6 +4430,7 @@ export default function AdminDashboard({
                 captureWardenPhoto={captureWardenPhoto}
                 validateAndProcessBiometricPhoto={validateAndProcessBiometricPhoto}
               />
+              )}
               </div>
 
             </>
@@ -4680,7 +4738,11 @@ export default function AdminDashboard({
         formBuilderVersions={formBuilderVersions}
         setShowVersionHistoryModal={setShowVersionHistoryModal}
         setShowTemplateModal={setShowTemplateModal}
-        formTemplates={formTemplates}
+        formTemplates={getFormTemplatesForTenant({
+          tenantSlug: typeof window !== "undefined"
+            ? (new URLSearchParams(window.location.search).get("tenant") || localStorage.getItem("lastTenantSlug"))
+            : null
+        })}
         selectedTemplateId={selectedTemplateId}
         setSelectedTemplateId={setSelectedTemplateId}
         filteredBiometricStudents={filteredBiometricStudents}

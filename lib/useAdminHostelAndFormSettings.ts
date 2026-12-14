@@ -3,7 +3,7 @@
 import React from "react";
 import * as XLSX from "xlsx";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
-import { CACHE_KEYS, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, getActiveTenantSlug, getTenantCacheKeys, isOgiTenantSession } from "@/lib/adminConstants";
 
 interface UseAdminHostelAndFormSettingsProps {
   showToast: (msg: string, type?: "success" | "error" | "info" | "warning") => void;
@@ -242,14 +242,15 @@ export function useAdminHostelAndFormSettings({
       setHostelsConfig(updateFn);
 
       try {
-        const cached = localStorage.getItem(CACHE_KEYS.HOSTELS);
+        const tenantKeys = getTenantCacheKeys();
+        const cached = localStorage.getItem(tenantKeys.HOSTELS);
 
         if (cached) {
           const parsed = JSON.parse(cached);
 
           if (Array.isArray(parsed)) {
             const updatedCache = parsed.map((h: any) => ((h._id === hostel._id || h._id === hostel.id || h.id === hostel._id || h.id === hostel.id) ? { ...h, ...hostel } : h));
-            localStorage.setItem(CACHE_KEYS.HOSTELS, JSON.stringify(updatedCache));
+            localStorage.setItem(tenantKeys.HOSTELS, JSON.stringify(updatedCache));
           }
         }
       } catch (cErr) {}

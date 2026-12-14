@@ -114,7 +114,28 @@ export const getActiveTenantSlug = (): string => {
   return "ogi";
 };
 
-// Strictly isolate cache to the main OGI tenant. All other tenants (e.g., opened from Boss Control) stop caching completely.
+// Strictly isolate cache keys per tenant slug so every campus gets instant 0ms caching with zero cross-tenant bleed.
+export const getTenantCacheKeys = (slugOverride?: string) => {
+  const activeSlug = normalizeTenantSlug(slugOverride) || getActiveTenantSlug();
+  if (!activeSlug || activeSlug === "ogi") {
+    return {
+      STUDENTS: CACHE_KEYS.STUDENTS,
+      HOSTELS: CACHE_KEYS.HOSTELS,
+      TIMESTAMP: CACHE_KEYS.TIMESTAMP,
+      PERMISSIONS: "hosteleaze_permissions_cache",
+      PERMISSIONS_TOTAL: "hosteleaze_permissions_total",
+    };
+  }
+  return {
+    STUDENTS: `${CACHE_KEYS.STUDENTS}_${activeSlug}`,
+    HOSTELS: `${CACHE_KEYS.HOSTELS}_${activeSlug}`,
+    TIMESTAMP: `${CACHE_KEYS.TIMESTAMP}_${activeSlug}`,
+    PERMISSIONS: `hosteleaze_permissions_cache_${activeSlug}`,
+    PERMISSIONS_TOTAL: `hosteleaze_permissions_total_${activeSlug}`,
+  };
+};
+
+// Kept for backward compatibility with existing callers
 export const isOgiTenantSession = (): boolean => {
   if (typeof window === "undefined") return true;
   return getActiveTenantSlug() === "ogi";

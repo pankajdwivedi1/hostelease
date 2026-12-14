@@ -659,15 +659,25 @@ export const mapStudentFieldProgressToSnakeCase = (data: any) => {
     return filterStudentFieldProgressForPrisma(data);
 };
 
-// ⚡ SETTINGS CACHE: 5 seconds in-memory cache to prevent duplicate round trips
+// ⚡ SETTINGS & HOSTELS CACHE: 30s/15s in-memory cache per tenant (invalidated immediately on write)
 const cachedSettingsMap = new Map<string, { data: any; expiresAt: number }>();
-const SETTINGS_CACHE_TTL = 5000;
+const SETTINGS_CACHE_TTL = 30000;
+const cachedHostelsMap = new Map<string, { data: any[]; expiresAt: number }>();
+const HOSTELS_CACHE_TTL = 15000;
 
 export const clearSettingsCache = (tenantId?: string) => {
     if (tenantId) {
         cachedSettingsMap.delete(`PRISMA_${tenantId}`);
     } else {
         cachedSettingsMap.clear();
+    }
+};
+
+export const clearHostelsCache = (tenantId?: string) => {
+    if (tenantId) {
+        cachedHostelsMap.delete(`HOSTELS_${tenantId}`);
+    } else {
+        cachedHostelsMap.clear();
     }
 };
 
@@ -694,6 +704,7 @@ const isUuidString = (str: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export const db = {
     getSource: getDbSource,
     clearSettingsCache,
+    clearHostelsCache,
     clearDbSourceCache,
     getTenantIdOrThrow,
     supabase,
@@ -796,8 +807,8 @@ export const db = {
         },
 
         update: async (updateData: any) => {
-            clearSettingsCache();
             const tenantId = await getTenantIdOrThrow();
+            clearSettingsCache(tenantId);
 
             const prismaData = { ...filterSettingsForPrisma(updateData), tenantId };
             const existing = await prisma.adminSettings.findFirst({
@@ -1818,12 +1829,17 @@ export const db = {
     hostels: {
         getAll: async () => {
             const tenantId = await getTenantIdOrThrow();
+            const cacheKey = `HOSTELS_${tenantId}`;
+            const cached = cachedHostelsMap.get(cacheKey);
+            if (cached && cached.expiresAt > Date.now()) {
+                return cached.data.map(h => ({ ...h }));
+            }
 
             const records = await prisma.hostel.findMany({
                 where: { tenantId }
             });
 
-            return records.map(h => ({
+            const mapped = records.map(h => ({
                 id: h.id,
                 _id: h.id,
                 name: h.name,
@@ -1839,6 +1855,8 @@ export const db = {
                 allowStudentNotification: h.allowStudentNotification !== false,
                 tenantId: h.tenantId
             }));
+            cachedHostelsMap.set(cacheKey, { data: mapped, expiresAt: Date.now() + HOSTELS_CACHE_TTL });
+            return mapped.map(h => ({ ...h }));
         },
 
         getById: async (id: string) => {
@@ -1920,6 +1938,7 @@ export const db = {
                 tenantId
             };
             const record = await prisma.hostel.create({ data });
+            clearHostelsCache(tenantId);
             return record;
         },
 
@@ -1938,6 +1957,7 @@ export const db = {
                 where: { id: existing.id },
                 data: prismaData
             });
+            clearHostelsCache(tenantId);
             return record;
         },
 
@@ -1952,6 +1972,7 @@ export const db = {
                 where: whereClause,
                 data: prismaData
             });
+            clearHostelsCache(tenantId);
             return { modifiedCount: res.count };
         },
 
@@ -1965,6 +1986,7 @@ export const db = {
             });
             if (existing) {
                 await prisma.hostel.delete({ where: { id: existing.id } });
+                clearHostelsCache(tenantId);
             }
             return true;
         },
@@ -1972,6 +1994,7 @@ export const db = {
         deleteMany: async (filter: any) => {
             const tenantId = await getTenantIdOrThrow();
             await prisma.hostel.deleteMany({ where: { ...filter, tenantId } });
+            clearHostelsCache(tenantId);
             return true;
         }
     },

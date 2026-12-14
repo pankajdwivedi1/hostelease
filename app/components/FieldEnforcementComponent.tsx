@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { validateErpId } from "@/lib/erpValidation";
+import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
 import { showToast, showConfirm } from "@/lib/toast";
 
 interface EnforcedField {
@@ -149,28 +150,22 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
       }
     } catch (error) {
       console.warn("Error loading available fields:", error);
-      // Fallback to default fields if fetch fails
-      setAvailableFields([
-        { fieldId: "phoneNumber", fieldLabel: "Phone Number", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "name", fieldLabel: "Full Name", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "email", fieldLabel: "Email Address", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "fatherName", fieldLabel: "Father's Name", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "fatherNumber", fieldLabel: "Father's Number", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "motherName", fieldLabel: "Mother's Name", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "motherNumber", fieldLabel: "Mother's Number", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "dob", fieldLabel: "Date of Birth", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "category", fieldLabel: "Category", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "erpInformation", fieldLabel: "ERP ID", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "collegeName", fieldLabel: "College Name", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "branch", fieldLabel: "Branch", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "year", fieldLabel: "Year", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "semester", fieldLabel: "Semester", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "section", fieldLabel: "Section", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "permanentAddress", fieldLabel: "Permanent Address", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "homeState", fieldLabel: "Home State", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "localGuardianAddress", fieldLabel: "Local Guardian Address", isEnabled: false, displayMode: "on-login" },
-        { fieldId: "localGuardianPhoneNumber", fieldLabel: "Local Guardian Phone", isEnabled: false, displayMode: "on-login" },
-      ]);
+      // Fallback to dynamic campus-default fields if fetch fails
+      const activeSlug =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("tenant") || localStorage.getItem("lastTenantSlug")
+          : null;
+      const fallbackCfg = buildDefaultFormBuilderConfig({ tenantSlug: activeSlug });
+      setAvailableFields(
+        fallbackCfg
+          .filter((f) => f.type !== "image")
+          .map((f) => ({
+            fieldId: f.id,
+            fieldLabel: f.label,
+            isEnabled: false,
+            displayMode: "on-login" as const,
+          }))
+      );
     }
   };
 

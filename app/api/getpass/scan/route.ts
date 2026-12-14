@@ -411,9 +411,10 @@ export async function POST(request: NextRequest) {
             const isShortLeave = Boolean(activeLeave && String(activeLeave.requestType || '').toLowerCase().includes('short'));
             const passType = isShortLeave ? "SHORT-LEAVE" : (activeLeave ? "HOME-LEAVE" : "GATE-PASS");
 
+            const fallbackTenantId = student.tenantId || (student as any).tenant_id || (await getCurrentTenantId());
             const gatePass = await db.gatePasses.create({
                 studentId: (student._id || student.id).toString(),
-                tenantId: student.tenantId || (student as any).tenant_id || "26739d24-0214-409b-aa81-42e628e88c2b",
+                tenantId: fallbackTenantId || undefined,
                 firebaseUID: student.firebaseUID || (student as any).firebase_uid || (student as any).firebaseUid || "",
                 studentName: student.name,
                 hostelName: student.hostelName,

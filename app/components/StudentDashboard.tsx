@@ -822,6 +822,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     const verifiedCoordsRef = useRef<{ lat: number; lng: number; accuracy: number } | null>(null); // ⚡ NEW: Pre-verified campus location cache
 
     const videoRef = useRef<HTMLVideoElement>(null);
+    const cameraStreamRef = useRef<MediaStream | null>(null);
+    const cameraCancelledRef = useRef(false);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const trackingCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const referenceDescriptorRef = useRef<number[] | null>(null);
@@ -4092,6 +4094,13 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             setAttendanceFailedReason('');
 
             // 1. Immediately open modal with "Opening camera..."
+            cameraCancelledRef.current = false;
+            if (cameraStreamRef.current) {
+                cameraStreamRef.current.getTracks().forEach((track) => {
+                    try { track.stop(); } catch {}
+                });
+                cameraStreamRef.current = null;
+            }
             setCameraActive(true);
 
             // 2. ⚡ INSTANT HARDWARE STREAM (Universal 640x480 standard, starts in < 300ms)
@@ -4139,10 +4148,25 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             // 4. Await only the camera hardware stream
             const stream = await streamPromise;
 
+            if (stream && cameraCancelledRef.current) {
+                stream.getTracks().forEach((track) => {
+                    try { track.stop(); } catch {}
+                });
+                return;
+            }
+
             // 5. ⚡ INSTANT PLAYBACK & IMMEDIATE FRAME READY
             if (stream) {
+                cameraStreamRef.current = stream;
                 let attachAttempts = 0;
                 const attachStream = () => {
+                    if (cameraCancelledRef.current) {
+                        stream.getTracks().forEach((track) => {
+                            try { track.stop(); } catch {}
+                        });
+                        cameraStreamRef.current = null;
+                        return;
+                    }
                     if (videoRef.current) {
                         videoRef.current.srcObject = stream;
                         videoRef.current.setAttribute('playsinline', 'true');
@@ -4178,11 +4202,20 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     };
 
     const stopCamera = () => {
+        cameraCancelledRef.current = true;
         livenessTrackerRef.current.reset();
         livenessFramesRef.current = 0;
+        if (cameraStreamRef.current) {
+            cameraStreamRef.current.getTracks().forEach((track) => {
+                try { track.stop(); } catch {}
+            });
+            cameraStreamRef.current = null;
+        }
         if (videoRef.current && videoRef.current.srcObject) {
             const stream = videoRef.current.srcObject as MediaStream;
-            stream.getTracks().forEach((track) => track.stop());
+            stream.getTracks().forEach((track) => {
+                try { track.stop(); } catch {}
+            });
             videoRef.current.srcObject = null;
         }
         if (detectionIntervalRef.current) {
@@ -4198,6 +4231,12 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         matchStreakRef.current = 0;
         mismatchStreakRef.current = 0;
     };
+
+    useEffect(() => {
+        return () => {
+            stopCamera();
+        };
+    }, []);
 
     const performFaceVerification = async (existingRes?: any): Promise<{
         percentage: number;

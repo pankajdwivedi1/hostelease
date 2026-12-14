@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { auth } from "@/lib/firebase";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
-import { CACHE_KEYS, CACHE_DURATION, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, CACHE_DURATION, getActiveTenantSlug, getTenantCacheKeys, isOgiTenantSession } from "@/lib/adminConstants";
 import { preloadFastImagesBatch } from "@/app/components/FastAvatar";
 
 interface UseAdminDataLoadersProps {
@@ -95,26 +95,25 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
   } = props;
   const fetchHostels = async (forceRefresh = false) => {
     try {
-      // 1. Initial fast display from cache (prevents blank/stutter on load) - OGI only
+      const targetSlug = getActiveTenantSlug();
+      const tenantKeys = getTenantCacheKeys(targetSlug);
 
-      if (isOgiTenantSession()) {
-        const cached = localStorage.getItem(CACHE_KEYS.HOSTELS);
+      // 1. Initial fast display from tenant-scoped cache (prevents blank/stutter on load for every campus)
+      const cached = localStorage.getItem(tenantKeys.HOSTELS);
 
-        if (cached) {
-          try {
-            const parsed = JSON.parse(cached);
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached);
 
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setHostels(parsed);
-              setHostelsConfig(parsed);
-            }
-          } catch (e) {
-            localStorage.removeItem(CACHE_KEYS.HOSTELS);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setHostels(parsed);
+            setHostelsConfig(parsed);
           }
+        } catch (e) {
+          localStorage.removeItem(tenantKeys.HOSTELS);
         }
       }
 
-      const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
 
       // 2. Query admin hostels first; only hit /api/hostels as fallback if primary request fails
@@ -123,7 +122,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
       try {
         const adminRes = await fetch(`/api/admin/hostels?tenant=${targetSlug}`, {
-          cache: "no-store",
+          cache: "no-cache",
           headers: { "x-user-type": userTypeHeader }
         });
         if (adminRes.ok) {
@@ -155,9 +154,9 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         setHostels(freshHostels);
         setHostelsConfig(freshHostels);
 
-        if (isOgiTenantSession() && freshHostels.length > 0) {
+        if (freshHostels.length > 0) {
           try {
-            localStorage.setItem(CACHE_KEYS.HOSTELS, JSON.stringify(freshHostels));
+            localStorage.setItem(tenantKeys.HOSTELS, JSON.stringify(freshHostels));
           } catch (e) {
             console.warn("Failed to cache hostels");
           }
@@ -180,12 +179,11 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
   const fetchStudents = async (forceRefresh = false) => {
     try {
       let hasCache = false;
+      const tenantKeys = getTenantCacheKeys();
 
-      // 1. Immediately read from cache first for instant display (OGI only)
-
-      if (!forceRefresh && isOgiTenantSession()) {
-        const cached = localStorage.getItem(CACHE_KEYS.STUDENTS);
-        const timestamp = localStorage.getItem(CACHE_KEYS.TIMESTAMP);
+      // 1. Immediately read from tenant-scoped cache first for instant display on every campus
+      if (!forceRefresh) {
+        const cached = localStorage.getItem(tenantKeys.STUDENTS);
 
         if (cached) {
           try {
@@ -201,7 +199,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
           }
         }
 
-        // ⚡ STALE-WHILE-REVALIDATE: Display from cache instantly in 0ms, but ALWAYS fetch live server database in background
+        // ⚡ STALE-WHILE-REVALIDATE: Display from cache instantly in 0ms, while fetching live server database in background
       }
 
       // If we don't have cache, show loading spinner. Otherwise, fetch in the background silently.
@@ -218,7 +216,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       url.searchParams.set("tenant", targetSlug);
 
       const response = await fetch(url.href, {
-        cache: "no-store",
+        cache: "no-cache",
         headers: { "x-user-type": userTypeHeader },
       });
       if (!response.ok) {
@@ -304,13 +302,11 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         preloadFastImagesBatch(formattedStudents.map((s: any) => s.profilePicture), 36);
         setLastUpdated(new Date());
 
-        if (isOgiTenantSession()) {
-          try {
-            localStorage.setItem(CACHE_KEYS.STUDENTS, JSON.stringify(formattedStudents));
-            localStorage.setItem(CACHE_KEYS.TIMESTAMP, Date.now().toString());
-          } catch (e) {
-            console.warn("Failed to cache students", e);
-          }
+        try {
+          localStorage.setItem(tenantKeys.STUDENTS, JSON.stringify(formattedStudents));
+          localStorage.setItem(tenantKeys.TIMESTAMP, Date.now().toString());
+        } catch (e) {
+          console.warn("Failed to cache students", e);
         }
       }
     } catch (error) {
@@ -323,6 +319,8 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
   const fetchPermissions = async (statusArg?: string, forceRefresh = false, fetchAll = false, targetHostel?: string, targetOffset = 0): Promise<boolean> => {
     const status = statusArg || filter;
     const activeHostelFilter = targetHostel !== undefined ? targetHostel : hostelFilter;
+    const targetSlug = getActiveTenantSlug();
+    const tenantKeys = getTenantCacheKeys(targetSlug);
     let hydratedCache = false;
 
     // ⚡ STALE-WHILE-REVALIDATE: Show cached initial 5 rows at 0ms while ALWAYS fetching live DB below
@@ -333,12 +331,11 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       activeHostelFilter === "all" &&
       !isWarden &&
       permissions.length === 0 &&
-      isOgiTenantSession() &&
       typeof window !== "undefined"
     ) {
       try {
-        const cached = sessionStorage.getItem("hosteleaze_permissions_cache") || localStorage.getItem("hosteleaze_permissions_cache");
-        const cachedTotal = localStorage.getItem("hosteleaze_permissions_total");
+        const cached = sessionStorage.getItem(tenantKeys.PERMISSIONS) || localStorage.getItem(tenantKeys.PERMISSIONS);
+        const cachedTotal = localStorage.getItem(tenantKeys.PERMISSIONS_TOTAL);
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -361,7 +358,6 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       const offsetQuery = !fetchAll && targetOffset > 0 ? `&offset=${targetOffset}` : '';
       const excludeInactiveQuery = status === "all" ? '&excludeInactive=true' : '';
       const url = new URL(`/api/permissions?light=true&status=${status}${limitQuery}${offsetQuery}${excludeInactiveQuery}`, window.location.origin);
-      const targetSlug = getActiveTenantSlug();
       url.searchParams.set("tenant", targetSlug);
 
       // ⚡ WARDEN FILTER: Automatically scope permissions to warden's assigned hostels
@@ -380,7 +376,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || (title === "Super Admin Dashboard" ? "superadmin" : "admin");
       const response = await fetch(url.toString(), {
-        cache: "no-store",
+        cache: "no-cache",
         credentials: "include",
         headers: { "x-user-type": userTypeHeader },
       });
@@ -397,13 +393,13 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         }
         setIsShowingAllPermissions(fetchAll);
 
-        if (isOgiTenantSession() && list.length > 0) {
+        if (list.length > 0) {
           try {
-            sessionStorage.setItem("hosteleaze_permissions_cache", JSON.stringify(list));
-            localStorage.setItem("hosteleaze_permissions_cache", JSON.stringify(list));
+            sessionStorage.setItem(tenantKeys.PERMISSIONS, JSON.stringify(list));
+            localStorage.setItem(tenantKeys.PERMISSIONS, JSON.stringify(list));
 
             if (data.total) {
-              localStorage.setItem("hosteleaze_permissions_total", String(data.total));
+              localStorage.setItem(tenantKeys.PERMISSIONS_TOTAL, String(data.total));
             }
           } catch (e) {}
         }
@@ -415,7 +411,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         // 🛡️ PRESERVE EXISTING CACHE ON NETWORK/AUTH ERROR: Do not wipe UI to empty
 
         if (permissions.length === 0 && typeof window !== "undefined") {
-          const cached = sessionStorage.getItem("hosteleaze_permissions_cache") || localStorage.getItem("hosteleaze_permissions_cache");
+          const cached = sessionStorage.getItem(tenantKeys.PERMISSIONS) || localStorage.getItem(tenantKeys.PERMISSIONS);
 
           if (cached) {
             try {
@@ -840,22 +836,21 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     }
   }, [currentTab, paymentStatusFilter, paymentSearch]);
 
-  // Load cached students list immediately on mount for zero-latency tab transitions (OGI only)
+  // Load cached students list immediately on mount for zero-latency tab transitions on every campus
 
   useEffect(() => {
-    if (isOgiTenantSession()) {
-      const cached = localStorage.getItem(CACHE_KEYS.STUDENTS);
+    const tenantKeys = getTenantCacheKeys();
+    const cached = localStorage.getItem(tenantKeys.STUDENTS);
 
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
 
-          if (parsed && parsed.length > 0) {
-            setStudents(parsed);
-          }
-        } catch (e) {
-          console.warn("Failed to load cached students on mount", e);
+        if (parsed && parsed.length > 0) {
+          setStudents(parsed);
         }
+      } catch (e) {
+        console.warn("Failed to load cached students on mount", e);
       }
     }
   }, []);
@@ -927,11 +922,9 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
                 return s;
               });
 
-              if (isOgiTenantSession()) {
-                try {
-                  localStorage.setItem(CACHE_KEYS.STUDENTS, JSON.stringify(updated));
-                } catch (e) {}
-              }
+              try {
+                localStorage.setItem(getTenantCacheKeys().STUDENTS, JSON.stringify(updated));
+              } catch (e) {}
 
               return updated;
             });

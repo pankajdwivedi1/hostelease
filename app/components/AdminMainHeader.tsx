@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CACHE_KEYS } from "@/lib/adminConstants";
+import { getTenantCacheKeys } from "@/lib/adminConstants";
 
 interface AdminMainHeaderProps {
   title?: string;
@@ -402,7 +402,7 @@ export default function AdminMainHeader({
                               if (permRes.status === 'fulfilled' && permRes.value === false) {
                                 showToast("Sync warning: Could not refresh permissions from server.", "warning");
                               } else {
-                                localStorage.removeItem(CACHE_KEYS.TIMESTAMP);
+                                localStorage.removeItem(getTenantCacheKeys().TIMESTAMP);
                                 setLastUpdated(new Date());
                                 showToast("Data synced from server!", "success");
                               }
@@ -556,7 +556,7 @@ export default function AdminMainHeader({
                                 if (permRes.status === 'fulfilled' && permRes.value === false) {
                                   showToast("Sync warning: Could not refresh permissions from server.", "warning");
                                 } else {
-                                  localStorage.removeItem(CACHE_KEYS.TIMESTAMP);
+                                  localStorage.removeItem(getTenantCacheKeys().TIMESTAMP);
                                   setLastUpdated(new Date());
                                   showToast("Data synced from server!", "success");
                                 }

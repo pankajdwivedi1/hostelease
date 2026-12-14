@@ -239,7 +239,7 @@ export default function Dashboard() {
                   localStorage.removeItem("cachedStudentData");
                   setStudentData(null);
                   setUserType(null);
-                  window.location.href = "/onboarding";
+                  window.location.href = activeTenant && activeTenant !== "default" ? `/onboarding?tenant=${encodeURIComponent(activeTenant)}` : "/onboarding";
                   setLoading(false);
                   return;
                 }
@@ -264,7 +264,7 @@ export default function Dashboard() {
                     setUserType("student");
                     setLoading(false);
                   } else {
-                    window.location.href = "/onboarding";
+                    window.location.href = activeTenant && activeTenant !== "default" ? `/onboarding?tenant=${encodeURIComponent(activeTenant)}` : "/onboarding";
                   }
                 }
               } catch (error) {

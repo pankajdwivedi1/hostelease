@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { showToast } from "@/lib/toast";
 
 interface EditStudentModalProps {
@@ -38,15 +38,38 @@ export default function EditStudentModal({
   const [isCapturingEditPhoto, setIsCapturingEditPhoto] = useState(false);
   const [isUpdatingStudent, setIsUpdatingStudent] = useState(false);
   const editVideoRef = useRef<HTMLVideoElement>(null);
+  const editStreamRef = useRef<MediaStream | null>(null);
+  const editCameraCancelledRef = useRef(false);
   const editCanvasRef = useRef<HTMLCanvasElement>(null);
 
-  const handleClose = () => {
-    if (isEditCameraOpen) {
-      if (editVideoRef.current?.srcObject) {
-        (editVideoRef.current.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
-      }
-      setIsEditCameraOpen(false);
+  const stopEditCamera = useCallback(() => {
+    editCameraCancelledRef.current = true;
+    if (editStreamRef.current) {
+      editStreamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      editStreamRef.current = null;
     }
+    if (editVideoRef.current?.srcObject) {
+      (editVideoRef.current.srcObject as MediaStream).getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      editVideoRef.current.srcObject = null;
+    }
+    setIsEditCameraOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopEditCamera();
+    }
+    return () => {
+      stopEditCamera();
+    };
+  }, [isOpen, stopEditCamera]);
+
+  const handleClose = () => {
+    stopEditCamera();
     onClose();
   };
 
@@ -71,23 +94,7 @@ export default function EditStudentModal({
 
                 <button
 
-                  onClick={() => {
-
-                    if (isEditCameraOpen) {
-
-                      if (editVideoRef.current?.srcObject) {
-
-                        (editVideoRef.current.srcObject as MediaStream).getTracks().forEach(t => t.stop());
-
-                      }
-
-                      setIsEditCameraOpen(false);
-
-                    }
-
-                    handleClose();
-
-                  }}
+                  onClick={handleClose}
 
                   className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-gray-100 flex items-center justify-center transition-colors"
 
@@ -465,17 +472,27 @@ export default function EditStudentModal({
 
                               try {
 
+                                stopEditCamera();
+                                editCameraCancelledRef.current = false;
                                 setIsEditCameraOpen(true);
 
                                 const stream = await navigator.mediaDevices.getUserMedia({ video: true });
 
+                                if (editCameraCancelledRef.current) {
+                                  stream.getTracks().forEach((t) => {
+                                    try { t.stop(); } catch {}
+                                  });
+                                  return;
+                                }
+
+                                editStreamRef.current = stream;
                                 if (editVideoRef.current) editVideoRef.current.srcObject = stream;
 
                               } catch (err) {
 
                                 alert("Camera access failed");
 
-                                setIsEditCameraOpen(false);
+                                stopEditCamera();
 
                               }
 
@@ -577,17 +594,7 @@ export default function EditStudentModal({
 
                             type="button"
 
-                            onClick={() => {
-
-                              if (editVideoRef.current?.srcObject) {
-
-                                (editVideoRef.current.srcObject as MediaStream).getTracks().forEach(t => t.stop());
-
-                              }
-
-                              setIsEditCameraOpen(false);
-
-                            }}
+                            onClick={stopEditCamera}
 
                             className="px-4 py-2 bg-white/20 backdrop-blur-md text-white rounded-full text-xs font-bold border border-white/30 hover:bg-white/30"
 
@@ -661,9 +668,7 @@ export default function EditStudentModal({
 
                                   }));
 
-                                  if (video.srcObject) (video.srcObject as MediaStream).getTracks().forEach(t => t.stop());
-
-                                  setIsEditCameraOpen(false);
+                                  stopEditCamera();
 
                                   showToast(`✅ Photo updated & verified! Sharpness: ${res.score}% (128-D Vector Ready)`, "success");
 

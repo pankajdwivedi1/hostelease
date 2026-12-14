@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
 import { createCachedResponse } from "@/lib/cacheHelper";
+import { getTenantFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -51,15 +52,22 @@ export async function GET(request: NextRequest) {
 
         const date = requestedDate || today;
 
-        // Fetch hostels for mapping and category initialization
+        // Fetch hostels and tenant info for mapping and category initialization
+        const [tenantRes, hostelsRes] = await Promise.allSettled([
+            getTenantFromRequest(),
+            db.hostels.getAll(),
+        ]);
+        const tenant = tenantRes.status === "fulfilled" ? tenantRes.value : null;
+        const isOgiTenant = tenant?.slug === "ogi" || tenant?.slug === "oist";
+
         let hostelsList: any[] = [];
-        try {
-            hostelsList = await db.hostels.getAll();
-        } catch (e: any) {
-            console.warn("[ATTENDANCE_SUMMARY] Failed to retrieve hostels list from dbAdapter:", e?.message);
+        if (hostelsRes.status === "fulfilled") {
+            hostelsList = hostelsRes.value || [];
+        } else {
+            console.warn("[ATTENDANCE_SUMMARY] Failed to retrieve hostels list from dbAdapter:", hostelsRes.reason?.message);
         }
 
-        if (!Array.isArray(hostelsList) || hostelsList.length === 0) {
+        if ((!Array.isArray(hostelsList) || hostelsList.length === 0) && isOgiTenant) {
             hostelsList = [
                 { name: "GANGOTRI HOSTEL" },
                 { name: "GAYTRI HOSTEL" },
@@ -83,11 +91,13 @@ export async function GET(request: NextRequest) {
             const exactMatch = canonicalHostelNames.find(c => c.toUpperCase() === name);
             if (exactMatch) return exactMatch;
 
-            // Priority 2: Fuzzy matching for known categories
-            if (name.includes("GUEST") || name.includes("GHB")) return "GHB HOSTEL";
-            if (name.includes("GANGOTRI")) return "GANGOTRI HOSTEL";
-            if (name.includes("GAYATRI") || name.includes("GAYTRI")) return "GAYTRI HOSTEL";
-            if (name.includes("BOYS")) return "BOYS HOSTEL";
+            // Priority 2: Legacy OGI fuzzy matching (only for OGI or when matching canonical names)
+            if (isOgiTenant) {
+                if (name.includes("GUEST") || name.includes("GHB")) return "GHB HOSTEL";
+                if (name.includes("GANGOTRI")) return "GANGOTRI HOSTEL";
+                if (name.includes("GAYATRI") || name.includes("GAYTRI")) return "GAYTRI HOSTEL";
+                if (name.includes("BOYS")) return "BOYS HOSTEL";
+            }
 
             return rawName; // Fallback to raw name if no category matches
         };

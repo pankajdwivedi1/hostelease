@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { isOgiTenantSession } from "@/lib/adminConstants";
 
 interface BulkStudentUpdateModalProps {
   isOpen: boolean;
@@ -16,6 +17,7 @@ interface BulkStudentUpdateModalProps {
   handleBulkStudentsExcelUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   handleBulkUpdateStudents: (e: React.FormEvent) => void;
   isBulkUpdating: boolean;
+  formBuilderFields?: any[];
 }
 
 export default function BulkStudentUpdateModal({
@@ -32,8 +34,41 @@ export default function BulkStudentUpdateModal({
   handleBulkStudentsExcelUpload,
   handleBulkUpdateStudents,
   isBulkUpdating,
+  formBuilderFields = [],
 }: BulkStudentUpdateModalProps) {
   if (!isOpen) return null;
+
+  const getFieldOptions = (fieldId: string, defaultOptions?: string[]) => {
+    const cfg = Array.isArray(formBuilderFields)
+      ? formBuilderFields.find((f: any) => f.id === fieldId)
+      : null;
+    if (cfg && Array.isArray(cfg.options) && cfg.options.length > 0) {
+      return cfg.options;
+    }
+    return defaultOptions;
+  };
+
+  const collegeFieldCfg = Array.isArray(formBuilderFields)
+    ? formBuilderFields.find((f: any) => f.id === "collegeName")
+    : null;
+  const studentColleges = Array.from(
+    new Set(
+      (bulkStudentsEditList || [])
+        .map((s: any) => String(s?.collegeName || "").trim())
+        .filter(Boolean)
+    )
+  );
+  const configuredCollegeOptions =
+    collegeFieldCfg && Array.isArray(collegeFieldCfg.options) && collegeFieldCfg.options.length > 0
+      ? collegeFieldCfg.options
+      : isOgiTenantSession()
+        ? ["OIST", "OCT", "OCP", "OPM", "OIPR"]
+        : [];
+  const dynamicCollegeOptions = Array.from(
+    new Set([...configuredCollegeOptions, ...studentColleges])
+  );
+  const useCollegeDropdown =
+    dynamicCollegeOptions.length > 0 && collegeFieldCfg?.type !== "text";
 
 
           const updateableFields = [
@@ -52,15 +87,15 @@ export default function BulkStudentUpdateModal({
 
             { id: "erpId", label: "ERP ID", type: "text" },
 
-            { id: "collegeName", label: "College Name", type: "text" },
+            { id: "collegeName", label: "College Name", type: useCollegeDropdown ? "select" : "text", ...(useCollegeDropdown ? { options: dynamicCollegeOptions } : {}) },
 
-            { id: "branch", label: "Branch", type: "select", options: ["CS", "AIML", "DS", "ME", "CE", "EC", "IT", "EX", "MCA", "B PHARMA", "D PHARMA", "MBA", "MTECH", "M PHARMA", "CSBS", "CYBER SECURITY"] },
+            { id: "branch", label: "Branch", type: "select", options: getFieldOptions("branch", ["CS", "AIML", "DS", "ME", "CE", "EC", "IT", "EX", "MCA", "B PHARMA", "D PHARMA", "MBA", "MTECH", "M PHARMA", "CSBS", "CYBER SECURITY"]) },
 
-            { id: "year", label: "Current Year", type: "select", options: ["1ST YEAR", "2ND YEAR", "3RD YEAR", "4TH YEAR"] },
+            { id: "year", label: "Current Year", type: "select", options: getFieldOptions("year", ["1ST YEAR", "2ND YEAR", "3RD YEAR", "4TH YEAR"]) },
 
-            { id: "semester", label: "Semester", type: "select", options: ["1ST SEM", "2ND SEM", "3RD SEM", "4TH SEM", "5TH SEM", "6TH SEM", "7TH SEM", "8TH SEM"] },
+            { id: "semester", label: "Semester", type: "select", options: getFieldOptions("semester", ["1ST SEM", "2ND SEM", "3RD SEM", "4TH SEM", "5TH SEM", "6TH SEM", "7TH SEM", "8TH SEM"]) },
 
-            { id: "section", label: "Section", type: "select", options: ["A", "B", "C", "D", "E", "F"] },
+            { id: "section", label: "Section", type: "select", options: getFieldOptions("section", ["A", "B", "C", "D", "E", "F"]) },
 
             { id: "fatherName", label: "Father's Name", type: "text" },
 
@@ -556,29 +591,39 @@ export default function BulkStudentUpdateModal({
 
                                   <td className="border-r border-slate-200 p-1 sm:p-1.5">
 
-                                    <select
+                                    {useCollegeDropdown ? (
+                                      <select
 
-                                      value={student.collegeName || ""}
+                                        value={student.collegeName || ""}
 
-                                      onChange={(e) => updateStudentField(sId, "collegeName", e.target.value)}
+                                        onChange={(e) => updateStudentField(sId, "collegeName", e.target.value)}
 
-                                      className="w-full h-7 sm:h-8 px-1 sm:px-1.5 border-0 bg-transparent text-[10px] sm:text-xs font-bold focus:bg-violet-50/50 focus:ring-1 focus:ring-violet-400 outline-none rounded cursor-pointer text-slate-800"
+                                        className="w-full h-7 sm:h-8 px-1 sm:px-1.5 border-0 bg-transparent text-[10px] sm:text-xs font-bold focus:bg-violet-50/50 focus:ring-1 focus:ring-violet-400 outline-none rounded cursor-pointer text-slate-800"
 
-                                    >
+                                      >
 
-                                      <option value="">College</option>
+                                        <option value="">College</option>
 
-                                      <option value="OIST">OIST</option>
+                                        {dynamicCollegeOptions.map((colOpt: string) => (
+                                          <option key={colOpt} value={colOpt}>{colOpt}</option>
+                                        ))}
 
-                                      <option value="OCT">OCT</option>
+                                      </select>
+                                    ) : (
+                                      <input
 
-                                      <option value="OCP">OCP</option>
+                                        type="text"
 
-                                      <option value="OPM">OPM</option>
+                                        value={student.collegeName || ""}
 
-                                      <option value="OIPR">OIPR</option>
+                                        onChange={(e) => updateStudentField(sId, "collegeName", e.target.value.toUpperCase())}
 
-                                    </select>
+                                        placeholder="College"
+
+                                        className="w-full h-7 sm:h-8 px-1 sm:px-1.5 border-0 bg-transparent text-[10px] sm:text-xs font-bold focus:bg-violet-50/50 focus:ring-1 focus:ring-violet-400 outline-none rounded text-slate-800"
+
+                                      />
+                                    )}
 
                                   </td>
 

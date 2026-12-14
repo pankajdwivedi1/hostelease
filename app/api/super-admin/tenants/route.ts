@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { allocateNextCampusCode } from "@/lib/campusCode";
+import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
 import { sanitizeCustomPricingPayload } from "@/lib/subscriptionPricing";
 import crypto from "crypto";
 import { isSuperAdminSession } from "@/lib/authSession";
@@ -196,20 +197,31 @@ export async function POST(request: NextRequest) {
         const campusCode = await allocateNextCampusCode();
         const tenantEndDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-        const newTenant = await (prisma.tenant as any).create({
-            data: {
-                id: tenantId,
-                name,
-                slug: cleanSlug,
-                campusCode,
-                adminEmail,
-                subscriptionStatus: subscriptionStatus || 'trial',
-                primaryColor: primaryColor || '#3b82f6',
-                isActive: true,
-                subscriptionEndDate: tenantEndDate,
-                logoUrl: logoUrl || logo || null
-            }
-        });
+        const [newTenant] = await prisma.$transaction([
+            (prisma.tenant as any).create({
+                data: {
+                    id: tenantId,
+                    name,
+                    slug: cleanSlug,
+                    campusCode,
+                    adminEmail,
+                    subscriptionStatus: subscriptionStatus || 'trial',
+                    primaryColor: primaryColor || '#3b82f6',
+                    isActive: true,
+                    subscriptionEndDate: tenantEndDate,
+                    logoUrl: logoUrl || logo || null
+                }
+            }),
+            prisma.adminSettings.create({
+                data: {
+                    tenantId,
+                    adminPassword: "",
+                    wardenPassword: "",
+                    getpassPassword: "",
+                    formBuilderConfig: buildDefaultFormBuilderConfig({ tenantSlug: cleanSlug }) as any,
+                }
+            })
+        ]);
 
         return NextResponse.json({
             success: true,

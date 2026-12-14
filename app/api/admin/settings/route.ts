@@ -4,13 +4,15 @@ import { createCachedResponse } from "@/lib/cacheHelper";
 import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 import { broadcastGateSettingsUpdate } from "@/lib/eventEmitter";
 import { invalidateTenantWhitelistCache } from "@/lib/wifiWhitelistCache";
+import { getTenantFromRequest } from "@/lib/tenant";
+import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
     try {
-        // ⚡ CONCURRENT EXECUTION: Run settings, platformConfig, and hostels queries in parallel
-        const [settingsRes, platformConfigRes, allHostelsRes] = await Promise.allSettled([
+        // ⚡ CONCURRENT EXECUTION: Run settings, platformConfig, hostels, and tenant metadata in parallel
+        const [settingsRes, platformConfigRes, allHostelsRes, tenantRes] = await Promise.allSettled([
             db.settings.get(),
             (async () => {
                 const { prisma } = await import("@/lib/prisma");
@@ -18,12 +20,21 @@ export async function GET(request: NextRequest) {
                     where: { id: 'boss_payment_config' }
                 });
             })(),
-            db.hostels.getAll()
+            db.hostels.getAll(),
+            getTenantFromRequest()
         ]);
 
         const settings = settingsRes.status === "fulfilled" ? settingsRes.value : null;
         const platformConfig = platformConfigRes.status === "fulfilled" ? platformConfigRes.value : null;
         const allHostels = allHostelsRes.status === "fulfilled" ? allHostelsRes.value : [];
+        const tenant = tenantRes.status === "fulfilled" ? tenantRes.value : null;
+
+        const savedFormBuilderConfig = Array.isArray(settings?.formBuilderConfig)
+            ? settings.formBuilderConfig
+            : [];
+        const effectiveFormBuilderConfig = savedFormBuilderConfig.length > 0
+            ? savedFormBuilderConfig
+            : buildDefaultFormBuilderConfig({ tenantSlug: tenant?.slug });
 
         // Only signed server sessions may see plaintext passwords (never trust client userType cookie/header)
         const session = getAuthSession(request);
@@ -48,12 +59,14 @@ export async function GET(request: NextRequest) {
 
         return createCachedResponse({
             success: true,
+            tenantSlug: tenant?.slug || null,
+            tenantName: tenant?.name || null,
             hostelAlertsMap,
             locations: settings?.hostelLocations || [],
             startTime: settings?.attendanceStartTime || "21:00",
             endTime: settings?.attendanceEndTime || "22:00",
             registrationFieldsConfig: settings?.registrationFieldsConfig || {},
-            formBuilderConfig: settings?.formBuilderConfig || [],
+            formBuilderConfig: effectiveFormBuilderConfig,
             formBuilderVersions: settings?.formBuilderVersions || [],
             universityBankDetails: settings?.universityBankDetails || {},
             hostelFeeAmount: settings?.hostelFeeAmount || 0,
@@ -203,22 +216,29 @@ export async function POST(request: NextRequest) {
 
         // Manual registration delegation rules
         const tenantId = await db.getTenantIdOrThrow();
+        let hostelRowsUpdated = false;
         if (body.allowWardenAddStudent !== undefined) {
             updateData.allowWardenAddStudent = body.allowWardenAddStudent;
             const { prisma } = await import("@/lib/prisma");
             await prisma.hostel.updateMany({ where: { tenantId }, data: { allowWardenAddStudent: body.allowWardenAddStudent } }).catch(() => {});
+            hostelRowsUpdated = true;
         }
         if (body.allowDeanAddStudent !== undefined) updateData.allowDeanAddStudent = body.allowDeanAddStudent;
         if (body.allowWardenEditProfile !== undefined) {
             updateData.allowWardenEditProfile = body.allowWardenEditProfile;
             const { prisma } = await import("@/lib/prisma");
             await prisma.hostel.updateMany({ where: { tenantId }, data: { allowWardenEditProfile: body.allowWardenEditProfile } }).catch(() => {});
+            hostelRowsUpdated = true;
         }
         if (body.allowDeanEditProfile !== undefined) updateData.allowDeanEditProfile = body.allowDeanEditProfile;
         if (body.allowWardenRemoveStudent !== undefined) {
             updateData.allowWardenRemoveStudent = body.allowWardenRemoveStudent;
             const { prisma } = await import("@/lib/prisma");
             await prisma.hostel.updateMany({ where: { tenantId }, data: { allowWardenRemoveStudent: body.allowWardenRemoveStudent } }).catch(() => {});
+            hostelRowsUpdated = true;
+        }
+        if (hostelRowsUpdated) {
+            db.clearHostelsCache(tenantId);
         }
         if (body.allowDeanRemoveStudent !== undefined) updateData.allowDeanRemoveStudent = body.allowDeanRemoveStudent;
         if (body.allowBulkStudentUpdates !== undefined) updateData.allowBulkStudentUpdates = body.allowBulkStudentUpdates;

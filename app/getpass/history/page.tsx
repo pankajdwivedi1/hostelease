@@ -65,6 +65,8 @@ export default function OutingHistoryPage() {
     });
 
     const [hostelsList, setHostelsList] = useState<any[]>([]);
+    const [configuredColleges, setConfiguredColleges] = useState<string[]>([]);
+    const [configuredSemesters, setConfiguredSemesters] = useState<string[]>([]);
     const [mounted, setMounted] = useState(false);
 
     // Profile Modal State
@@ -140,8 +142,13 @@ export default function OutingHistoryPage() {
         setDraggedColumnId(null);
     };
 
-    const colleges = ["OIST", "OCT", "OCP", "OPM", "OIPR"];
-    const semesters = ["1ST SEM", "2ND SEM", "3RD SEM", "4TH SEM", "5TH SEM", "6TH SEM", "7TH SEM", "8TH SEM"];
+    const recordColleges = Array.from(
+        new Set(records.map((r: any) => String(r?.collegeName || "").trim()).filter(Boolean))
+    );
+    const colleges = Array.from(new Set([...configuredColleges, ...recordColleges]));
+    const semesters = configuredSemesters.length > 0
+        ? configuredSemesters
+        : ["1ST SEM", "2ND SEM", "3RD SEM", "4TH SEM", "5TH SEM", "6TH SEM", "7TH SEM", "8TH SEM"];
 
     const formatDateDDMMYYYY = (dateVal: any) => {
         if (!dateVal) return "--:--";
@@ -205,18 +212,36 @@ export default function OutingHistoryPage() {
 
     useEffect(() => {
         setMounted(true);
-        const fetchHostelsList = async () => {
+        const fetchHostelsAndSettings = async () => {
             try {
-                const res = await fetch("/api/admin/hostels");
-                const data = await res.json();
-                if (data.success) {
+                const [hostelsRes, settingsRes] = await Promise.all([
+                    fetch("/api/admin/hostels"),
+                    fetch("/api/admin/settings")
+                ]);
+                const data = await hostelsRes.json().catch(() => null);
+                if (data?.success) {
                     setHostelsList(data.hostels || []);
                 }
+                const settingsData = await settingsRes.json().catch(() => null);
+                if (settingsData?.success) {
+                    const slug = String(settingsData.tenantSlug || "").toLowerCase();
+                    const cfg = Array.isArray(settingsData.formBuilderConfig) ? settingsData.formBuilderConfig : [];
+                    const colField = cfg.find((f: any) => f.id === "collegeName");
+                    if (colField && Array.isArray(colField.options) && colField.options.length > 0) {
+                        setConfiguredColleges(colField.options);
+                    } else if (slug === "ogi" || slug === "oist") {
+                        setConfiguredColleges(["OIST", "OCT", "OCP", "OPM", "OIPR"]);
+                    }
+                    const semField = cfg.find((f: any) => f.id === "semester");
+                    if (semField && Array.isArray(semField.options) && semField.options.length > 0) {
+                        setConfiguredSemesters(semField.options);
+                    }
+                }
             } catch (error) {
-                console.error("Error fetching hostels:", error);
+                console.error("Error fetching hostels/settings:", error);
             }
         };
-        fetchHostelsList();
+        fetchHostelsAndSettings();
     }, []);
 
     const fetchHistory = useCallback(async (pageNo = 1) => {

@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import * as XLSX from "xlsx";
 import { showConfirm, showPrompt } from "@/lib/toast";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
-import { CACHE_KEYS, getActiveTenantSlug, isOgiTenantSession } from "@/lib/adminConstants";
+import { CACHE_KEYS, getActiveTenantSlug, getTenantCacheKeys, isOgiTenantSession } from "@/lib/adminConstants";
 
 interface UseAdminPaymentsAndLocationsProps {
   showToast: (msg: string, type?: "success" | "error" | "info" | "warning") => void;
@@ -437,7 +437,7 @@ export function useAdminPaymentsAndLocations({
 
         try {
           const fresh = hostels.map(h => ((h._id === hostelId || h.id === hostelId) ? { ...h, attendanceMode: mode } : h));
-          localStorage.setItem(CACHE_KEYS.HOSTELS, JSON.stringify(fresh));
+          localStorage.setItem(getTenantCacheKeys().HOSTELS, JSON.stringify(fresh));
         } catch (e) {}
       }
     } catch (e) {

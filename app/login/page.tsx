@@ -189,6 +189,7 @@ function LoginForm() {
           sessionStorage.removeItem("hosteleaze_permissions_cache");
           localStorage.removeItem("hosteleaze_cache_timestamp");
           localStorage.removeItem("cached_gate_settings_v2");
+          localStorage.removeItem("cachedFormBuilderConfig");
           localStorage.removeItem("lastTenantName");
           localStorage.removeItem("lastTenantLogo");
         }
@@ -828,7 +829,7 @@ function LoginForm() {
         localStorage.setItem("studentEmail", cleanEmail);
       }
 
-      router.replace("/onboarding");
+      router.replace(`/onboarding${getTenantQuery()}`);
 
       return;
     }

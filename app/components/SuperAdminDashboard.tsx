@@ -779,15 +779,15 @@ export default function SuperAdminDashboard() {
 
     const [invoiceScreenshotUrl, setInvoiceScreenshotUrl] = useState<string>("");
 
-    const [invoiceCollegeAddress, setInvoiceCollegeAddress] = useState<string>("Oriental Campus, Raisen Road, Bhopal, MP - 462021");
+    const [invoiceCollegeAddress, setInvoiceCollegeAddress] = useState<string>("");
 
-    const [invoiceCollegeEmail, setInvoiceCollegeEmail] = useState<string>("pankajdwivedi81@gmail.com");
+    const [invoiceCollegeEmail, setInvoiceCollegeEmail] = useState<string>("");
 
-    const [invoiceCollegePhone, setInvoiceCollegePhone] = useState<string>("+91 9981414729 / 0755-2529015");
+    const [invoiceCollegePhone, setInvoiceCollegePhone] = useState<string>("");
 
-    const [invoiceCollegeCoordinator, setInvoiceCollegeCoordinator] = useState<string>("Dr Pankaj Dwivedi");
+    const [invoiceCollegeCoordinator, setInvoiceCollegeCoordinator] = useState<string>("");
 
-    const [invoiceCollegeCoordinatorPhone, setInvoiceCollegeCoordinatorPhone] = useState<string>("7974704918");
+    const [invoiceCollegeCoordinatorPhone, setInvoiceCollegeCoordinatorPhone] = useState<string>("");
 
     const [invoiceCollegeGstin, setInvoiceCollegeGstin] = useState<string>("");
 
@@ -863,9 +863,9 @@ export default function SuperAdminDashboard() {
 
             setInvoiceCollegePhone((firstT as any).phone || (isOgi ? "+91 9981414729 / 0755-2529015" : ""));
 
-            setInvoiceCollegeCoordinator((firstT as any).contactName || "Dr Pankaj Dwivedi");
+            setInvoiceCollegeCoordinator((firstT as any).contactName || (isOgi ? "Dr Pankaj Dwivedi" : ""));
 
-            setInvoiceCollegeCoordinatorPhone((firstT as any).contactPhone || "7974704918");
+            setInvoiceCollegeCoordinatorPhone((firstT as any).contactPhone || (isOgi ? "7974704918" : ""));
 
             setInvoiceCollegeGstin((firstT as any).gstin || "");
 
@@ -877,15 +877,15 @@ export default function SuperAdminDashboard() {
 
             setInvoiceStudentCount("500");
 
-            setInvoiceCollegeAddress("Oriental Campus, Raisen Road, Bhopal, MP - 462021");
+            setInvoiceCollegeAddress("");
 
-            setInvoiceCollegeEmail("pankajdwivedi81@gmail.com");
+            setInvoiceCollegeEmail("");
 
-            setInvoiceCollegePhone("+91 9981414729 / 0755-2529015");
+            setInvoiceCollegePhone("");
 
-            setInvoiceCollegeCoordinator("Dr Pankaj Dwivedi");
+            setInvoiceCollegeCoordinator("");
 
-            setInvoiceCollegeCoordinatorPhone("7974704918");
+            setInvoiceCollegeCoordinatorPhone("");
 
             setInvoiceCollegeGstin("");
 

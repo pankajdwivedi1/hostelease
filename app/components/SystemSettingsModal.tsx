@@ -2,7 +2,7 @@
 
 import React, { useState, startTransition } from "react";
 import { showToast, showConfirm, showPrompt } from "@/lib/toast";
-import { formTemplates as defaultFormTemplates } from "@/lib/formTemplates";
+import { getFormTemplatesForTenant } from "@/lib/formTemplates";
 import SystemSettingsAuditTab from "./SystemSettingsAuditTab";
 import dynamic from "next/dynamic";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
@@ -25,7 +25,11 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
     onClose,
     title = "Super Admin Dashboard",
     showRemoveButton = false,
-    formTemplates = defaultFormTemplates,
+    formTemplates = getFormTemplatesForTenant({
+      tenantSlug: typeof window !== "undefined"
+        ? (new URLSearchParams(window.location.search).get("tenant") || localStorage.getItem("lastTenantSlug"))
+        : null
+    }),
     selectedTemplateId = "college",
     setSelectedTemplateId = () => {},
     filteredBiometricStudents = [],

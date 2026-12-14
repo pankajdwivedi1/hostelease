@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyMSG91_WidgetOTP } from "@/lib/msg91";
 import { deleteOtpEntry, getOtpEntry } from "@/lib/otpCache";
 import { allocateNextCampusCode } from "@/lib/campusCode";
+import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
 import { prisma } from "@/lib/prisma";
 import crypto from "crypto";
 
@@ -105,6 +106,7 @@ export async function POST(request: NextRequest) {
                     adminPassword: chosenAdminPassword,
                     wardenPassword: "",
                     getpassPassword: "",
+                    formBuilderConfig: buildDefaultFormBuilderConfig({ tenantSlug: cleanSlug }) as any,
                     universityBankDetails: bankDetails as any
                 }
             })

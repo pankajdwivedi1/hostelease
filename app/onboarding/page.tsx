@@ -10,6 +10,29 @@ import { useRef } from "react";
 import * as faceMatching from "@/lib/faceMatching";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 import { saveBiometricDescriptor } from "@/lib/biometricVault";
+import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
+
+const resolveClientTenantSlug = (): string => {
+  if (typeof window === "undefined") return "";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlTenant = params.get("tenant")?.trim().toLowerCase();
+    if (urlTenant && urlTenant !== "default") {
+      localStorage.setItem("lastTenantSlug", urlTenant);
+      document.cookie = `tenant-slug=${urlTenant}; path=/; max-age=${60 * 60 * 24 * 180}; SameSite=Lax`;
+      return urlTenant;
+    }
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
+    const cookieTenant = cookieMatch ? decodeURIComponent(cookieMatch[1]).trim().toLowerCase() : "";
+    if (cookieTenant && cookieTenant !== "default") return cookieTenant;
+    const stored = (localStorage.getItem("lastTenantSlug") || "").trim().toLowerCase();
+    if (stored && stored !== "default") return stored;
+  } catch {}
+  return "";
+};
+
+const getTenantFormCacheKey = (slug: string) =>
+  `cachedFormBuilderConfig_${slug || "default"}`;
 
 // Global flag to track if warmup is done so we don't do it twice
 let globalIsAIWarmedUp = false;
@@ -72,6 +95,7 @@ const getDefaultUndertakingText = () => {
 export default function OnboardingPage() {
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -109,6 +133,8 @@ export default function OnboardingPage() {
   const [agreeUndertaking, setAgreeUndertaking] = useState(true);
   const [currentStep, setCurrentStep] = useState(0); // Multi-step wizard step index
   const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
+  const [tenantSlug, setTenantSlug] = useState<string>("");
+  const [tenantDisplayName, setTenantDisplayName] = useState<string>("");
 
 
 
@@ -116,18 +142,22 @@ export default function OnboardingPage() {
     // ⚡ Pre-warm SSD Face AI models in the background immediately on page load
     loadAIModels().catch(() => {});
 
-    // ⚡ Safe LocalStorage Hydration
-    const cached = localStorage.getItem('cachedFormBuilderConfig');
-    if (cached) {
-      try {
+    const activeSlug = resolveClientTenantSlug();
+    if (activeSlug) setTenantSlug(activeSlug);
+
+    // ⚡ Safe Tenant-Scoped LocalStorage Hydration (prevents cross-campus form bleed)
+    try {
+      localStorage.removeItem('cachedFormBuilderConfig');
+      const cached = localStorage.getItem(getTenantFormCacheKey(activeSlug));
+      if (cached) {
         const parsed = JSON.parse(cached);
-        if (parsed && parsed.length > 0) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           setFormBuilderConfig(parsed);
           setLoadingProgress(100);
         }
-      } catch (e) {
-        console.error("Cache read error", e);
       }
+    } catch (e) {
+      console.error("Cache read error", e);
     }
   }, []);
 
@@ -195,11 +225,17 @@ export default function OnboardingPage() {
 
   // Fetch hostels from API
   useEffect(() => {
+    const activeSlug = resolveClientTenantSlug();
+    const withTenantParam = (path: string) => {
+      const url = new URL(path, window.location.origin);
+      if (activeSlug) url.searchParams.set("tenant", activeSlug);
+      return url.href;
+    };
+
     const fetchHostels = async () => {
       try {
         setHostelsLoading(true);
-        const url = new URL("/api/hostels", window.location.origin);
-        const response = await fetch(url.href);
+        const response = await fetch(withTenantParam("/api/hostels"), { cache: "no-store" });
 
         if (!response.ok) {
           throw new Error(`API error: ${response.status}`);
@@ -220,25 +256,37 @@ export default function OnboardingPage() {
 
     const fetchConfig = async () => {
       try {
-        const url = new URL("/api/admin/settings", window.location.origin);
-        const response = await fetch(url.href);
+        const response = await fetch(withTenantParam("/api/admin/settings"), { cache: "no-cache" });
 
         if (!response.ok) {
           throw new Error(`API error: ${response.status}`);
         }
 
         const data = await response.json();
+        const resolvedSlug = (data.tenantSlug || activeSlug || "").toLowerCase();
+        if (resolvedSlug) setTenantSlug(resolvedSlug);
+        if (data.tenantName) setTenantDisplayName(data.tenantName);
+
         if (data.success) {
           setFormConfig(data.registrationFieldsConfig || {});
-          if (data.formBuilderConfig && data.formBuilderConfig.length > 0) {
-            setTempConfig(data.formBuilderConfig);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('cachedFormBuilderConfig', JSON.stringify(data.formBuilderConfig));
-            }
-          }
+        }
+
+        const resolvedConfig =
+          Array.isArray(data.formBuilderConfig) && data.formBuilderConfig.length > 0
+            ? data.formBuilderConfig
+            : buildDefaultFormBuilderConfig({ tenantSlug: resolvedSlug });
+
+        setTempConfig(resolvedConfig);
+        // Also sync live config immediately if form was already hydrated from cache
+        setFormBuilderConfig((prev) => (prev.length > 0 ? resolvedConfig : prev));
+        if (typeof window !== 'undefined' && Array.isArray(data.formBuilderConfig) && data.formBuilderConfig.length > 0) {
+          localStorage.setItem(getTenantFormCacheKey(resolvedSlug), JSON.stringify(resolvedConfig));
         }
       } catch (error) {
         console.error("Error fetching form config:", error);
+        // Never leave the student stuck at 98% if settings fetch fails
+        const fallbackConfig = buildDefaultFormBuilderConfig({ tenantSlug: activeSlug });
+        setTempConfig(fallbackConfig);
       }
     };
 
@@ -289,7 +337,9 @@ export default function OnboardingPage() {
             }));
           }
           try {
-            const response = await fetch(`/api/students?email=${encodeURIComponent(activeEmail)}`);
+            const activeSlug = resolveClientTenantSlug();
+            const tenantParam = activeSlug ? `&tenant=${encodeURIComponent(activeSlug)}` : "";
+            const response = await fetch(`/api/students?email=${encodeURIComponent(activeEmail)}${tenantParam}`);
             const data = await response.json();
             if (data.student) {
               const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -301,7 +351,7 @@ export default function OnboardingPage() {
                 localStorage.setItem("userType", "student");
                 localStorage.setItem("cachedStudentData", JSON.stringify(data.student));
                 document.cookie = "userType=student; path=/; max-age=2592000; SameSite=Lax";
-                window.location.href = "/";
+                window.location.href = activeSlug ? `/?tenant=${encodeURIComponent(activeSlug)}` : "/";
                 return;
               }
 
@@ -471,7 +521,10 @@ export default function OnboardingPage() {
           // STRICT: Validate Select Options (Force user to pick valid option if current data is invalid/legacy)
           if (field.type === 'select') {
             if (field.id === 'hostelName') {
-              const isValidHostel = hostels.some(h => h.name.toUpperCase() === value.toUpperCase());
+              const fallbackOptions = field.options && field.options.length > 0 ? field.options : ["BOYS HOSTEL", "GIRLS HOSTEL"];
+              const isValidHostel = hostels.length > 0
+                ? hostels.some(h => h.name.toUpperCase() === value.toUpperCase())
+                : fallbackOptions.some((opt: string) => opt.toUpperCase() === value.toUpperCase());
               if (!isValidHostel) {
                 newErrors[field.id] = `Please select a valid ${field.label}`;
               }
@@ -495,8 +548,12 @@ export default function OnboardingPage() {
   };
 
   const handleBack = async () => {
+    stopCamera();
+    const activeSlug = tenantSlug || resolveClientTenantSlug();
+    const loginPath = activeSlug ? `/login?tenant=${encodeURIComponent(activeSlug)}` : "/login";
+
     if (isExistingStudent) {
-      router.push("/");
+      router.push(activeSlug ? `/?tenant=${encodeURIComponent(activeSlug)}` : "/");
       return;
     }
 
@@ -512,10 +569,11 @@ export default function OnboardingPage() {
         console.warn("Firebase sign out error:", e);
       }
       localStorage.clear();
-      router.push("/login");
+      if (activeSlug) localStorage.setItem("lastTenantSlug", activeSlug);
+      router.push(loginPath);
     } catch (error) {
       console.error("Error signing out:", error);
-      router.push("/login");
+      router.push(loginPath);
     }
   };
 
@@ -540,6 +598,15 @@ export default function OnboardingPage() {
       return;
     }
 
+    const resolvedPhoneNumber =
+      formData.phoneNumber ||
+      formData.phone ||
+      formData.mobile ||
+      formData.contact ||
+      formData.fatherNumber ||
+      formData.motherNumber ||
+      "";
+
     try {
       setLoading(true);
       setErrors({});
@@ -549,7 +616,7 @@ export default function OnboardingPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
-          phoneNumber: formData.phoneNumber,
+          phoneNumber: resolvedPhoneNumber,
           firebaseUID: user?.uid,
           email: user?.email
         }),
@@ -594,10 +661,19 @@ export default function OnboardingPage() {
       setOtpLoading(true);
       setOtpError("");
 
+      const resolvedPhoneNumber =
+        formData.phoneNumber ||
+        formData.phone ||
+        formData.mobile ||
+        formData.contact ||
+        formData.fatherNumber ||
+        formData.motherNumber ||
+        "";
+
       const verifyRes = await fetch("/api/auth/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phoneNumber: formData.phoneNumber, otp }),
+        body: JSON.stringify({ phoneNumber: resolvedPhoneNumber, otp }),
       });
 
       const verifyData = await verifyRes.json();
@@ -643,9 +719,19 @@ export default function OnboardingPage() {
         }
       }
       const resolvedName = formData.name || formData.fullName || formData.studentName || "";
+      const resolvedPhoneNumber =
+        formData.phoneNumber ||
+        formData.phone ||
+        formData.mobile ||
+        formData.contact ||
+        formData.fatherNumber ||
+        formData.motherNumber ||
+        "";
       const resolvedFirebaseUID = user?.uid || (typeof window !== 'undefined' ? localStorage.getItem("firebaseUID") : null) || `uid_${Date.now()}`;
+      const activeSlug = tenantSlug || resolveClientTenantSlug();
+      const studentsEndpoint = activeSlug ? `/api/students?tenant=${encodeURIComponent(activeSlug)}` : "/api/students";
 
-      const response = await fetch("/api/students", {
+      const response = await fetch(studentsEndpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -656,7 +742,7 @@ export default function OnboardingPage() {
           supabase_id: user?.source === 'supabase' ? user.uid : undefined,
           name: resolvedName,
           email: resolvedEmail,
-          phoneNumber: formData.phoneNumber,
+          phoneNumber: resolvedPhoneNumber,
           erpInformation: formData.erpInformation,
           hostelName: formData.hostelName,
           joiningDate: formData.joiningDate,
@@ -732,7 +818,8 @@ export default function OnboardingPage() {
       }
       setTimeout(() => {
         localStorage.setItem("userType", "student");
-        window.location.href = "/"; // Force hard redirect
+        const activeSlug = tenantSlug || resolveClientTenantSlug();
+        window.location.href = activeSlug ? `/?tenant=${encodeURIComponent(activeSlug)}` : "/"; // Force hard redirect
       }, 1500);
 
     } catch (error: any) {
@@ -764,6 +851,14 @@ export default function OnboardingPage() {
 
       setIsCameraStarting(true);
 
+      // Ensure any previous stream is closed before opening a new one
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => {
+          try { track.stop(); } catch {}
+        });
+        streamRef.current = null;
+      }
+
       // 1. Get camera permission and stream with adaptive hardware fallback
       let stream: MediaStream | null = null;
       try {
@@ -777,6 +872,8 @@ export default function OnboardingPage() {
         });
       }
 
+      streamRef.current = stream;
+
       // 2. Open camera UI instantly
       setIsCameraOpen(true);
       setIsCameraStarting(false);
@@ -784,13 +881,13 @@ export default function OnboardingPage() {
       
       // 3. Attach stream to the newly rendered video tag immediately
       requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
+        if (videoRef.current && streamRef.current) {
+          videoRef.current.srcObject = streamRef.current;
         }
       });
       setTimeout(() => {
-        if (videoRef.current && !videoRef.current.srcObject) {
-          videoRef.current.srcObject = stream;
+        if (videoRef.current && !videoRef.current.srcObject && streamRef.current) {
+          videoRef.current.srcObject = streamRef.current;
         }
       }, 50);
 
@@ -798,6 +895,12 @@ export default function OnboardingPage() {
       loadAIModels().catch(console.error);
     } catch (err: any) {
       console.error("Error accessing camera:", err);
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => {
+          try { track.stop(); } catch {}
+        });
+        streamRef.current = null;
+      }
       setIsCameraOpen(false);
       setIsCameraStarting(false);
       if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
@@ -809,20 +912,38 @@ export default function OnboardingPage() {
   };
 
   const stopCamera = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach((track) => track.stop());
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => {
+        try { track.stop(); } catch {}
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      const videoStream = videoRef.current.srcObject as MediaStream | null;
+      if (videoStream) {
+        videoStream.getTracks().forEach((track) => {
+          try { track.stop(); } catch {}
+        });
+      }
       videoRef.current.srcObject = null;
     }
+    setProcessingImage(null);
     setIsCameraOpen(false);
     setIsFaceInFrame(false);
   };
+
+  // Ensure camera hardware tracks are always released if user leaves the page
+  useEffect(() => {
+    return () => {
+      stopCamera();
+    };
+  }, []);
 
   // ⚡ LIVE FACE GUARD: Check for face continuously when camera is open
   useEffect(() => {
     let interval: NodeJS.Timeout;
 
-    if (isCameraOpen && videoRef.current) {
+    if (isCameraOpen && videoRef.current && !processingImage) {
       let isDetecting = false; // Prevent overlapping heavy AI inferences
 
       interval = setInterval(async () => {
@@ -873,7 +994,7 @@ export default function OnboardingPage() {
     }
 
     return () => clearInterval(interval);
-  }, [isCameraOpen]);
+  }, [isCameraOpen, processingImage]);
 
   const validateAndProcessBiometricPhoto = async (
     canvasOrImg: HTMLCanvasElement | HTMLImageElement
@@ -1209,7 +1330,9 @@ export default function OnboardingPage() {
     if (fieldId === "erpInformation" && val.length < 3) return;
 
     try {
-      const res = await fetch(`/api/students?checkValue=${encodeURIComponent(val)}&checkField=${checkField}`);
+      const activeSlug = tenantSlug || resolveClientTenantSlug();
+      const tenantParam = activeSlug ? `&tenant=${encodeURIComponent(activeSlug)}` : "";
+      const res = await fetch(`/api/students?checkValue=${encodeURIComponent(val)}&checkField=${checkField}${tenantParam}`);
       const data = await res.json();
       if (res.ok && data.exists) {
         setDuplicateWarnings(prev => ({
@@ -1285,7 +1408,7 @@ export default function OnboardingPage() {
               <span>Back</span>
             </button>
             <div className={`text-center pt-8 sm:pt-0 ${isCameraOpen ? "hidden md:block" : ""}`}>
-              <h1 className="text-base font-semibold text-foreground">Welcome to Hosteleaze</h1>
+              <h1 className="text-base font-semibold text-foreground">Welcome to {tenantDisplayName || "Hosteleaze"}</h1>
               <p className="mt-2 text-sm text-secondary">Please fill in your details to get started</p>
               {isProfileLocked && (
                 <div className="mt-4 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-3">
@@ -1474,17 +1597,17 @@ export default function OnboardingPage() {
                               </div>
                             </div>
 
-                            {processingImage ? (
+                            <video
+                              ref={videoRef}
+                              autoPlay
+                              playsInline
+                              muted
+                              className={`w-full h-full object-cover ${processingImage ? 'hidden' : ''}`}
+                            />
+                            {processingImage && (
                               <img
                                 src={processingImage}
                                 alt="Captured photo being verified"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <video
-                                ref={videoRef}
-                                autoPlay
-                                playsInline
                                 className="w-full h-full object-cover"
                               />
                             )}
@@ -1579,9 +1702,12 @@ export default function OnboardingPage() {
                     >
                       <option value="">SELECT {field.label.toUpperCase()}</option>
                       {field.id === "hostelName" ? (
-                        hostels.map((hostel: any) => (
-                          <option key={hostel._id} value={hostel.name.toUpperCase()}>
-                            {hostel.name.toUpperCase()}
+                        (hostels.length > 0
+                          ? hostels.map((hostel: any) => hostel.name)
+                          : (field.options && field.options.length > 0 ? field.options : ["BOYS HOSTEL", "GIRLS HOSTEL"])
+                        ).map((hostelOption: string) => (
+                          <option key={hostelOption} value={String(hostelOption).toUpperCase()}>
+                            {String(hostelOption).toUpperCase()}
                           </option>
                         ))
                       ) : (
@@ -1797,7 +1923,7 @@ export default function OnboardingPage() {
           <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-300">
             <div className="bg-blue-600 p-6 text-center">
               <h2 className="text-2xl font-black text-white tracking-widest uppercase">Verify Mobile</h2>
-              <p className="text-blue-100 text-sm mt-2 font-medium">OTP sent to {formData.phoneNumber}</p>
+              <p className="text-blue-100 text-sm mt-2 font-medium">OTP sent to {formData.phoneNumber || formData.phone || formData.mobile || formData.fatherNumber || formData.motherNumber || "your mobile"}</p>
             </div>
             
             <form onSubmit={handleVerifyOtp} className="p-6 md:p-8 space-y-6">

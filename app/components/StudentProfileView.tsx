@@ -169,7 +169,7 @@ export default function StudentProfileView({
                                         <div className="mt-1.5 sm:mt-2.5 pt-0.5 flex items-center justify-between gap-1 sm:gap-2 overflow-x-auto no-scrollbar text-slate-700">
                                             <div className="flex items-center gap-1 min-w-0">
                                                 <span className="text-[8px]">🏢</span>
-                                                <span className="text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap text-slate-800">{studentProfile.hostelName || "BOYS HOSTEL"}</span>
+                                                <span className="text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap text-slate-800">{studentProfile.hostelName || "Not Assigned"}</span>
                                             </div>
                                             <span className="text-slate-300 text-[9px]">|</span>
                                             <div className="flex items-center gap-1 min-w-0">
@@ -179,12 +179,16 @@ export default function StudentProfileView({
                                             <span className="text-slate-300 text-[9px]">|</span>
                                             <div className="flex items-center gap-1 min-w-0">
                                                 <span className="text-[8px]">🎓</span>
-                                                <span className="text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap text-slate-800">{studentProfile.collegeName || "OIST"}</span>
+                                                <span className="text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap text-slate-800">{studentProfile.collegeName || "Campus"}</span>
                                             </div>
                                             <span className="text-slate-300 text-[9px]">|</span>
                                             <div className="flex items-center gap-1 min-w-0">
                                                 <span className="text-[8px]">📚</span>
-                                                <span className="text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap text-slate-800">{studentProfile.branch || "CS"} ({studentProfile.semester || "4TH SEM"})</span>
+                                                <span className="text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap text-slate-800">
+                                                    {studentProfile.branch
+                                                        ? `${studentProfile.branch}${studentProfile.semester ? ` (${studentProfile.semester})` : ""}`
+                                                        : (studentProfile.year || studentProfile.semester || "Student")}
+                                                </span>
                                             </div>
                                         </div>
 

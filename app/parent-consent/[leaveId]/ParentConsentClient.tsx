@@ -98,6 +98,7 @@ export default function ParentConsentClient({
     const [errorMessage, setErrorMessage] = useState("");
     const [videoUrl, setVideoUrl] = useState<string | null>(null);
     const [stream, setStream] = useState<MediaStream | null>(null);
+    const streamRef = useRef<MediaStream | null>(null);
     const [isMobile, setIsMobile] = useState(false);
     const [previewAspectRatio, setPreviewAspectRatio] = useState<number | null>(null);
     const [reviewAspectRatio, setReviewAspectRatio] = useState<number | null>(null);
@@ -137,8 +138,16 @@ export default function ParentConsentClient({
     useEffect(() => {
         setIsMobile(isMobileDevice());
         return () => {
+            if (streamRef.current) {
+                streamRef.current.getTracks().forEach(track => {
+                    try { track.stop(); } catch {}
+                });
+                streamRef.current = null;
+            }
             if (stream) {
-                stream.getTracks().forEach(track => track.stop());
+                stream.getTracks().forEach(track => {
+                    try { track.stop(); } catch {}
+                });
             }
             if (timerRef.current) {
                 clearInterval(timerRef.current);
@@ -174,6 +183,10 @@ export default function ParentConsentClient({
     const startCamera = async (): Promise<MediaStream | null> => {
         try {
             setErrorMessage("");
+            if (streamRef.current) {
+                streamRef.current.getTracks().forEach(track => track.stop());
+                streamRef.current = null;
+            }
             if (stream) {
                 stream.getTracks().forEach(track => track.stop());
             }
@@ -207,6 +220,7 @@ export default function ParentConsentClient({
                 }
             }
 
+            streamRef.current = mediaStream;
             setStream(mediaStream);
             if (videoPreviewRef.current) {
                 videoPreviewRef.current.srcObject = mediaStream;
@@ -247,7 +261,13 @@ export default function ParentConsentClient({
         if (currentStream.getAudioTracks().length === 0) {
             try {
                 const freshCombined = await navigator.mediaDevices.getUserMedia(getCameraConstraints(isMobileDevice()));
+                if (currentStream && currentStream !== freshCombined) {
+                    currentStream.getTracks().forEach(track => {
+                        try { track.stop(); } catch {}
+                    });
+                }
                 currentStream = freshCombined;
+                streamRef.current = freshCombined;
                 setStream(freshCombined);
             } catch (e) {
                 console.warn("Could not re-acquire combined video+audio stream:", e);
@@ -370,10 +390,18 @@ export default function ParentConsentClient({
                 setRecordingState("review");
                 
                 // Stop camera preview so camera indicator turns off
-                if (stream) {
-                    stream.getTracks().forEach(track => track.stop());
-                    setStream(null);
+                if (streamRef.current) {
+                    streamRef.current.getTracks().forEach(track => {
+                        try { track.stop(); } catch {}
+                    });
+                    streamRef.current = null;
                 }
+                if (currentStream) {
+                    currentStream.getTracks().forEach(track => {
+                        try { track.stop(); } catch {}
+                    });
+                }
+                setStream(null);
             };
 
             mediaRecorderRef.current = mediaRecorder;
@@ -416,8 +444,16 @@ export default function ParentConsentClient({
             audioContextRef.current = null;
         }
         setLiveAudioLevel(0);
+        if (streamRef.current) {
+            streamRef.current.getTracks().forEach(track => {
+                try { track.stop(); } catch {}
+            });
+            streamRef.current = null;
+        }
         if (stream) {
-            stream.getTracks().forEach(track => track.stop());
+            stream.getTracks().forEach(track => {
+                try { track.stop(); } catch {}
+            });
             setStream(null);
         }
         setRecordingState("idle");

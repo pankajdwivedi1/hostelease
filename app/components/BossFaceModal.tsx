@@ -127,9 +127,9 @@ export default function BossFaceModal({ isOpen, mode, onClose, onSuccess }: Boss
                     return;
                 }
 
+                stopCamera();
                 setSuccessMessage("✅ Welcome, Boss! Biometrics Verified.");
                 setTimeout(() => {
-                    stopCamera();
                     onSuccess();
                 }, 800);
 
@@ -150,9 +150,9 @@ export default function BossFaceModal({ isOpen, mode, onClose, onSuccess }: Boss
                     return;
                 }
 
+                stopCamera();
                 setSuccessMessage("✅ Boss Face ID Enrolled Successfully!");
                 setTimeout(() => {
-                    stopCamera();
                     onSuccess();
                 }, 1000);
             }

@@ -276,7 +276,7 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
                                           <td className="py-2 px-1.5 sm:py-3.5 sm:px-5 text-right">
                                             <button
                                               type="button"
-                                              onClick={() => generateInvoicePDF ? generateInvoicePDF(tx, settings?.name || "Oriental Group of Institutes (OGI)") : alert("Generating invoice...")}
+                                              onClick={() => generateInvoicePDF ? generateInvoicePDF(tx, settings?.name || "Hosteleaze") : alert("Generating invoice...")}
                                               className="px-1.5 py-0.5 sm:px-3.5 sm:py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded sm:rounded-lg transition-all text-[7.5px] sm:text-[10px] uppercase tracking-wider active:scale-95 shadow-sm shadow-blue-500/10 whitespace-nowrap cursor-pointer"
                                             >
                                               📥 <span className="hidden sm:inline">Invoice</span><span className="sm:hidden">PDF</span>

@@ -1,8 +1,9 @@
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
-import { getTenantConfig, getSubscriptionStatus, getCurrentTenantId } from "@/lib/tenant";
+import { getTenantConfig, getSubscriptionStatus, getCurrentTenantId, getTenantFromRequest } from "@/lib/tenant";
 import { buildEffectiveTenantPaymentConfig, resolveTenantPaymentConfig } from "@/lib/subscriptionPricing";
+import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
 import { db } from "@/lib/dbAdapter";
 import { prisma } from "@/lib/prisma";
 
@@ -86,6 +87,13 @@ export async function GET(request: NextRequest) {
         };
 
         const notifSettings = (settings?.notificationSettings as any) || {};
+        const tenantInfo = await getTenantFromRequest().catch(() => null);
+        const savedFormConfig = Array.isArray(settings?.formBuilderConfig)
+            ? settings.formBuilderConfig
+            : [];
+        const effectiveFormBuilderConfig = savedFormConfig.length > 0
+            ? savedFormConfig
+            : buildDefaultFormBuilderConfig({ tenantSlug: tenantInfo?.slug });
 
         return NextResponse.json(
             {
@@ -107,7 +115,7 @@ export async function GET(request: NextRequest) {
                     paymentInstructions: settings?.paymentInstructions || "",
                     leaveApprovalMethod: settings?.leaveApprovalMethod || "app",
                     registrationFieldsConfig: settings?.registrationFieldsConfig || {},
-                    formBuilderConfig: settings?.formBuilderConfig || [],
+                    formBuilderConfig: effectiveFormBuilderConfig,
                     enforceMandatoryPush: Boolean(notifSettings.enforceMandatoryPush),
                     enableVideoVoiceCall: notifSettings.enableVideoVoiceCall !== false,
                     undertakingText: notifSettings.undertakingText || (settings as any)?.undertakingText || "",

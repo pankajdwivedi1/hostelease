@@ -2,29 +2,32 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
-import HostelManagementModal from "./HostelManagementModal";
-import GatepassManagementModal from "./GatepassManagementModal";
-import BankSettingsModal from "./BankSettingsModal";
-import CampusLocationModal from "./CampusLocationModal";
-import { BulkMarkConfirmModal, UnmarkConfirmModal } from "./AttendanceConfirmModals";
-import FaceVerificationReviewModal from "./FaceVerificationReviewModal";
-import AttendanceTimeModal from "./AttendanceTimeModal";
-import { HomeLeaveModal, EditLeaveModal } from "./HomeLeaveModal";
-import { ExportOptionsModal, ExportPreviewModal } from "./ExportPreviewModal";
-import DatabaseExportModal from "./DatabaseExportModal";
-import { FormTemplateModal, FormVersionHistoryModal, FormChangePreviewModal } from "./FormBuilderModals";
-import StudentPasswordResetModal from "./StudentPasswordResetModal";
-import BulkStudentUpdateModal from "./BulkStudentUpdateModal";
-import EditStudentModal from "./EditStudentModal";
-import StudentDetailsModal from "./StudentDetailsModal";
-import SubscriptionRenewalModal from "./SubscriptionRenewalModal";
-import SystemSettingsModal from "./SystemSettingsModal";
-import ParentConsentVideoModal from "./ParentConsentVideoModal";
 import { showConfirm } from "@/lib/toast";
 
-const FaceIdentifierModal = dynamic(() => import("./FaceIdentifierModal"), {
-  ssr: false,
-});
+const HostelManagementModal = dynamic(() => import("./HostelManagementModal"), { ssr: false });
+const GatepassManagementModal = dynamic(() => import("./GatepassManagementModal"), { ssr: false });
+const BankSettingsModal = dynamic(() => import("./BankSettingsModal"), { ssr: false });
+const CampusLocationModal = dynamic(() => import("./CampusLocationModal"), { ssr: false });
+const BulkMarkConfirmModal = dynamic(() => import("./AttendanceConfirmModals").then((m) => m.BulkMarkConfirmModal), { ssr: false });
+const UnmarkConfirmModal = dynamic(() => import("./AttendanceConfirmModals").then((m) => m.UnmarkConfirmModal), { ssr: false });
+const FaceVerificationReviewModal = dynamic(() => import("./FaceVerificationReviewModal"), { ssr: false });
+const AttendanceTimeModal = dynamic(() => import("./AttendanceTimeModal"), { ssr: false });
+const HomeLeaveModal = dynamic(() => import("./HomeLeaveModal").then((m) => m.HomeLeaveModal), { ssr: false });
+const EditLeaveModal = dynamic(() => import("./HomeLeaveModal").then((m) => m.EditLeaveModal), { ssr: false });
+const ExportOptionsModal = dynamic(() => import("./ExportPreviewModal").then((m) => m.ExportOptionsModal), { ssr: false });
+const ExportPreviewModal = dynamic(() => import("./ExportPreviewModal").then((m) => m.ExportPreviewModal), { ssr: false });
+const DatabaseExportModal = dynamic(() => import("./DatabaseExportModal"), { ssr: false });
+const FormTemplateModal = dynamic(() => import("./FormBuilderModals").then((m) => m.FormTemplateModal), { ssr: false });
+const FormVersionHistoryModal = dynamic(() => import("./FormBuilderModals").then((m) => m.FormVersionHistoryModal), { ssr: false });
+const FormChangePreviewModal = dynamic(() => import("./FormBuilderModals").then((m) => m.FormChangePreviewModal), { ssr: false });
+const StudentPasswordResetModal = dynamic(() => import("./StudentPasswordResetModal"), { ssr: false });
+const BulkStudentUpdateModal = dynamic(() => import("./BulkStudentUpdateModal"), { ssr: false });
+const EditStudentModal = dynamic(() => import("./EditStudentModal"), { ssr: false });
+const StudentDetailsModal = dynamic(() => import("./StudentDetailsModal"), { ssr: false });
+const SubscriptionRenewalModal = dynamic(() => import("./SubscriptionRenewalModal"), { ssr: false });
+const SystemSettingsModal = dynamic(() => import("./SystemSettingsModal"), { ssr: false });
+const ParentConsentVideoModal = dynamic(() => import("./ParentConsentVideoModal"), { ssr: false });
+const FaceIdentifierModal = dynamic(() => import("./FaceIdentifierModal"), { ssr: false });
 
 export default function AdminOverlays(props: any) {
   const {
@@ -680,6 +683,7 @@ export default function AdminOverlays(props: any) {
           handleBulkStudentsExcelUpload={handleBulkStudentsExcelUpload}
           handleBulkUpdateStudents={handleBulkUpdateStudents}
           isBulkUpdating={isBulkUpdating}
+          formBuilderFields={formBuilderFields}
         />
       )}
 

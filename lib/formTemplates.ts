@@ -120,3 +120,68 @@ export const formTemplates: FormTemplate[] = [
     fields: hostelTemplate
   }
 ];
+
+function cloneFields(fields: FormField[]): FormField[] {
+  return fields.map((field) => ({
+    ...field,
+    ...(field.options ? { options: [...field.options] } : {}),
+    ...(field.validation ? { validation: { ...field.validation } } : {}),
+  }));
+}
+
+export function isLegacyOgiSlug(slug?: string | null): boolean {
+  const normalized = String(slug || "").trim().toLowerCase();
+  return normalized === "ogi" || normalized === "oist";
+}
+
+/**
+ * Builds a campus-aware college onboarding template so non-OGI campuses
+ * do not inherit hardcoded OIST/OCT/OCP/OPM/OIPR dropdown options.
+ */
+export function buildDynamicCollegeTemplate(options?: {
+  tenantSlug?: string | null;
+}): FormField[] {
+  const cloned = cloneFields(collegeTemplate);
+  if (isLegacyOgiSlug(options?.tenantSlug)) {
+    return cloned;
+  }
+  return cloned.map((field) => {
+    if (field.id === "collegeName") {
+      return {
+        id: "collegeName",
+        label: field.label,
+        type: "text",
+        required: field.required,
+        visible: field.visible,
+        section: field.section,
+      };
+    }
+    return field;
+  });
+}
+
+/**
+ * Builds a fresh default Form Builder configuration for a campus/tenant.
+ */
+export function buildDefaultFormBuilderConfig(options?: {
+  tenantSlug?: string | null;
+  templateId?: "college" | "school" | "hostel";
+}): FormField[] {
+  if (options?.templateId === "school") return cloneFields(schoolTemplate);
+  if (options?.templateId === "hostel") return cloneFields(hostelTemplate);
+  return buildDynamicCollegeTemplate({ tenantSlug: options?.tenantSlug });
+}
+
+/**
+ * Returns Form Builder templates tailored to the active tenant so campus admins
+ * start with dynamic fields rather than another campus's hardcoded options.
+ */
+export function getFormTemplatesForTenant(options?: {
+  tenantSlug?: string | null;
+}): FormTemplate[] {
+  return formTemplates.map((tpl) =>
+    tpl.id === "college"
+      ? { ...tpl, fields: buildDynamicCollegeTemplate({ tenantSlug: options?.tenantSlug }) }
+      : { ...tpl, fields: cloneFields(tpl.fields) }
+  );
+}
