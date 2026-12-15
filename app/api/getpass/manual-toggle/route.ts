@@ -40,7 +40,7 @@ function getISTStrings(date: Date) {
 export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
-        const { studentId, studentIds, searchId, action, requestType = 'HOME-LEAVE', reason = 'Manual Management Override', operator = 'Admin', fromDateTime, toDateTime, source } = body;
+        const { studentId, studentIds, searchId, action, requestType = 'HOME-LEAVE', reason = 'Manual Management Override', operator = 'Admin', fromDateTime, toDateTime, source, enforceNoExistingLeave = false } = body;
         const targetIds: string[] = studentIds || (studentId ? [studentId] : []);
 
         // 1. Subscription Guard: Block toggling student status if subscription is expired
@@ -134,6 +134,7 @@ export async function POST(request: NextRequest) {
         let lastNewStatus: "in" | "out" | undefined;
         let lastStudentName: string | undefined;
         let lastOutingType: string | undefined;
+        let lastCreatedPermission: unknown = undefined;
 
         const queueAuditLog = (payload: any) => {
             import("@/lib/auditLog")
@@ -281,28 +282,88 @@ export async function POST(request: NextRequest) {
                 let passReason = reason;
                 let createdPermId: string | undefined;
 
-                // Look up student's approved HOME-LEAVE permission
+                // Look up student's existing unexpired HOME-LEAVE / SHORT-LEAVE permission (including Warden-approved with Dean pending)
+                type PermissionRecord = {
+                    _id?: unknown;
+                    id?: unknown;
+                    requestType?: string;
+                    status?: string;
+                    wardenStatus?: string;
+                    deanStatus?: string;
+                    fromDateTime?: string | Date;
+                    toDateTime?: string | Date;
+                    reason?: string;
+                };
                 const permsRes = await db.permissions.list({
                     studentId: id.toString(),
-                    status: "allowed"
-                }, { limit: 10, skipCount: true });
-                const activePerms = Array.isArray(permsRes) ? permsRes : (permsRes?.records || (permsRes as any)?.permissions || []);
-                const approvedHomeLeave = activePerms.find((p: any) => {
+                    status: "all"
+                }, { limit: 25, skipCount: true });
+                const activePerms: PermissionRecord[] = Array.isArray(permsRes)
+                    ? permsRes
+                    : ((permsRes as { records?: PermissionRecord[]; permissions?: PermissionRecord[] })?.records ||
+                       (permsRes as { permissions?: PermissionRecord[] })?.permissions ||
+                       []);
+                const isInactivePerm = (p: PermissionRecord) => (
+                    p.status === 'completed' ||
+                    p.status === 'rejected' ||
+                    p.status === 'cancelled' ||
+                    p.status === 'expired' ||
+                    p.wardenStatus === 'rejected' ||
+                    p.wardenStatus === 'cancelled' ||
+                    p.wardenStatus === 'expired' ||
+                    p.deanStatus === 'rejected' ||
+                    p.deanStatus === 'cancelled' ||
+                    p.deanStatus === 'expired'
+                );
+                const isLeavePerm = (p: PermissionRecord) => {
                     const rType = String(p.requestType || '').toLowerCase();
-                    const isLeaveType = (rType === 'home-leave' || rType === 'leave' || rType === 'hleave' || isShortLeaveType(rType));
-                    const isApproved = (p.status === 'allowed' || p.wardenStatus === 'approved' || p.deanStatus === 'approved' || p.status === 'approved') && p.status !== 'completed' && p.status !== 'rejected' && p.status !== 'cancelled';
-                    const isOngoing = (new Date(p.fromDateTime).getTime() <= now.getTime()) && (!p.toDateTime || (new Date(p.toDateTime).getTime() >= now.getTime()));
-                    return isLeaveType && isApproved && isOngoing;
+                    return rType === 'home-leave' || rType === 'leave' || rType === 'hleave' || isShortLeaveType(rType);
+                };
+                const approvedHomeLeave = activePerms.find((p) => {
+                    if (!isLeavePerm(p) || isInactivePerm(p)) return false;
+                    const isApproved =
+                        p.status === 'allowed' || p.status === 'approved' ||
+                        p.wardenStatus === 'allowed' || p.wardenStatus === 'approved' ||
+                        p.deanStatus === 'allowed' || p.deanStatus === 'approved';
+                    const isOngoing =
+                        Boolean(p.fromDateTime) &&
+                        new Date(p.fromDateTime!).getTime() <= now.getTime() &&
+                        (!p.toDateTime || new Date(p.toDateTime).getTime() >= now.getTime());
+                    return isApproved && isOngoing;
+                });
+                const existingUnexpiredLeave = approvedHomeLeave || activePerms.find((p) => {
+                    if (!isLeavePerm(p) || isInactivePerm(p)) return false;
+                    return !p.toDateTime || new Date(p.toDateTime).getTime() >= now.getTime();
                 });
 
-                const isShortLeavePerm = isShortLeaveType(approvedHomeLeave?.requestType || targetType);
+                const matchedLeave = approvedHomeLeave || existingUnexpiredLeave;
+                const isExplicitLeaveApplication = Boolean(
+                    enforceNoExistingLeave ||
+                    (fromDateTime && toDateTime && (requestType === 'HOME-LEAVE' || requestType === 'leave'))
+                );
+                if (matchedLeave && isExplicitLeaveApplication && targetIds.length === 1) {
+                    return NextResponse.json(
+                        {
+                            error: "Leave already applied. A new leave can only be applied if the old leave is rejected, expired, or removed by the student."
+                        },
+                        { status: 400 }
+                    );
+                }
+                const isShortLeavePerm = isShortLeaveType(matchedLeave?.requestType || targetType);
 
-                if (approvedHomeLeave) {
+                if (matchedLeave) {
                     targetType = isShortLeavePerm ? 'SHORT-LEAVE' : 'HOME-LEAVE';
-                    passReason = (reason && reason !== 'Home Leave (Manual Approval)' && reason !== 'Management Override' && reason !== 'Manual Override')
-                        ? reason
-                        : (approvedHomeLeave.reason || (isShortLeavePerm ? 'Approved Short Leave' : 'Approved Home Leave'));
-                    createdPermId = (approvedHomeLeave._id || approvedHomeLeave.id)?.toString();
+                    const hasCustomReason = Boolean(
+                        reason &&
+                        reason !== 'Home Leave (Manual Approval)' &&
+                        reason !== 'Management Override' &&
+                        reason !== 'Manual Override'
+                    );
+                    const defaultLeaveReason = approvedHomeLeave
+                        ? (isShortLeavePerm ? 'Approved Short Leave' : 'Approved Home Leave')
+                        : (isShortLeavePerm ? 'Short Leave (Manual Approval)' : 'Home Leave (Manual Approval)');
+                    passReason = hasCustomReason ? reason : (matchedLeave.reason || defaultLeaveReason);
+                    createdPermId = matchedLeave._id ? String(matchedLeave._id) : (matchedLeave.id ? String(matchedLeave.id) : undefined);
                 } else if (isShortLeavePerm) {
                     targetType = 'SHORT-LEAVE';
                     passReason = passReason || 'Short Leave (Manual Approval)';
@@ -315,12 +376,12 @@ export async function POST(request: NextRequest) {
                 }
 
                 let permIdToUse = createdPermId;
-                const fromDateToUse = approvedHomeLeave?.fromDateTime ? new Date(approvedHomeLeave.fromDateTime) : (fromDateTime ? (parseAsIST(fromDateTime) || new Date(fromDateTime)) : initialCheckOutTime);
+                const fromDateToUse = matchedLeave?.fromDateTime ? new Date(matchedLeave.fromDateTime) : (fromDateTime ? (parseAsIST(fromDateTime) || new Date(fromDateTime)) : initialCheckOutTime);
                 const defaultSixDaysLater = new Date(fromDateToUse.getTime() + 6 * 24 * 60 * 60 * 1000);
-                const leaveToDateToUse = approvedHomeLeave?.toDateTime ? new Date(approvedHomeLeave.toDateTime) : (toDateTime ? (parseAsIST(toDateTime) || new Date(toDateTime)) : defaultSixDaysLater);
+                const leaveToDateToUse = matchedLeave?.toDateTime ? new Date(matchedLeave.toDateTime) : (toDateTime ? (parseAsIST(toDateTime) || new Date(toDateTime)) : defaultSixDaysLater);
 
-                // Only create a new permission record if an approved home leave didn't already exist!
-                if (!approvedHomeLeave && (targetType === 'HOME-LEAVE' || targetType === 'leave')) {
+                // Only create a new permission record if no active/pending unexpired leave already exists!
+                if (!matchedLeave && (targetType === 'HOME-LEAVE' || targetType === 'leave')) {
                     try {
                         const newPerm = await db.permissions.create({
                             studentId: id.toString(),
@@ -333,7 +394,10 @@ export async function POST(request: NextRequest) {
                             deanStatus: (userType === "dean" || userType === "admin" || userType === "superadmin") ? "allowed" : "pending",
                             parentStatus: "pending",
                         });
-                        if (newPerm) permIdToUse = (newPerm._id || newPerm.id)?.toString();
+                        if (newPerm) {
+                            permIdToUse = (newPerm._id || newPerm.id)?.toString();
+                            lastCreatedPermission = newPerm;
+                        }
                     } catch (permCreateErr) {
                         console.warn("Failed to create permission record during manual leave toggle:", permCreateErr);
                     }
@@ -568,7 +632,8 @@ export async function POST(request: NextRequest) {
             } : {}),
             ...(lastNewStatus ? { newStatus: lastNewStatus } : {}),
             ...(lastStudentName ? { studentName: lastStudentName } : {}),
-            ...(lastOutingType ? { outingType: lastOutingType } : {})
+            ...(lastOutingType ? { outingType: lastOutingType } : {}),
+            ...(lastCreatedPermission ? { permission: lastCreatedPermission } : {})
         });
     } catch (error: any) {
         console.error("❌ Bulk toggle error:", error);

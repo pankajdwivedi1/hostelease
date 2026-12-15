@@ -1664,20 +1664,27 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 p.status === 'cancelled' ||
                 p.status === 'rejected' ||
                 p.status === 'expired' ||
+                p.status === 'completed' ||
+                p.wardenStatus === 'cancelled' ||
                 p.wardenStatus === 'rejected' ||
                 p.wardenStatus === 'expired' ||
+                p.deanStatus === 'cancelled' ||
                 p.deanStatus === 'rejected' ||
                 p.deanStatus === 'expired'
             ) {
                 return false;
             }
             const toTime = new Date(p.toDateTime || p.fromDateTime || 0).getTime();
-            // If leave end date has passed without approval, it has expired and does not block new requests
+            // If leave end date has passed, it has expired and does not block new requests
             if (toTime > 0 && toTime < now) {
                 return false;
             }
             const isPending = p.status === 'pending' || p.wardenStatus === 'pending' || p.deanStatus === 'pending';
-            const isOngoingOrUpcoming = (p.status === 'allowed' || p.status === 'approved' || p.status === 'accepted') && toTime >= now;
+            const isOngoingOrUpcoming = (
+                p.status === 'allowed' || p.status === 'approved' || p.status === 'accepted' ||
+                p.wardenStatus === 'allowed' || p.wardenStatus === 'approved' || p.wardenStatus === 'accepted' ||
+                p.deanStatus === 'allowed' || p.deanStatus === 'approved' || p.deanStatus === 'accepted'
+            ) && toTime >= now;
             return isPending || isOngoingOrUpcoming;
         });
     }, [permissions]);
@@ -3250,6 +3257,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     };
 
     const handleRequestPermission = async () => {
+        if (submitting) return;
         const isLeaveType = requestType === 'leave' || requestType === 'short_leave';
         const effectiveReason = isLeaveType
             ? (leaveReasonCategory === "Other (Please Specify)" ? customLeaveReason.trim() : leaveReasonCategory.trim())
@@ -3297,7 +3305,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         }
 
         if (hasActiveLeave) {
-            showToast("You already have an active leave request pending or approved. Please use 'Edit Leave' or 'Cancel Leave' below.", "error");
+            showToast("Leave already applied. You can apply a new leave only after your old leave is rejected, expired, or removed.", "error");
             setShowRequestForm(false);
             return;
         }

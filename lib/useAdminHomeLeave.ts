@@ -50,7 +50,41 @@ export function useAdminHomeLeave({
   } | null>(null);
   const [isSubmittingEditLeave, setIsSubmittingEditLeave] = useState(false);
 
+  const findExistingUnexpiredLeave = (student: any) => {
+    const sId = (student?.id || student?._id)?.toString();
+    const nowMs = Date.now();
+    return (permissions || []).find((p: any) => {
+      const pSid = (typeof p.studentId === 'object' ? (p.studentId?._id || p.studentId?.id) : p.studentId)?.toString();
+      const matches = (sId && pSid === sId) || (student?.registrationId && p.registrationId === student.registrationId);
+      if (!matches) return false;
+      const rType = String(p.requestType || '').toLowerCase();
+      if (!(rType.includes('leave') || rType === 'hleave')) return false;
+      if (
+        p.status === 'rejected' ||
+        p.status === 'cancelled' ||
+        p.status === 'expired' ||
+        p.status === 'completed' ||
+        p.wardenStatus === 'rejected' ||
+        p.wardenStatus === 'cancelled' ||
+        p.wardenStatus === 'expired' ||
+        p.deanStatus === 'rejected' ||
+        p.deanStatus === 'cancelled' ||
+        p.deanStatus === 'expired'
+      ) {
+        return false;
+      }
+      const toTime = p.toDateTime ? new Date(p.toDateTime).getTime() : 0;
+      if (toTime > 0 && toTime < nowMs) return false;
+      return true;
+    });
+  };
+
   const openHomeLeaveModal = (student: any) => {
+    if (findExistingUnexpiredLeave(student)) {
+      showToast("Leave already applied. A new leave can only be applied if the old leave is rejected, expired, or removed by the student.", "warning");
+      return;
+    }
+
     setHomeLeaveModalStudent(student);
     const now = new Date();
     const sixDaysLater = new Date(now.getTime() + 6 * 24 * 60 * 60 * 1000);
@@ -70,28 +104,12 @@ export function useAdminHomeLeave({
     const localNowStr = formatForInputIST(now);
     const sixDaysLaterStr = formatForInputIST(sixDaysLater);
 
-    // ⚡ Pre-populate with student's active approved leave permission if available
+    setHomeLeaveFromDate(localNowStr);
+    setHomeLeaveToDate(sixDaysLaterStr);
 
-    const sId = (student?.id || student?._id)?.toString();
-    const matchingPerm = (permissions || []).find((p: any) => {
-      const pSid = (typeof p.studentId === 'object' ? (p.studentId?._id || p.studentId?.id) : p.studentId)?.toString();
-      const matches = (sId && pSid === sId) || (student?.registrationId && p.registrationId === student.registrationId);
-      const rType = String(p.requestType || '').toLowerCase();
-      return matches && (rType.includes('leave') || rType === 'hleave') && p.status !== 'rejected' && p.status !== 'cancelled';
-    });
-    const rawExistingReason = matchingPerm?.reason || student?.leaveReason || "";
+    const rawExistingReason = student?.leaveReason || "";
 
-    if (matchingPerm) {
-      if (matchingPerm.fromDateTime) setHomeLeaveFromDate(formatForInputIST(new Date(matchingPerm.fromDateTime)));
-      else setHomeLeaveFromDate(localNowStr);
-      if (matchingPerm.toDateTime) setHomeLeaveToDate(formatForInputIST(new Date(matchingPerm.toDateTime)));
-      else setHomeLeaveToDate(sixDaysLaterStr);
-    } else {
-      setHomeLeaveFromDate(localNowStr);
-      setHomeLeaveToDate(sixDaysLaterStr);
-    }
-
-    // Auto-pick reason from active permission/student or default to first category
+    // Auto-pick reason from student or default to first category
 
     if (rawExistingReason) {
       if (HOME_LEAVE_REASONS.includes(rawExistingReason) && rawExistingReason !== "Other (Please Specify)") {
@@ -116,6 +134,13 @@ export function useAdminHomeLeave({
   const handleConfirmHomeLeave = async () => {
     if (!homeLeaveModalStudent) return;
 
+    if (findExistingUnexpiredLeave(homeLeaveModalStudent)) {
+      showToast("Leave already applied. A new leave can only be applied if the old leave is rejected, expired, or removed by the student.", "error");
+      setShowHomeLeaveModal(false);
+      setHomeLeaveModalStudent(null);
+      return;
+    }
+
     try {
       setIsSubmittingHomeLeave(true);
       const studentId = homeLeaveModalStudent.id || homeLeaveModalStudent._id;
@@ -126,6 +151,7 @@ export function useAdminHomeLeave({
           studentId: studentId.toString(),
           action: "out",
           requestType: "HOME-LEAVE",
+          enforceNoExistingLeave: true,
           reason: homeLeaveReason || "Home Leave",
           fromDateTime: homeLeaveFromDate,
           toDateTime: homeLeaveToDate,
@@ -136,9 +162,8 @@ export function useAdminHomeLeave({
       const data = await res.json();
 
       if (data.success) {
-        // Add permission into local permissions list immediately so room cards update in real time
-
-        const newPermission = {
+        // Add server-created permission into local permissions list immediately so room cards update in real time
+        const createdPerm = data.permission || {
           _id: "perm-manual-" + Date.now(),
           id: "perm-manual-" + Date.now(),
           studentId: studentId.toString(),
@@ -147,10 +172,12 @@ export function useAdminHomeLeave({
           fromDateTime: homeLeaveFromDate,
           toDateTime: homeLeaveToDate,
           reason: homeLeaveReason || "Home Leave",
-          status: "allowed",
-          requestType: "HOME-LEAVE"
+          status: "pending",
+          wardenStatus: userType === "warden" ? "allowed" : "pending",
+          deanStatus: (userType === "dean" || userType === "admin" || userType === "superadmin") ? "allowed" : "pending",
+          requestType: "leave"
         };
-        setPermissions(prev => [newPermission, ...prev]);
+        setPermissions(prev => [createdPerm, ...prev]);
 
         setSelectedRoomStudents(prev => prev.map(s => {
           const sId = s.id || s._id;
@@ -189,7 +216,7 @@ export function useAdminHomeLeave({
         setShowHomeLeaveModal(false);
         setHomeLeaveModalStudent(null);
       } else {
-        showToast("Failed to mark home-leave: " + (data.error || "Unknown error"), "error");
+        showToast(data.error || "Failed to mark home-leave", "error");
       }
     } catch (e: any) {
       console.error("Home leave error:", e);

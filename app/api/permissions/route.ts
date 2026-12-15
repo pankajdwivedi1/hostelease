@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/dbAdapter";
+import crypto from "crypto";
+import { db, mapPermissionToCamelCase } from "@/lib/dbAdapter";
 import { prisma } from "@/lib/prisma";
 import { triggerLeaveVoiceCall } from "@/lib/msg91";
 import { assertTenantActive } from "@/lib/tenant";
@@ -100,79 +101,109 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 🔒 2. Check if student already has a pending or active unexpired leave/permission
-    const { records: existingPermissions } = await db.permissions.list({
-      studentId: studentId.toString(),
-      status: "all",
-    }, { limit: 50 });
+    const canonicalStudentId = String((student as any)._id || (student as any).id || studentId);
 
+    // 🔒 2. Atomically check for existing pending/active leave and create new permission (prevents double-submit races)
     const now = Date.now();
     const reqFrom = fromDate.getTime();
     const reqTo = toDate.getTime();
 
-    const conflictingPermission = (existingPermissions || []).find((p: any) => {
-      // Ignore cancelled, rejected, or expired permissions
-      if (
-        p.status === "cancelled" ||
-        p.status === "rejected" ||
-        p.status === "expired" ||
-        p.wardenStatus === "rejected" ||
-        p.wardenStatus === "expired" ||
-        p.deanStatus === "rejected" ||
-        p.deanStatus === "expired"
-      ) {
+    const txResult = await prisma.$transaction(async (tx) => {
+      // Serialize concurrent leave creation attempts per student inside this transaction
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`perm:${canonicalStudentId}`}))`;
+
+      const existingPermissions = await tx.permission.findMany({
+        where: { studentId: canonicalStudentId },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      });
+
+      const conflictingPermission = existingPermissions.find((p) => {
+        if (
+          p.status === "cancelled" ||
+          p.status === "rejected" ||
+          p.status === "expired" ||
+          p.status === "completed" ||
+          p.wardenStatus === "cancelled" ||
+          p.wardenStatus === "rejected" ||
+          p.wardenStatus === "expired" ||
+          p.deanStatus === "cancelled" ||
+          p.deanStatus === "rejected" ||
+          p.deanStatus === "expired"
+        ) {
+          return false;
+        }
+
+        const existTo = new Date(p.toDateTime).getTime();
+        if (existTo > 0 && existTo < now) {
+          return false;
+        }
+
+        const isPending =
+          p.status === "pending" ||
+          p.wardenStatus === "pending" ||
+          p.deanStatus === "pending";
+        if (isPending) return true;
+
+        const isApproved =
+          p.status === "allowed" ||
+          p.status === "approved" ||
+          p.wardenStatus === "allowed" ||
+          p.wardenStatus === "approved" ||
+          p.deanStatus === "allowed" ||
+          p.deanStatus === "approved";
+        if (isApproved) {
+          const existFrom = new Date(p.fromDateTime).getTime();
+          const isUpcomingOrOngoing = existTo >= now;
+          const isDateOverlap = reqFrom <= existTo && reqTo >= existFrom;
+          return isUpcomingOrOngoing || isDateOverlap;
+        }
+
         return false;
+      });
+
+      if (conflictingPermission) {
+        const isPending =
+          conflictingPermission.status === "pending" ||
+          conflictingPermission.wardenStatus === "pending" ||
+          conflictingPermission.deanStatus === "pending";
+        return {
+          conflict: true as const,
+          errorMessage: isPending
+            ? "Leave already applied. You can apply a new leave only after your existing leave is rejected, expired, or removed."
+            : "Leave already applied. An active leave already exists—a new leave can only be applied after it expires, is rejected, or is removed.",
+        };
       }
 
-      const existTo = new Date(p.toDateTime).getTime();
-      // If end date has already passed without approval, it has expired and does not conflict
-      if (existTo > 0 && existTo < now) {
-        return false;
-      }
+      const created = await tx.permission.create({
+        data: {
+          id: crypto.randomUUID(),
+          studentId: canonicalStudentId,
+          fromDateTime: fromDate,
+          toDateTime: toDate,
+          reason,
+          requestType: requestType || "outing",
+          status: "pending",
+          wardenStatus: "pending",
+          deanStatus: "pending",
+          parentStatus: "pending",
+        },
+      });
 
-      // Existing Pending Request (awaiting authority decisions for active/future dates)
-      const isPending =
-        p.status === "pending" ||
-        p.wardenStatus === "pending" ||
-        p.deanStatus === "pending";
-      if (isPending) return true;
-
-      // Existing Approved Request that is still ongoing/upcoming or overlaps with requested dates
-      const isApproved = p.status === "allowed" || p.status === "approved";
-      if (isApproved) {
-        const existFrom = new Date(p.fromDateTime).getTime();
-        const isUpcomingOrOngoing = existTo >= now;
-        const isDateOverlap = reqFrom <= existTo && reqTo >= existFrom;
-        return isUpcomingOrOngoing || isDateOverlap;
-      }
-
-      return false;
+      return {
+        conflict: false as const,
+        permission: mapPermissionToCamelCase(created),
+      };
     });
 
-    if (conflictingPermission) {
-      const isPending =
-        conflictingPermission.status === "pending" ||
-        conflictingPermission.wardenStatus === "pending" ||
-        conflictingPermission.deanStatus === "pending";
-
-      const errorMessage = isPending
-        ? "You already have a leave request pending approval. Please wait for authority approval, or edit/cancel your existing request."
-        : "You already have an active approved leave for this period. Please contact your warden to make changes.";
-
+    if (txResult.conflict) {
       return NextResponse.json(
-        { error: errorMessage },
+        { error: txResult.errorMessage },
         { status: 400 }
       );
     }
 
-    const permission = await db.permissions.create({
-      studentId,
-      fromDateTime: new Date(fromDateTime),
-      toDateTime: new Date(toDateTime),
-      reason,
-      requestType: requestType || "outing",
-      status: "pending",
-    });
+    const permission = txResult.permission;
 
     // ⚡ Real-time SSE push to Staff (Warden/Dean) dashboards (never sent to students)
     try {
@@ -180,7 +211,7 @@ export async function POST(request: NextRequest) {
       broadcastNewPermission({
         tenantId: student.tenantId,
         permissionId: String((permission as any)?._id || (permission as any)?.id || ""),
-        studentId: String(studentId),
+        studentId: canonicalStudentId,
         studentName: student.name,
         hostelName: student.hostelName,
         roomNumber: student.roomNumber,
@@ -188,8 +219,8 @@ export async function POST(request: NextRequest) {
         profilePicture: student.profilePicture,
         requestType: requestType || "outing",
         reason,
-        fromDateTime: new Date(fromDateTime).toISOString(),
-        toDateTime: new Date(toDateTime).toISOString(),
+        fromDateTime: fromDate.toISOString(),
+        toDateTime: toDate.toISOString(),
         status: (permission as any)?.status || "pending",
         wardenStatus: (permission as any)?.wardenStatus || "pending",
         deanStatus: (permission as any)?.deanStatus || "pending",
