@@ -2,10 +2,11 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 
-// ⚡ In-memory LRU cache for image buffers (keeps up to 300 active profile pictures in fast RAM)
+// ⚡ Bounded fallback in-memory LRU cache (Edge CDN handles long-term caching; keep RAM footprint small)
 const imageMemoryCache = new Map<string, { buffer: Buffer; contentType: string; ts: number }>();
-const MAX_CACHE_ENTRIES = 300;
-const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 Days
+const MAX_CACHE_ENTRIES = 40;
+const MAX_CACHEABLE_BYTES = 2 * 1024 * 1024; // 2 MB cap per image in RAM
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 Hour
 
 export async function OPTIONS() {
   return new NextResponse(null, {
@@ -50,6 +51,17 @@ function isAllowedImageUrl(raw: string): boolean {
   return false;
 }
 
+function buildImageHeaders(contentType: string, cacheStatus: string): Record<string, string> {
+  return {
+    "Content-Type": contentType,
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "CDN-Cache-Control": "public, max-age=2592000",
+    "Cloudflare-CDN-Cache-Control": "public, max-age=2592000",
+    "Access-Control-Allow-Origin": "*",
+    "X-Image-Cache": cacheStatus,
+  };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -65,31 +77,34 @@ export async function GET(request: NextRequest) {
 
     // 1. Check in-memory RAM cache first (0ms latency response)
     const cached = imageMemoryCache.get(imageUrl);
-    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
-      return new NextResponse(new Uint8Array(cached.buffer), {
-        status: 200,
-        headers: {
-          "Content-Type": cached.contentType,
-          "Cache-Control": "public, max-age=31536000, immutable",
-          "CDN-Cache-Control": "public, max-age=2592000",
-          "Cloudflare-CDN-Cache-Control": "public, max-age=2592000",
-          "Access-Control-Allow-Origin": "*",
-          "X-Image-Cache": "HIT-MEMORY",
-        },
-      });
+    if (cached) {
+      if (Date.now() - cached.ts < CACHE_TTL_MS) {
+        // Refresh LRU order on hit
+        imageMemoryCache.delete(imageUrl);
+        imageMemoryCache.set(imageUrl, cached);
+        return new NextResponse(new Uint8Array(cached.buffer), {
+          status: 200,
+          headers: buildImageHeaders(cached.contentType, "HIT-MEMORY"),
+        });
+      }
+      imageMemoryCache.delete(imageUrl);
     }
 
     // 2. Fetch from remote Cloudflare R2 / S3
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000); // 8s timeout
 
-    const remoteRes = await fetch(imageUrl, {
-      signal: controller.signal,
-      headers: {
-        "Accept": "image/webp,image/avif,image/jpeg,image/png,image/*",
-      },
-    });
-    clearTimeout(timeout);
+    let remoteRes: Response;
+    try {
+      remoteRes = await fetch(imageUrl, {
+        signal: controller.signal,
+        headers: {
+          "Accept": "image/webp,image/avif,image/jpeg,image/png,image/*",
+        },
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     if (!remoteRes.ok) {
       return new NextResponse(`Failed to fetch image: ${remoteRes.statusText}`, {
@@ -101,30 +116,26 @@ export async function GET(request: NextRequest) {
     const arrayBuffer = await remoteRes.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // 3. Store in LRU RAM cache
-    if (imageMemoryCache.size >= MAX_CACHE_ENTRIES) {
-      const firstKey = imageMemoryCache.keys().next().value;
-      if (firstKey) imageMemoryCache.delete(firstKey);
+    // 3. Store small images in bounded LRU RAM cache
+    if (buffer.byteLength <= MAX_CACHEABLE_BYTES) {
+      if (imageMemoryCache.size >= MAX_CACHE_ENTRIES) {
+        const firstKey = imageMemoryCache.keys().next().value;
+        if (firstKey) imageMemoryCache.delete(firstKey);
+      }
+      imageMemoryCache.set(imageUrl, {
+        buffer,
+        contentType,
+        ts: Date.now(),
+      });
     }
-    imageMemoryCache.set(imageUrl, {
-      buffer,
-      contentType,
-      ts: Date.now(),
-    });
 
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "public, max-age=31536000, immutable",
-        "CDN-Cache-Control": "public, max-age=2592000",
-        "Cloudflare-CDN-Cache-Control": "public, max-age=2592000",
-        "Access-Control-Allow-Origin": "*",
-        "X-Image-Cache": "MISS",
-      },
+      headers: buildImageHeaders(contentType, "MISS"),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Image proxy error:", error);
-    return new NextResponse(error.message || "Failed to proxy image", { status: 500 });
+    const message = error instanceof Error ? error.message : "Failed to proxy image";
+    return new NextResponse(message, { status: 500 });
   }
 }

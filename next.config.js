@@ -44,6 +44,26 @@ const nextConfig = {
                 ],
             },
             {
+                // ⚡ ONNX WebAssembly Runtime Assets: Cache immutably for 1 year
+                source: '/onnx/:path*',
+                headers: [
+                    {
+                        key: 'Cache-Control',
+                        value: 'public, max-age=31536000, immutable',
+                    },
+                ],
+            },
+            {
+                // ⚡ Static Vendor Scripts & Tutorial Videos: Cache for 30 days
+                source: '/:folder(vendor|videos)/:path*',
+                headers: [
+                    {
+                        key: 'Cache-Control',
+                        value: 'public, max-age=2592000, stale-while-revalidate=604800',
+                    },
+                ],
+            },
+            {
                 // ⚡ PWA Icons & Static Images: Cache for 30 days
                 source: '/icons/:path*',
                 headers: [

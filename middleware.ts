@@ -246,10 +246,14 @@ export const config = {
          * - _next/image (image optimization files)
          * - favicon.ico (favicon file)
          * - models/ (Face-API & TensorFlow AI model shards)
+         * - mediapipe/ (MediaPipe segmentation assets)
+         * - onnx/ (ONNX WebAssembly runtime binaries)
+         * - vendor/ (Static vendor bundles)
+         * - videos/ (Static onboarding/help videos)
          * - icons/ (PWA icons)
          * - uploads/ (Static uploaded files)
-         * - Static binary media & fonts: .svg, .png, .jpg, .jpeg, .gif, .webp, .ico, .woff, .woff2
+         * - Static binary media, WASM/ONNX binaries & fonts
          */
-        '/((?!_next/static|_next/image|favicon.ico|models/|icons/|uploads/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2)$).*)',
+        '/((?!_next/static|_next/image|favicon.ico|models/|mediapipe/|onnx/|vendor/|videos/|icons/|uploads/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|wasm|onnx)$).*)',
     ],
 };
