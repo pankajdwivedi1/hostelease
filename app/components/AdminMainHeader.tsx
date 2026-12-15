@@ -12,7 +12,7 @@ interface AdminMainHeaderProps {
   studentsLoading?: boolean;
   setShowAllStudents?: (v: boolean) => void;
   students?: any[];
-  fetchStudents?: (silent?: boolean) => Promise<void> | void;
+  fetchStudents?: (silent?: boolean) => Promise<any> | void;
   handleLogout?: () => void;
   showSetupWizard?: boolean;
   setShowSetupWizard?: (v: boolean) => void;
@@ -86,6 +86,54 @@ export default function AdminMainHeader({
   showToast = () => {},
   setLastUpdated = () => {},
 }: AdminMainHeaderProps) {
+  const handleSyncData = async () => {
+    if (isSyncingData) return;
+    setIsSyncingData(true);
+
+    try {
+      const results = await Promise.allSettled([
+        Promise.resolve(fetchPermissions(undefined, true)),
+        Promise.resolve(fetchStudents(true)),
+        Promise.resolve(fetchHostels(true)),
+        Promise.resolve(fetchAttendanceSummary()),
+        (currentTab === "attendance" || currentTab === "rooms")
+          ? Promise.resolve(fetchAttendanceLogs())
+          : Promise.resolve(true),
+        currentTab === "messaging"
+          ? Promise.resolve(fetchAdminNotifications())
+          : Promise.resolve(true),
+        currentTab === "payments"
+          ? Promise.all([fetchAdminPayments(), fetchBankSettings()])
+          : Promise.resolve(true),
+      ]);
+
+      const didFail = (r: PromiseSettledResult<any>) =>
+        r.status === "rejected" || r.value === false;
+
+      const failedParts: string[] = [];
+      if (didFail(results[0])) failedParts.push("permissions");
+      if (didFail(results[1])) failedParts.push("students");
+      if (didFail(results[2])) failedParts.push("hostels");
+      if (didFail(results[3])) failedParts.push("attendance summary");
+
+      if (failedParts.length > 0) {
+        showToast(
+          `Sync incomplete: Could not refresh ${failedParts.join(", ")} from server.`,
+          "warning"
+        );
+      } else {
+        localStorage.removeItem(getTenantCacheKeys().TIMESTAMP);
+        setLastUpdated(new Date());
+        showToast("Data synced from server!", "success");
+      }
+    } catch (err) {
+      console.error("Sync data error:", err);
+      showToast("Sync failed. Please check network connection.", "error");
+    } finally {
+      setIsSyncingData(false);
+    }
+  };
+
   return (
     <>
 
@@ -380,40 +428,7 @@ export default function AdminMainHeader({
                         {/* 8. Sync Data */}
 
                         <button
-                          onClick={async () => {
-                            if (isSyncingData) return;
-                            setIsSyncingData(true);
-
-                            try {
-                              const results = await Promise.allSettled([
-                                fetchPermissions(undefined, true),
-
-                                fetchStudents(true),
-
-                                fetchHostels(true),
-
-                                fetchAttendanceSummary(),
-                                (currentTab === 'attendance' || currentTab === 'rooms') ? fetchAttendanceLogs() : Promise.resolve(),
-                                currentTab === 'messaging' ? fetchAdminNotifications() : Promise.resolve(),
-                                currentTab === 'payments' ? Promise.all([fetchAdminPayments(), fetchBankSettings()]) : Promise.resolve()
-                              ]);
-                              const permRes = results[0];
-
-                              if (permRes.status === 'fulfilled' && permRes.value === false) {
-                                showToast("Sync warning: Could not refresh permissions from server.", "warning");
-                              } else {
-                                localStorage.removeItem(getTenantCacheKeys().TIMESTAMP);
-                                setLastUpdated(new Date());
-                                showToast("Data synced from server!", "success");
-                              }
-                            } catch (err) {
-                              console.error("Sync data error:", err);
-                              showToast("Sync failed. Please check network connection.", "error");
-                            } finally {
-                              setIsSyncingData(false);
-                            }
-                          }}
-
+                          onClick={handleSyncData}
                           disabled={isSyncingData}
                           className="w-full h-8 sm:h-9 flex items-center justify-center gap-1 px-1 bg-gray-50 text-gray-700 border border-gray-200 rounded-lg text-[9px] font-bold uppercase tracking-tight hover:bg-gray-100 transition-all whitespace-nowrap active:scale-95 disabled:opacity-60 cursor-pointer shadow-xs"
                         >
@@ -534,40 +549,7 @@ export default function AdminMainHeader({
                           </button>
 
                           <button
-                            onClick={async () => {
-                              if (isSyncingData) return;
-                              setIsSyncingData(true);
-
-                              try {
-                                const results = await Promise.allSettled([
-                                  fetchPermissions(undefined, true),
-
-                                  fetchStudents(true),
-
-                                  fetchHostels(true),
-
-                                  fetchAttendanceSummary(),
-                                  (currentTab === 'attendance' || currentTab === 'rooms') ? fetchAttendanceLogs() : Promise.resolve(),
-                                  currentTab === 'messaging' ? fetchAdminNotifications() : Promise.resolve(),
-                                  currentTab === 'payments' ? Promise.all([fetchAdminPayments(), fetchBankSettings()]) : Promise.resolve()
-                                ]);
-                                const permRes = results[0];
-
-                                if (permRes.status === 'fulfilled' && permRes.value === false) {
-                                  showToast("Sync warning: Could not refresh permissions from server.", "warning");
-                                } else {
-                                  localStorage.removeItem(getTenantCacheKeys().TIMESTAMP);
-                                  setLastUpdated(new Date());
-                                  showToast("Data synced from server!", "success");
-                                }
-                              } catch (err) {
-                                console.error("Sync data error:", err);
-                                showToast("Sync failed. Please check network connection.", "error");
-                              } finally {
-                                setIsSyncingData(false);
-                              }
-                            }}
-
+                            onClick={handleSyncData}
                             disabled={isSyncingData}
                             className="flex-auto min-w-0 h-8 px-1.5 lg:px-2 flex items-center justify-center gap-1 bg-gray-50 text-gray-700 border border-gray-200 rounded-lg text-[9.5px] lg:text-[10px] font-bold uppercase tracking-tight hover:bg-gray-100 transition-all whitespace-nowrap active:scale-95 disabled:opacity-60 cursor-pointer shadow-xs"
                           >

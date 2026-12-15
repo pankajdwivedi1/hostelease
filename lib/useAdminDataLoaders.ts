@@ -93,7 +93,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     payments = [],
     fetchAdminPayments = async () => {},
   } = props;
-  const fetchHostels = async (forceRefresh = false) => {
+  const fetchHostels = async (forceRefresh = false): Promise<boolean> => {
     try {
       const targetSlug = getActiveTenantSlug();
       const tenantKeys = getTenantCacheKeys(targetSlug);
@@ -161,9 +161,12 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
             console.warn("Failed to cache hostels");
           }
         }
+        return true;
       }
+      return false;
     } catch (error) {
       console.warn("Silent fallback: Error fetching hostels:", error);
+      return false;
     }
   };
 
@@ -176,7 +179,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     return () => window.removeEventListener("click", handleGlobalClick);
   }, [isListExpanded, showSetupWizard]);
 
-  const fetchStudents = async (forceRefresh = false) => {
+  const fetchStudents = async (forceRefresh = false): Promise<boolean> => {
     try {
       let hasCache = false;
       const tenantKeys = getTenantCacheKeys();
@@ -215,10 +218,18 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       const url = new URL("/api/students?light=true", window.location.origin);
       url.searchParams.set("tenant", targetSlug);
 
-      const response = await fetch(url.href, {
+      let response = await fetch(url.href, {
         cache: "no-cache",
         headers: { "x-user-type": userTypeHeader },
       });
+      // Retry once on transient 5xx server/DB pool errors during manual sync
+      if (!response.ok && response.status >= 500 && forceRefresh) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        response = await fetch(url.href, {
+          cache: "no-cache",
+          headers: { "x-user-type": userTypeHeader },
+        });
+      }
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
           let shouldRedirectToLogin = false;
@@ -241,13 +252,13 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
             showToast("Session expired — please log in again.", "error");
             const tenantSuffix = targetSlug && targetSlug !== "default" ? `&tenant=${encodeURIComponent(targetSlug)}` : "";
             window.location.replace(`/login?session=expired${tenantSuffix}`);
-            return;
+            return false;
           }
           showToast("Session expired or unauthorized — please log out and log in again to sync live data.", "error");
         } else if (forceRefresh) {
           showToast(`Failed to sync students (HTTP ${response.status})`, "error");
         }
-        throw new Error(`Failed to fetch students: ${response.status}`);
+        return false;
       }
       const data = await response.json();
 
@@ -308,9 +319,12 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         } catch (e) {
           console.warn("Failed to cache students", e);
         }
+        return true;
       }
+      return false;
     } catch (error) {
       console.warn("Silent fallback: Error fetching students:", error);
+      return false;
     } finally {
       setStudentsLoading(false);
     }
@@ -440,7 +454,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     }
   };
 
-  const fetchAttendanceSummary = async () => {
+  const fetchAttendanceSummary = async (): Promise<boolean> => {
     try {
       const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
@@ -460,7 +474,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       const response = await fetch(url.href, {
         headers: { "x-user-type": userTypeHeader }
       });
-      if (!response.ok) return;
+      if (!response.ok) return false;
       const data = await response.json();
 
       if (data.success) {
@@ -484,9 +498,12 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         }
 
         setLastUpdated(new Date());
+        return true;
       }
+      return false;
     } catch (error: any) {
       console.warn("Silent fallback: Error fetching attendance summary:", error?.message || error);
+      return false;
     }
   };
 
