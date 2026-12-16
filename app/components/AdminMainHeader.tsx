@@ -3,6 +3,10 @@
 import React from "react";
 import { getTenantCacheKeys } from "@/lib/adminConstants";
 
+const prefetchAllStudentsChunk = () => {
+  import("./AdminAllStudentsView").catch(() => {});
+};
+
 interface AdminMainHeaderProps {
   title?: string;
   dashboardTitle: string;
@@ -190,9 +194,9 @@ export default function AdminMainHeader({
                 </div>
               )}
 
-              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-4 w-full">
+              <div className={`flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-4 w-full ${title === "Super Admin Dashboard" ? "" : "lg:hidden"}`}>
 
-                <div className="flex justify-between items-start w-full md:w-auto shrink-0">
+                <div className="flex lg:hidden justify-between items-start w-full md:w-auto shrink-0">
 
                   <div className="shrink-0">
 
@@ -442,6 +446,9 @@ export default function AdminMainHeader({
                         {/* 9. All Students */}
 
                         <button
+                          onMouseEnter={prefetchAllStudentsChunk}
+                          onTouchStart={prefetchAllStudentsChunk}
+                          onFocus={prefetchAllStudentsChunk}
                           onClick={() => {
                               setShowAllStudents(true);
                               if (students.length === 0) fetchStudents(true);
@@ -456,13 +463,13 @@ export default function AdminMainHeader({
 
                       </div>
 
-                      {/* 💻 DESKTOP VIEW ONLY: 2 Perfectly Justified Rows (Row 1 ends flush with Row 2 Logout inside container) */}
+                      {/* 💻 DESKTOP VIEW ONLY: 2 Perfectly Justified Rows on Tablet, Single Unified Row on Wide Monitors */}
 
-                      <div className="hidden md:flex md:flex-col md:gap-1.5 w-full">
+                      <div className="hidden md:flex md:flex-col xl:flex-row md:gap-1.5 w-full">
 
                         {/* Row 1 (5 items justified across available width) */}
 
-                        <div className="flex items-center gap-1.5 w-full">
+                        <div className="flex items-center gap-1.5 w-full xl:w-auto xl:flex-[5]">
 
                           <button
                             onClick={() => setShowSystemSettingsModal(true)}
@@ -522,9 +529,9 @@ export default function AdminMainHeader({
 
                         </div>
 
-                        {/* Row 2 (6 items justified across available width till LOGOUT) */}
+                        {/* Row 2 (6 items on tablet, 3 remaining quick tools on desktop where sidebar holds All Students/Guide/Logout) */}
 
-                        <div className="flex items-center gap-1.5 w-full">
+                        <div className="flex items-center gap-1.5 w-full xl:w-auto xl:flex-[3]">
 
                           <button
                             onClick={() => setShowGatepassManagementModal(true)}
@@ -561,12 +568,15 @@ export default function AdminMainHeader({
                           </button>
 
                           <button
+                            onMouseEnter={prefetchAllStudentsChunk}
+                            onTouchStart={prefetchAllStudentsChunk}
+                            onFocus={prefetchAllStudentsChunk}
                             onClick={() => {
                                 setShowAllStudents(true);
                                 if (students.length === 0) fetchStudents(true);
                             }}
 
-                            className="flex-auto min-w-0 h-8 px-1.5 lg:px-2 flex items-center justify-center gap-1 rounded-lg bg-blue-600 text-white font-bold transition-colors hover:bg-blue-700 text-[9.5px] lg:text-[10px] uppercase tracking-tight whitespace-nowrap active:scale-95 shadow-xs"
+                            className="lg:hidden flex-auto min-w-0 h-8 px-1.5 lg:px-2 flex items-center justify-center gap-1 rounded-lg bg-blue-600 text-white font-bold transition-colors hover:bg-blue-700 text-[9.5px] lg:text-[10px] uppercase tracking-tight whitespace-nowrap active:scale-95 shadow-xs"
                           >
 
                             <span className="truncate">All Students</span>
@@ -584,7 +594,7 @@ export default function AdminMainHeader({
                               }
                             }}
 
-                            className={`flex-auto min-w-0 h-8 px-1.5 lg:px-2 rounded-lg border border-solid ${!guideDismissed ? 'border-blue-400 bg-blue-100 animate-pulse shadow-[0_0_15px_rgba(59,130,246,0.5)]' : 'border-blue-100 bg-blue-50'} text-blue-700 text-[9.5px] lg:text-[10px] font-black uppercase tracking-tight active:scale-95 transition-all flex items-center justify-center gap-1 hover:bg-blue-100 whitespace-nowrap`}
+                            className={`lg:hidden flex-auto min-w-0 h-8 px-1.5 lg:px-2 rounded-lg border border-solid ${!guideDismissed ? 'border-blue-400 bg-blue-100 animate-pulse shadow-[0_0_15px_rgba(59,130,246,0.5)]' : 'border-blue-100 bg-blue-50'} text-blue-700 text-[9.5px] lg:text-[10px] font-black uppercase tracking-tight active:scale-95 transition-all flex items-center justify-center gap-1 hover:bg-blue-100 whitespace-nowrap`}
                           >
 
                             <span>📋</span>
@@ -595,7 +605,7 @@ export default function AdminMainHeader({
 
                           <button
                             onClick={handleLogout}
-                            className="flex-auto min-w-0 h-8 px-1.5 lg:px-2 rounded-lg border border-solid border-gray-100 bg-white text-foreground text-[9.5px] lg:text-[10px] font-black uppercase tracking-tight shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1 hover:bg-gray-50 whitespace-nowrap"
+                            className="lg:hidden flex-auto min-w-0 h-8 px-1.5 lg:px-2 rounded-lg border border-solid border-gray-100 bg-white text-foreground text-[9.5px] lg:text-[10px] font-black uppercase tracking-tight shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1 hover:bg-gray-50 whitespace-nowrap"
                           >
 
                             <span className="truncate">LOGOUT</span>
@@ -614,9 +624,12 @@ export default function AdminMainHeader({
 
                     </>
                   ) : (
-                    <div className="flex items-center gap-2">
+                    <div className="flex lg:hidden items-center gap-2">
 
                       <button
+                        onMouseEnter={prefetchAllStudentsChunk}
+                        onTouchStart={prefetchAllStudentsChunk}
+                        onFocus={prefetchAllStudentsChunk}
                         onClick={() => {
                             setShowAllStudents(true);
                             if (students.length === 0) fetchStudents(true);

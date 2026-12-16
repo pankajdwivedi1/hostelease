@@ -87,8 +87,13 @@ export async function GET(request: NextRequest) {
         // 4. Notifications sync query
         const notifUrl = `/api/student/notifications?studentId=${encodeURIComponent(studentId)}&hostelName=${encodeURIComponent(hostelName)}${tenantSuffix}`;
 
-        // 5. Profile blockers sync query
-        const blockersUrl = `/api/student/profile-blockers?studentId=${encodeURIComponent(studentId)}${tenantSuffix}`;
+        // 5. Profile blockers sync query (strictly studentId, registrationId, email — never firebaseUID)
+        const blockersParams = new URLSearchParams();
+        if (studentId) blockersParams.set("studentId", studentId);
+        if (registrationId) blockersParams.set("registrationId", registrationId);
+        if (email) blockersParams.set("email", email);
+        if (tenant) blockersParams.set("tenant", tenant);
+        const blockersUrl = `/api/student/profile-blockers?${blockersParams.toString()}`;
 
         // 6. Campus network check query
         const networkUrl = `/api/check-network${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`;

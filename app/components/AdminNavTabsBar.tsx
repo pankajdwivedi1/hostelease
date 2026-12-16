@@ -2,6 +2,56 @@
 
 import React from "react";
 
+export const TAB_PREFETCHERS: Record<string, () => Promise<any>> = {
+  attendance: () => import("./AdminAttendanceTab"),
+  rooms: () => import("./AdminRoomsTab"),
+  add_student: () => import("./AdminAddStudentTab"),
+  messaging: () => import("./AdminMessagingTab"),
+  wifi_sync: () => import("./AdminWifiSyncTab"),
+  alerts: () => import("./DeanDisciplinaryAlertsConsole"),
+  payments: () => import("./AdminPaymentsTab"),
+  settings: () => import("./TenantSettingsView"),
+  gatepass: () => import("./GatepassView"),
+};
+
+export const prefetchTabChunk = (tabId: string) => {
+  const loader = TAB_PREFETCHERS[tabId];
+  if (loader) loader().catch(() => {});
+};
+
+export interface AdminNavTabItem {
+  id: string;
+  label: string;
+}
+
+export function getAdminNavTabs({
+  title,
+  isWarden,
+  canAddStudent,
+  impersonateConfig,
+  bankFormData = {},
+}: {
+  title?: string;
+  isWarden?: boolean;
+  canAddStudent?: boolean;
+  impersonateConfig?: any;
+  bankFormData?: any;
+}): AdminNavTabItem[] {
+  return [
+    { id: 'permissions', label: 'Leave Permissions' },
+    { id: 'attendance', label: 'Attendance' },
+    { id: 'rooms', label: 'Visual Rooms' },
+    ...(canAddStudent ? [{ id: 'add_student', label: 'Add Student' }] : []),
+    { id: 'messaging', label: 'Broadcast' },
+    ...((title === "Super Admin Dashboard" && !impersonateConfig) ? [{ id: 'view_as', label: 'View As' }] : []),
+    { id: 'wifi_sync', label: 'WiFi Network' },
+    ...((title === "Super Admin Dashboard" || title === "Dean Dashboard") ? [{ id: 'alerts', label: 'Security Alerts' }] : []),
+    ...((title === "Super Admin Dashboard" || title === "Dean Dashboard") ? [{ id: 'gatepass', label: 'GATEPASS' }] : []),
+    ...(!isWarden && (title === "Super Admin Dashboard" || (title === "Dean Dashboard" && bankFormData.isPaymentEnabled)) ? [{ id: 'payments', label: 'Payments' }] : []),
+    ...(!isWarden && (title === "Super Admin Dashboard" || title === "Dean Dashboard") ? [{ id: 'settings', label: 'Settings' }] : []),
+  ];
+}
+
 interface AdminNavTabsBarProps {
   currentTab: string;
   setCurrentTab: (tab: any) => void;
@@ -29,19 +79,13 @@ export default function AdminNavTabsBar({
   setShowGatepassOverlay = () => {},
   fetchAttendanceLogs = () => {},
 }: AdminNavTabsBarProps) {
-  const navTabsList = [
-    { id: 'permissions', label: 'Leave Permissions' },
-    { id: 'attendance', label: 'Attendance' },
-    { id: 'rooms', label: 'Visual Rooms' },
-    ...(canAddStudent ? [{ id: 'add_student', label: 'Add Student' }] : []),
-    { id: 'messaging', label: 'Broadcast' },
-    ...((title === "Super Admin Dashboard" && !impersonateConfig) ? [{ id: 'view_as', label: 'View As' }] : []),
-    { id: 'wifi_sync', label: 'WiFi Network' },
-    ...((title === "Super Admin Dashboard" || title === "Dean Dashboard") ? [{ id: 'alerts', label: 'Security Alerts' }] : []),
-    ...((title === "Super Admin Dashboard" || title === "Dean Dashboard") ? [{ id: 'gatepass', label: 'GATEPASS' }] : []),
-    ...(!isWarden && (title === "Super Admin Dashboard" || (title === "Dean Dashboard" && bankFormData.isPaymentEnabled)) ? [{ id: 'payments', label: 'Payments' }] : []),
-    ...(!isWarden && (title === "Super Admin Dashboard" || title === "Dean Dashboard") ? [{ id: 'settings', label: 'Settings' }] : [])
-  ];
+  const navTabsList = getAdminNavTabs({
+    title,
+    isWarden,
+    canAddStudent,
+    impersonateConfig,
+    bankFormData,
+  });
 
   const halfLen = Math.ceil(navTabsList.length / 2);
   const firstRowTabs = navTabsList.slice(0, halfLen);
@@ -75,6 +119,9 @@ export default function AdminNavTabsBar({
     return (
       <button
         key={tab.id}
+        onMouseEnter={() => prefetchTabChunk(tab.id)}
+        onTouchStart={() => prefetchTabChunk(tab.id)}
+        onFocus={() => prefetchTabChunk(tab.id)}
         onClick={() => {
           if (isGatepass) {
             setShowGatepassOverlay(true);
@@ -120,7 +167,7 @@ export default function AdminNavTabsBar({
   };
 
   return (
-    <div className="bg-[#EFEFEF]/80 p-1.5 md:p-3 rounded-2xl border border-gray-200/50 shadow-sm mb-6 w-full">
+    <div className="lg:hidden bg-[#EFEFEF]/80 p-1.5 md:p-3 rounded-2xl border border-gray-200/50 shadow-sm mb-6 w-full">
       <div className="space-y-1 md:space-y-2">
         {/* 📱 MOBILE VIEW NAVIGATION TABS (EXACT 3-ROW MARKED LAYOUT) */}
         <div className="md:hidden space-y-0.5">
@@ -137,14 +184,19 @@ export default function AdminNavTabsBar({
           )}
         </div>
 
-        {/* 💻 DESKTOP VIEW NAVIGATION TABS (CONTENT-AWARE 2-ROW FLEX SO NO TAB TRUNCATES) */}
-        <div className="hidden md:flex flex-col gap-2">
+        {/* 💻 TABLET VIEW NAVIGATION TABS (2-ROW) */}
+        <div className="hidden md:flex xl:hidden flex-col gap-2">
           <div className="flex items-center gap-1.5 lg:gap-2 w-full text-center">
             {firstRowTabs.map(t => renderTabButton(t, false))}
           </div>
           <div className="flex items-center gap-1.5 lg:gap-2 w-full text-center">
             {secondRowTabs.map(t => renderTabButton(t, false))}
           </div>
+        </div>
+
+        {/* 🖥️ WIDE DESKTOP / MONITOR NAVIGATION TABS (SINGLE FULL-WIDTH ROW) */}
+        <div className="hidden xl:flex items-center gap-1.5 w-full text-center">
+          {navTabsList.map(t => renderTabButton(t, false))}
         </div>
       </div>
     </div>

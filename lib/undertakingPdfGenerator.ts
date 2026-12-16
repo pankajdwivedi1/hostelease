@@ -23,6 +23,7 @@ export interface UndertakingPDFData {
   hosteleazeId?: string;
   tenantLogo?: string;
   tenantName?: string;
+  customUndertakingText?: string;
   customWindow?: Window | null;
 }
 
@@ -51,6 +52,7 @@ interface ResolvedUndertakingInfo {
   resolvedLogo: string;
   uvwFallbackLogo: string;
   docFilename: string;
+  customClauses: string[] | null;
 }
 
 function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingInfo {
@@ -77,8 +79,16 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
 
   const resolvedName = p.name || p.fullName || "Student";
   const resolvedParent = p.fatherName || p.motherName || "Parent / Guardian";
-  const resolvedCollege = p.collegeName || data.tenantName || p.tenant?.name || "Campus Hostel";
-  const resolvedInstitutionTitle = (data.tenantName || p.tenant?.name || resolvedCollege || "HOSTEL ADMINISTRATION").toUpperCase();
+
+  const cachedTenantName =
+    typeof window !== "undefined"
+      ? (localStorage.getItem("lastTenantName") || localStorage.getItem("tenantName") || "").trim()
+      : "";
+  const rawTenantName = (data.tenantName || p.tenant?.name || cachedTenantName || "").trim();
+  const validTenantName = rawTenantName && rawTenantName.toLowerCase() !== "hosteleaze" ? rawTenantName : "";
+
+  const resolvedCollege = p.collegeName || validTenantName || "Campus Hostel";
+  const resolvedInstitutionTitle = (validTenantName || resolvedCollege || "HOSTEL ADMINISTRATION").trim();
   const resolvedBranch = p.branch || "";
   const resolvedHostel = p.hostelName || p.hostel || "Hostel";
   const resolvedRoom = p.room || p.roomNumber || p.roomNo || "N/A";
@@ -96,13 +106,19 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
   const resolvedDate = p.joiningDate ? formatDateDDMMYYYY(p.joiningDate) : formatDateDDMMYYYY(new Date());
   const resolvedPlace = p.permanentAddress || p.homeState || "Campus";
 
-  // ID Resolution
+  // ID Resolution (strip any legacy "Hosteleaze" / "Hostelaze" prefix)
+  const stripLegacyIdPrefix = (val: string) =>
+    val
+      .replace(/hostel[ea]*z?e[\s-_]*(?:id)?[\s-_:]*/gi, "")
+      .replace(/^id[\s-_:]*/i, "")
+      .trim();
+
   const rawReg = (p.registrationId || "").trim();
   const isGuest = !rawReg || rawReg.toUpperCase().includes("GUEST") || rawReg.toUpperCase() === "SEC";
-  const cleanReg = !isGuest 
-    ? rawReg.replace(/^hostel[e|a]z?e[\s-_]*id[\s-_]*/i, "").trim() 
-    : "PENDING";
-  const displayId = data.hosteleazeId || `Hosteleaze ID-${cleanReg}`;
+  const cleanRegFromProfile = !isGuest ? stripLegacyIdPrefix(rawReg) : "";
+  const cleanRegFromProp = stripLegacyIdPrefix(data.hosteleazeId || "");
+  const cleanReg = cleanRegFromProfile || cleanRegFromProp || "PENDING";
+  const displayId = `ID-${cleanReg}`;
 
   // Authority Contacts (no hardcoded campus contacts)
   const deanName = data.deanContactInfo?.name || "Dean Hostel";
@@ -149,7 +165,30 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
     }
   }
 
-  const docFilename = `Hosteleaze_Undertaking_${resolvedName.replace(/[^a-zA-Z0-9]/g, "_")}_${cleanReg}.pdf`;
+  const docFilename = `Undertaking_${resolvedName.replace(/[^a-zA-Z0-9]/g, "_")}_${cleanReg}.pdf`;
+
+  let customClauses: string[] | null = null;
+  if (data.customUndertakingText && data.customUndertakingText.trim()) {
+    const replaced = data.customUndertakingText
+      .replace(/{name}/g, resolvedName)
+      .replace(/{parent}/g, resolvedParent)
+      .replace(/{college}/g, resolvedCollege)
+      .replace(/{email}/g, resolvedEmail || "N/A")
+      .replace(/{phone}/g, resolvedPhone)
+      .replace(/{date}/g, resolvedDate)
+      .replace(/{place}/g, resolvedPlace)
+      .replace(/{address}/g, resolvedPlace)
+      .replace(/S\/o\s*[\/\\]\s*D\/o/gi, parentRelation)
+      .replace(/S\/o\s+or\s+D\/o/gi, parentRelation);
+    const extracted = replaced
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => /^\d+\.\s+/.test(line))
+      .map((line) => line.replace(/^\d+\.\s+/, "").trim());
+    if (extracted.length > 0) {
+      customClauses = extracted;
+    }
+  }
 
   return {
     resolvedName,
@@ -175,7 +214,8 @@ function resolveUndertakingData(data: UndertakingPDFData): ResolvedUndertakingIn
     wardenPhone,
     resolvedLogo,
     uvwFallbackLogo,
-    docFilename
+    docFilename,
+    customClauses
   };
 }
 
@@ -333,6 +373,8 @@ function getUndertakingCssStyles(isScopedOverlay = false): string {
       display: flex;
       align-items: center;
       gap: 12px;
+      min-width: 0;
+      flex: 1;
     }
     ${scopePrefix}.header-logo {
       width: 50px;
@@ -341,14 +383,16 @@ function getUndertakingCssStyles(isScopedOverlay = false): string {
       border-radius: 8px;
       background: #fff;
       box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+      flex-shrink: 0;
     }
     ${scopePrefix}.inst-title {
-      font-size: 14pt;
+      font-size: 12.5pt;
       font-weight: 900;
       color: #0f172a;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.3px;
       text-transform: uppercase;
-      line-height: 1.15;
+      line-height: 1.18;
+      word-break: break-word;
     }
     ${scopePrefix}.undertaking-title {
       font-size: 10.5pt;
@@ -363,6 +407,15 @@ function getUndertakingCssStyles(isScopedOverlay = false): string {
       font-weight: 600;
       color: #64748b;
       margin-top: 2px;
+    }
+    ${scopePrefix}.inst-sub a {
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    ${scopePrefix}.inst-sub a:hover {
+      color: #2563eb;
+      text-decoration: underline;
     }
     ${scopePrefix}.badge-verified {
       background: #ecfdf5;
@@ -522,10 +575,34 @@ function getUndertakingCssStyles(isScopedOverlay = false): string {
 }
 
 function getUndertakingBodyHtml(info: ResolvedUndertakingInfo): string {
+  const defaultClausesHtml = `
+      <li>I shall maintain discipline, decorum, and good conduct at all times within the hostel premises and shall not indulge in any act of indiscipline or misconduct.</li>
+      <li>I shall not leave the hostel premises without obtaining prior permission from the competent authority, wherever applicable.</li>
+      <li>I shall not keep or use any prohibited electrical or electronic appliances in the hostel. Any violation of this provision shall render me liable to disciplinary action as recommended by the Discipline Committee.</li>
+      <li>I shall neither possess, consume, nor distribute any intoxicating substances, alcoholic beverages, tobacco, cigarettes, vaping devices, or any other smoking materials within the hostel premises. Violation of this condition may result in disciplinary action, including expulsion from the hostel.</li>
+      <li>I shall neither engage in nor encourage ragging or any other form of harassment, bullying, or in disciplinary activity. I further undertake to immediately report any such incident to the hostel administration or the appropriate institutional authority.</li>
+      <li>I shall strictly comply with all the rules, regulations, instructions, and guidelines issued by the hostel administration and the mess management from time to time.</li>
+      <li>I shall not permit any unauthorized person or non-hosteller to stay in or occupy my hostel room without prior written permission from the hostel administration.</li>
+      <li>I acknowledge that I am solely responsible for the safety and security of my personal belongings, cash, valuables, and other possessions. The institution and hostel administration shall not be held liable for any loss, theft, or damage to the same.</li>
+      <li>I undertake to promptly inform the institution of any change in my residential address, contact details, or the contact details of my parent(s)/guardian(s).</li>
+      <li>A student securing less than 75% attendance in any two semesters shall not be eligible for hostel admission or renewal of hostel accommodation for the subsequent academic session.</li>
+      <li>The hostel allotment shall remain valid only up to 30 June of the respective academic session unless otherwise notified by the institution.</li>
+      <li>In the event of vacating the hostel before the completion of the academic session, I shall be liable to pay the full hostel fee for the entire academic year and mess charges up to the month in which I vacate the hostel. The hostel fee shall be non-refundable under any circumstances.</li>
+      <li>The hostel administration reserves the absolute right to change, shift, or reassign my hostel room at any time in the interest of administration, discipline, maintenance, or any other institutional requirement.</li>
+      <li>I understand and agree that the hostel fee is subject to revision from the subsequent academic session as determined by the competent authority of the institution.</li>
+      <li>I further undertake to comply with any additional rules, regulations, or instructions issued by the institution or hostel administration from time to time. Failure to comply with any of the above conditions may result in disciplinary action, including suspension or cancellation of hostel accommodation, without prejudice to any other action deemed appropriate by the institution.</li>
+      <li>I will not remain in hostel room during the class hours, without any valid reason. In case there is a reason, the warden will be informed by me. In case I fail to do so, action may be taken against me.</li>`;
+
+  const clausesHtml = info.customClauses && info.customClauses.length > 0
+    ? info.customClauses
+        .map((c) => `<li>${c.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</li>`)
+        .join("\n      ")
+    : defaultClausesHtml;
+
   return `
   <div class="action-bar no-print">
     <div>
-      <strong style="font-size: 13px;">Hosteleaze • Official Hostel Admission Undertaking</strong>
+      <strong style="font-size: 13px;">${info.resolvedInstitutionTitle} • Official Hostel Admission Undertaking</strong>
       <div style="font-size: 10.5px; color: #94a3b8;">Formatted for 1-Page A4 PDF • Crisp Vector Text (Print or Save As PDF)</div>
     </div>
     <div style="display: flex; gap: 8px;">
@@ -538,11 +615,11 @@ function getUndertakingBodyHtml(info: ResolvedUndertakingInfo): string {
     <!-- Header -->
     <div class="header-box">
       <div class="header-left">
-        <img class="header-logo" src="${info.resolvedLogo}" alt="College / Hosteleaze Logo" onerror="if (this.src !== '${info.uvwFallbackLogo}') { this.src = '${info.uvwFallbackLogo}'; }" />
+        <img class="header-logo" src="${info.resolvedLogo}" alt="University / Institution Logo" onerror="if (this.src !== '${info.uvwFallbackLogo}') { this.src = '${info.uvwFallbackLogo}'; }" />
         <div>
           <div class="inst-title">${info.resolvedInstitutionTitle}</div>
           <div class="undertaking-title">HOSTEL ADMISSION & DISCIPLINARY UNDERTAKING</div>
-          <div class="inst-sub">Hosteleaze Smart Campus Automation System</div>
+          <div class="inst-sub"><a href="https://www.hosteleaze.com" target="_blank" rel="noopener noreferrer">Smart Campus Automation System</a></div>
         </div>
       </div>
       <div style="text-align: right; flex-shrink: 0;">
@@ -580,24 +657,9 @@ function getUndertakingBodyHtml(info: ResolvedUndertakingInfo): string {
       I, <strong>${info.resolvedName}</strong>, ${info.parentRelation} <strong>${info.resolvedParent}</strong>, student of <strong>${info.resolvedCollege}</strong> (Email: ${info.resolvedEmail}, Mobile: ${info.resolvedPhone}), hereby undertake that I shall abide by the following terms and conditions governing my stay in the hostel:
     </div>
 
-    <!-- The 16 Clauses (Numbered, Spacious & Justified) -->
+    <!-- Clauses (Numbered, Spacious & Justified) -->
     <ol class="rules-list">
-      <li>I shall maintain discipline, decorum, and good conduct at all times within the hostel premises and shall not indulge in any act of indiscipline or misconduct.</li>
-      <li>I shall not leave the hostel premises without obtaining prior permission from the competent authority, wherever applicable.</li>
-      <li>I shall not keep or use any prohibited electrical or electronic appliances in the hostel. Any violation of this provision shall render me liable to disciplinary action as recommended by the Discipline Committee.</li>
-      <li>I shall neither possess, consume, nor distribute any intoxicating substances, alcoholic beverages, tobacco, cigarettes, vaping devices, or any other smoking materials within the hostel premises. Violation of this condition may result in disciplinary action, including expulsion from the hostel.</li>
-      <li>I shall neither engage in nor encourage ragging or any other form of harassment, bullying, or in disciplinary activity. I further undertake to immediately report any such incident to the hostel administration or the appropriate institutional authority.</li>
-      <li>I shall strictly comply with all the rules, regulations, instructions, and guidelines issued by the hostel administration and the mess management from time to time.</li>
-      <li>I shall not permit any unauthorized person or non-hosteller to stay in or occupy my hostel room without prior written permission from the hostel administration.</li>
-      <li>I acknowledge that I am solely responsible for the safety and security of my personal belongings, cash, valuables, and other possessions. The institution and hostel administration shall not be held liable for any loss, theft, or damage to the same.</li>
-      <li>I undertake to promptly inform the institution of any change in my residential address, contact details, or the contact details of my parent(s)/guardian(s).</li>
-      <li>A student securing less than 75% attendance in any two semesters shall not be eligible for hostel admission or renewal of hostel accommodation for the subsequent academic session.</li>
-      <li>The hostel allotment shall remain valid only up to 30 June of the respective academic session unless otherwise notified by the institution.</li>
-      <li>In the event of vacating the hostel before the completion of the academic session, I shall be liable to pay the full hostel fee for the entire academic year and mess charges up to the month in which I vacate the hostel. The hostel fee shall be non-refundable under any circumstances.</li>
-      <li>The hostel administration reserves the absolute right to change, shift, or reassign my hostel room at any time in the interest of administration, discipline, maintenance, or any other institutional requirement.</li>
-      <li>I understand and agree that the hostel fee is subject to revision from the subsequent academic session as determined by the competent authority of the institution.</li>
-      <li>I further undertake to comply with any additional rules, regulations, or instructions issued by the institution or hostel administration from time to time. Failure to comply with any of the above conditions may result in disciplinary action, including suspension or cancellation of hostel accommodation, without prejudice to any other action deemed appropriate by the institution.</li>
-      <li>I will not remain in hostel room during the class hours, without any valid reason. In case there is a reason, the warden will be informed by me. In case I fail to do so, action may be taken against me.</li>
+      ${clausesHtml}
     </ol>
 
     <!-- Declaration & Signatures -->
@@ -635,7 +697,7 @@ function getUndertakingBodyHtml(info: ResolvedUndertakingInfo): string {
 
     <!-- Footer -->
     <div class="footer-bar">
-      <div>Certified Computer-Generated Record • <strong>Hosteleaze Smart Campus Platform</strong></div>
+      <div>Certified Computer-Generated Record • <strong>${info.resolvedInstitutionTitle}</strong></div>
       <div>Document ID: <strong>${info.displayId}</strong> • Legally Binding Onboarding Archive</div>
     </div>
   </div>

@@ -2324,10 +2324,14 @@ export const db = {
             const whereClause: any = { tenantId };
             if (filter.hostelName) {
                 if (typeof filter.hostelName === 'object' && filter.hostelName.$regex) {
-                    const pattern = filter.hostelName.$regex.replace(/^\^|\$$/g, '');
-                    whereClause.hostelName = { contains: pattern, mode: 'insensitive' };
+                    const rawRegex = String(filter.hostelName.$regex);
+                    const isExact = rawRegex.startsWith('^') && rawRegex.endsWith('$');
+                    const pattern = rawRegex.replace(/^\^|\$$/g, '');
+                    whereClause.hostelName = isExact
+                        ? { equals: pattern, mode: 'insensitive' }
+                        : { contains: pattern, mode: 'insensitive' };
                 } else {
-                    whereClause.hostelName = filter.hostelName;
+                    whereClause.hostelName = { equals: String(filter.hostelName).trim(), mode: 'insensitive' };
                 }
             }
 
@@ -2961,8 +2965,19 @@ export const db = {
             const whereClause: any = {
                 student: { tenantId }
             };
-            if (filter.hostelName) whereClause.hostelName = filter.hostelName;
-            if (filter.studentId) whereClause.studentId = filter.studentId;
+            if (filter.hostelName) {
+                whereClause.hostelName = { equals: String(filter.hostelName).trim(), mode: 'insensitive' };
+            }
+            if (filter.studentId) {
+                whereClause.studentId = String(filter.studentId).trim();
+            }
+            if (filter.fieldId) {
+                whereClause.fieldId = String(filter.fieldId).trim();
+            }
+            // Guard: never return every student's progress in the tenant if an unsupported filter was passed
+            if (!filter.hostelName && !filter.studentId && !filter.fieldId) {
+                return [];
+            }
 
             const records = await prisma.studentFieldProgress.findMany({
                 where: whereClause
@@ -2971,14 +2986,22 @@ export const db = {
         },
 
         upsert: async (recordData: any) => {
-            const filter = {
-                studentId: recordData.studentId,
-                fieldId: recordData.fieldId,
-                hostelName: recordData.hostelName
-            };
-            const prismaData = filterStudentFieldProgressForPrisma(recordData);
+            const cleanStudentId = String(recordData.studentId).trim();
+            const cleanFieldId = String(recordData.fieldId).trim();
+            const cleanHostelName = String(recordData.hostelName || "").trim();
+            const prismaData = filterStudentFieldProgressForPrisma({
+                ...recordData,
+                studentId: cleanStudentId,
+                fieldId: cleanFieldId,
+                hostelName: cleanHostelName,
+                firebaseUid: cleanStudentId,
+            });
             const existing = await prisma.studentFieldProgress.findFirst({
-                where: filter
+                where: {
+                    studentId: cleanStudentId,
+                    fieldId: cleanFieldId,
+                    hostelName: { equals: cleanHostelName, mode: 'insensitive' },
+                }
             });
             if (existing) {
                 const data = await prisma.studentFieldProgress.update({
@@ -3001,8 +3024,16 @@ export const db = {
             const whereClause: any = {
                 student: { tenantId }
             };
-            if (filter.hostelName) whereClause.hostelName = filter.hostelName;
-            if (filter.studentId) whereClause.studentId = filter.studentId;
+            if (filter.hostelName) {
+                whereClause.hostelName = { equals: String(filter.hostelName).trim(), mode: 'insensitive' };
+            }
+            if (filter.studentId) {
+                if (typeof filter.studentId === 'object' && Array.isArray(filter.studentId.$in)) {
+                    whereClause.studentId = { in: filter.studentId.$in.map(String) };
+                } else {
+                    whereClause.studentId = String(filter.studentId).trim();
+                }
+            }
 
             const result = await prisma.studentFieldProgress.deleteMany({
                 where: whereClause

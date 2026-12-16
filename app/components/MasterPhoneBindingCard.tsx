@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Smartphone, ShieldCheck, CheckCircle2, Trash2, RefreshCw } from "lucide-react";
 import { showToast, showConfirm } from "@/lib/toast";
+import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 
 function urlBase64ToUint8Array(base64String: string) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -199,7 +200,7 @@ export default function MasterPhoneBindingCard({
               {deviceStatus.deviceName || "Personal Mobile Phone"}
             </p>
             <p className="text-[8.5px] sm:text-[9px] text-gray-400 mt-0.5">
-              Paired: {deviceStatus.boundAt ? new Date(deviceStatus.boundAt).toLocaleDateString() : "Active"}
+              Paired: {deviceStatus.boundAt ? formatDateDDMMYYYY(deviceStatus.boundAt) : "Active"}
             </p>
           </div>
           <button

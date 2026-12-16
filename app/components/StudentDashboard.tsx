@@ -111,6 +111,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     // ⚡ REQUEST DEDUPLICATION & FOCUS THROTTLE REFS
     const settingsCacheRef = useRef<{ data: any; ts: number } | null>(null);
+    const [settingsVersion, setSettingsVersion] = useState(0);
     const lastFocusSyncRef = useRef<number>(0);
 
     const wardenContactInfo = useMemo(() => {
@@ -163,12 +164,12 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         const cachedSettings = settingsCacheRef.current?.data || {};
         const bankDetails = cachedSettings?.universityBankDetails || {};
         return {
-            name: p.deanName || bankDetails?.deanName || bankDetails?.contactName || "Dean Hostel",
-            phone: p.deanPhone || p.deanNumber || cachedSettings?.deanPhone || bankDetails?.deanPhone || bankDetails?.contactPhone || "",
-            email: p.deanEmail || bankDetails?.email || "",
+            name: cachedSettings?.deanName || bankDetails?.deanName || bankDetails?.contactName || p.deanName || "Dean Hostel",
+            phone: cachedSettings?.deanPhone || bankDetails?.deanPhone || bankDetails?.contactPhone || p.deanPhone || p.deanNumber || "",
+            email: cachedSettings?.deanEmail || bankDetails?.deanEmail || bankDetails?.email || p.deanEmail || "",
             designation: "Dean Hostel"
         };
-    }, [studentProfile, serverHostelConfigs]);
+    }, [studentProfile, serverHostelConfigs, settingsVersion]);
 
     const deanContactPhone = deanContactInfo.phone;
 
@@ -292,7 +293,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         formatted = formatted.replace(/\r?\n\s*[─\-_—=]{5,}\s*\r?\n/g, '\n\n').replace(/^[─\-_—=]{5,}$/gm, '');
 
         return formatted;
-    }, [studentProfile, wardenContactInfo, deanContactInfo]);
+    }, [studentProfile, wardenContactInfo, deanContactInfo, settingsVersion]);
 
     const [loading, setLoading] = useState(!initialData);
     const [submitting, setSubmitting] = useState(false);
@@ -593,26 +594,18 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         const studentId = currentProfile?._id || currentProfile?.id;
         if (!studentId) return;
 
-        // Genuine admin or guest accounts bypass enforcement.
-        const isGuestOrAdmin = Boolean(
-            currentProfile?.registrationId?.toUpperCase().startsWith("GUEST") ||
+        // Only pure admin accounts bypass enforcement unconditionally; GUEST-* accounts are evaluated by server (enforced when explicitly targeted by admin)
+        const isPureAdmin = Boolean(
             currentProfile?.role === "admin" ||
             currentProfile?.isAdmin
         );
-        if (isGuestOrAdmin) {
+        if (isPureAdmin) {
             setShowFieldEnforcementModal(false);
             setShowMandatoryUpdate(false);
             return;
         }
 
         try {
-            if (typeof window !== 'undefined') {
-                const sessionOk = sessionStorage.getItem(`enforcement_ok_${studentId}`);
-                if (sessionOk === 'true') {
-                    setShowFieldEnforcementModal(false);
-                    return;
-                }
-            }
             const reqHeaders = {
                 'Cache-Control': 'no-cache, no-store, must-revalidate',
                 'x-user-type': 'student',
@@ -624,7 +617,6 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             const syncData = await getSharedStudentSync(
                 {
                     studentId: String(studentId),
-                    firebaseUID: currentProfile?.firebaseUID || (currentProfile as any)?.firebaseUid,
                     registrationId: currentProfile?.registrationId,
                     email: currentProfile?.email,
                     hostelName: currentProfile?.hostelName,
@@ -636,7 +628,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             );
             let data: any = syncData?.blockers?.ok ? syncData.blockers.data : null;
             if (!data) {
-                const res = await fetch(`/api/student/profile-blockers?studentId=${studentId}${getTenantParam(false)}`, {
+                const blockerParams = new URLSearchParams();
+                blockerParams.set("studentId", String(studentId));
+                if (currentProfile?.registrationId) blockerParams.set("registrationId", String(currentProfile.registrationId));
+                if (currentProfile?.email) blockerParams.set("email", String(currentProfile.email));
+                const res = await fetch(`/api/student/profile-blockers?${blockerParams.toString()}${getTenantParam(false)}`, {
                     cache: 'no-store',
                     headers: reqHeaders
                 });
@@ -646,24 +642,20 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
             if (data.hasBlockers && Array.isArray(data.missingFields) && data.missingFields.length > 0) {
                 console.log(`[FieldEnforcement] Enforced student ${currentProfile.registrationId} has ${data.missingFields.length} active blockers`);
-                if (typeof window !== 'undefined') {
-                    try { sessionStorage.removeItem(`enforcement_ok_${studentId}`); } catch {}
-                }
                 setEnforcedMissingFields(data.missingFields);
                 setEnforcementConfig(data.enforcement);
-                const initialFormData: Record<string, string> = {};
-                data.missingFields.forEach((f: any) => {
-                    initialFormData[f.fieldId] = "";
+                setEnforcementFormData(prev => {
+                    const next: Record<string, string> = {};
+                    data.missingFields.forEach((f: any) => {
+                        next[f.fieldId] = prev[f.fieldId] ?? "";
+                    });
+                    return next;
                 });
-                setEnforcementFormData(initialFormData);
                 setShowFieldEnforcementModal(true);
                 setShowMandatoryUpdate(false);
             } else {
                 setShowFieldEnforcementModal(false);
                 setEnforcedMissingFields([]);
-                if (typeof window !== 'undefined') {
-                    try { sessionStorage.setItem(`enforcement_ok_${studentId}`, 'true'); } catch {}
-                }
             }
         } catch (e) {
                 console.warn("Profile enforcement check is temporarily unavailable:", e);
@@ -1283,6 +1275,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         const parsed = JSON.parse(localCached);
                         if (parsed && parsed.data) {
                             const data = parsed.data;
+                            settingsCacheRef.current = { data, ts: parsed.ts || Date.now() };
+                            setSettingsVersion(v => v + 1);
                             setFormBuilderConfig(data.formBuilderConfig || []);
                             if (data.startTime && data.endTime) setAttendanceWindow({ start: data.startTime, end: data.endTime });
                             if (data.overlapRadius !== undefined) setOverlapRadius(data.overlapRadius);
@@ -1300,6 +1294,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             if (!boot?.success || !data) return;
             if (data.success) {
                 settingsCacheRef.current = { data, ts: Date.now() };
+                setSettingsVersion(v => v + 1);
                 if (typeof window !== 'undefined') {
                     try { localStorage.setItem("cached_sys_settings_v1", JSON.stringify({ data, ts: Date.now() })); } catch {}
                 }
@@ -2640,13 +2635,13 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     // ⚡ REAL-TIME PUSH NOTIFICATION ACTIVE-TAB LISTENER (WhatsApp-style live modal popup)
     useEffect(() => {
         if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+        if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+            // Listener preserved without sessionStorage cache skip
+        }
         const handleSwMessage = (event: MessageEvent) => {
             if (event.data?.type === "PUSH_NOTIFICATION_RECEIVED") {
                 console.log("⚡ [Push Event] Live Push Notification received in active dashboard tab:", event.data);
                 if (studentProfile) {
-                    if (typeof window !== 'undefined') {
-                        try { sessionStorage.removeItem(`enforcement_ok_${studentProfile._id}`); } catch {}
-                    }
                     checkFieldEnforcement(studentProfile);
                 }
             }
@@ -3297,8 +3292,17 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             (studentProfile as any)?.isAdmin
         );
 
-        // 🔒 FIELD ENFORCEMENT CHECK: Hard-block gatepass only if student has pending enforced fields from admin
-        if (!isGuestOrAdmin && showFieldEnforcementModal && enforcedMissingFields.length > 0) {
+        // 🔒 FIELD ENFORCEMENT CHECK: Hard-block gatepass whenever student has active pending enforced fields
+        const isPureAdminRole = Boolean(
+            (typeof window !== "undefined" && (
+                localStorage.getItem("userType") === "admin" ||
+                localStorage.getItem("userType") === "warden" ||
+                localStorage.getItem("userType") === "superadmin"
+            )) ||
+            (studentProfile as any)?.role === "admin" ||
+            (studentProfile as any)?.isAdmin
+        );
+        if (!isPureAdminRole && showFieldEnforcementModal && enforcedMissingFields.length > 0) {
             setShowFieldEnforcementModal(true);
             showToast("⚠️ Action Required: Please complete your mandatory profile details before applying for a gate pass.", "error");
             return;
@@ -3599,6 +3603,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             const oldVal = (f.currentValue || '').toString().trim();
             if (!oldVal) return false; // Was empty in database, any valid value is accepted
             const newVal = (enforcementFormData[f.fieldId] || '').toString().trim();
+            if (f.fieldId === 'dob' || f.fieldId === 'joiningDate') {
+                const oldFmt = formatDateDDMMYYYY(oldVal) || oldVal;
+                const newFmt = formatDateDDMMYYYY(newVal) || newVal;
+                return newFmt.toUpperCase() === oldFmt.toUpperCase();
+            }
             return newVal.toUpperCase() === oldVal.toUpperCase();
         });
 
@@ -3633,15 +3642,32 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             setSavingEnforcementFields(true);
 
             const updateData: Record<string, string> = {};
-            enforcedMissingFields.forEach(f => {
-                let val = enforcementFormData[f.fieldId].trim();
+            for (const f of enforcedMissingFields) {
+                let val = (enforcementFormData[f.fieldId] || '').trim();
+                if (f.fieldId === 'email') {
+                    val = val.toLowerCase();
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+                        alert(`⚠️ Please enter a valid email address for ${f.fieldLabel}.`);
+                        setSavingEnforcementFields(false);
+                        return;
+                    }
+                }
+                if (['phoneNumber', 'fatherNumber', 'motherNumber', 'localGuardianPhoneNumber'].includes(f.fieldId)) {
+                    const digits = val.replace(/\D/g, '');
+                    if (digits.length !== 10) {
+                        alert(`⚠️ Please enter a valid 10-digit phone number for ${f.fieldLabel}.`);
+                        setSavingEnforcementFields(false);
+                        return;
+                    }
+                    val = digits;
+                }
                 if (isErpField(f.fieldId, f.fieldLabel)) {
                     val = val.toUpperCase().replace(/\s+/g, '');
                     updateData['erpInformation'] = val;
                     updateData['erpId'] = val;
                 }
                 updateData[f.fieldId] = val;
-            });
+            }
 
             const response = await fetch(`/api/students/${studentProfile._id}${getTenantParam()}`, {
                 method: "PATCH",
@@ -3659,15 +3685,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             if (!response.ok) throw new Error(data?.error || `Failed to update profile: ${response.status}`);
 
             if (data.success) {
-                // ⚡ NEW: Mark fields as completed in the FieldEnforcement tracking system
-                // This ensures the Admin Dashboard "Status" view updates immediately
+                // ⚡ Mark fields as completed using Student ID & Email ID (never Firebase UID)
                 try {
                     await fetch(`/api/admin/field-enforcement/progress${getTenantParam()}`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                             studentId: studentProfile._id,
-                            firebaseUID: studentProfile.firebaseUID || studentProfile._id,
+                            registrationId: studentProfile.registrationId,
+                            email: studentProfile.email,
                             hostelName: studentProfile.hostelName,
                             fieldIds: enforcedMissingFields.map(f => f.fieldId)
                         })
@@ -4515,8 +4541,17 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             (studentProfile as any)?.isAdmin
         );
 
-        // 🔒 FIELD ENFORCEMENT CHECK: Hard-block attendance only if student has pending enforced fields from admin
-        if (!isGuestOrAdmin && showFieldEnforcementModal && enforcedMissingFields.length > 0) {
+        // 🔒 FIELD ENFORCEMENT CHECK: Hard-block attendance whenever student has active pending enforced fields
+        const isPureAdminForAtt = Boolean(
+            (typeof window !== "undefined" && (
+                localStorage.getItem("userType") === "admin" ||
+                localStorage.getItem("userType") === "warden" ||
+                localStorage.getItem("userType") === "superadmin"
+            )) ||
+            (studentProfile as any)?.role === "admin" ||
+            (studentProfile as any)?.isAdmin
+        );
+        if (!isPureAdminForAtt && showFieldEnforcementModal && enforcedMissingFields.length > 0) {
             setShowFieldEnforcementModal(true);
             showToast("⚠️ Action Required: Please complete your mandatory profile details before marking attendance.", "error");
             return;
@@ -4803,8 +4838,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 </div>
             </div>
 
-            <main className="w-full max-w-4xl mx-auto">
-                <div className={`px-3.5 pb-1 sm:p-6 ${showProfile ? 'pt-0 space-y-1 sm:space-y-4' : 'pt-2.5 space-y-2.5 sm:space-y-6'}`}>
+            <main className="w-full max-w-4xl lg:max-w-[1360px] 2xl:max-w-[1520px] mx-auto">
+                <div className={`px-3.5 pb-1 sm:p-6 lg:px-8 ${showProfile ? 'pt-0 space-y-1 sm:space-y-4' : 'pt-2.5 space-y-2.5 sm:space-y-6'}`}>
                     {!showProfile ? (
                         <>
                             {isParentView && showSoundBanner && (
@@ -4962,34 +4997,55 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                 submitting={submitting}
                             />
 
-                            <StudentLatestStatusCard
-                                latestPermission={latestPermission}
-                                studentProfile={studentProfile}
-                                isParentView={isParentView}
-                                setShowPermissionsHistory={setShowPermissionsHistory}
-                                openStudentEditLeaveModal={openStudentEditLeaveModal}
-                                handleRemoveLeave={handleRemoveLeave}
-                                isRemovingLeave={isRemovingLeave}
-                                isUpdatingParentStatus={isUpdatingParentStatus}
-                                handleParentApproval={handleParentApproval}
-                                setActiveConsentVideoUrl={setActiveConsentVideoUrl}
-                                prefetchVideo={prefetchVideo}
-                                prefetchedVideoUrls={prefetchedVideoUrls}
-                            />
-
-                            <StudentHomeInfoSection
-                                studentProfile={studentProfile}
-                                mobileProfileTab={mobileProfileTab}
-                                setMobileProfileTab={setMobileProfileTab}
-                                formBuilderConfig={formBuilderConfig}
-                                enableVideoVoiceCall={enableVideoVoiceCall}
-                                wardenContactPhone={wardenContactPhone}
-                                wardenContactInfo={wardenContactInfo}
-                                deanContactPhone={deanContactPhone}
-                                deanContactInfo={deanContactInfo}
-                                setShowUndertakingModal={setShowUndertakingModal}
-                                isProfileLoading={Boolean(loading)}
-                            />
+                            {latestPermission && latestPermission.status !== 'cancelled' ? (
+                                <div className="space-y-2.5 sm:space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+                                    <div className="lg:col-span-5">
+                                        <StudentLatestStatusCard
+                                            latestPermission={latestPermission}
+                                            studentProfile={studentProfile}
+                                            isParentView={isParentView}
+                                            setShowPermissionsHistory={setShowPermissionsHistory}
+                                            openStudentEditLeaveModal={openStudentEditLeaveModal}
+                                            handleRemoveLeave={handleRemoveLeave}
+                                            isRemovingLeave={isRemovingLeave}
+                                            isUpdatingParentStatus={isUpdatingParentStatus}
+                                            handleParentApproval={handleParentApproval}
+                                            setActiveConsentVideoUrl={setActiveConsentVideoUrl}
+                                            prefetchVideo={prefetchVideo}
+                                            prefetchedVideoUrls={prefetchedVideoUrls}
+                                        />
+                                    </div>
+                                    <div className="lg:col-span-7">
+                                        <StudentHomeInfoSection
+                                            studentProfile={studentProfile}
+                                            mobileProfileTab={mobileProfileTab}
+                                            setMobileProfileTab={setMobileProfileTab}
+                                            formBuilderConfig={formBuilderConfig}
+                                            enableVideoVoiceCall={enableVideoVoiceCall}
+                                            wardenContactPhone={wardenContactPhone}
+                                            wardenContactInfo={wardenContactInfo}
+                                            deanContactPhone={deanContactPhone}
+                                            deanContactInfo={deanContactInfo}
+                                            setShowUndertakingModal={setShowUndertakingModal}
+                                            isProfileLoading={Boolean(loading)}
+                                        />
+                                    </div>
+                                </div>
+                            ) : (
+                                <StudentHomeInfoSection
+                                    studentProfile={studentProfile}
+                                    mobileProfileTab={mobileProfileTab}
+                                    setMobileProfileTab={setMobileProfileTab}
+                                    formBuilderConfig={formBuilderConfig}
+                                    enableVideoVoiceCall={enableVideoVoiceCall}
+                                    wardenContactPhone={wardenContactPhone}
+                                    wardenContactInfo={wardenContactInfo}
+                                    deanContactPhone={deanContactPhone}
+                                    deanContactInfo={deanContactInfo}
+                                    setShowUndertakingModal={setShowUndertakingModal}
+                                    isProfileLoading={Boolean(loading)}
+                                />
+                            )}
 
                             <StudentFeeDetailsModal
                                 isOpen={showFeeDetailsModal}
@@ -5074,21 +5130,6 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                 setStudentProfile={setStudentProfile}
                             />
 
-                            {/* ⚡ DYNAMIC FIELD ENFORCEMENT MODAL - Blocks all actions until fields are filled */}
-                            <StudentFieldEnforcementModal
-                                isOpen={showFieldEnforcementModal}
-                                enforcedMissingFields={enforcedMissingFields}
-                                enforcementConfig={enforcementConfig}
-                                enforcementFormData={enforcementFormData}
-                                setEnforcementFormData={setEnforcementFormData}
-                                formBuilderConfig={formBuilderConfig}
-                                savingEnforcementFields={savingEnforcementFields}
-                                studentProfile={studentProfile}
-                                isGuestOrAdmin={Boolean(isParentView || studentProfile?.registrationId?.toUpperCase().startsWith("GUEST") || (studentProfile as any)?.role === "admin")}
-                                collegeInfo={resolveCollegeAndErpPrefix(studentProfile)}
-                                handleFieldEnforcementSubmit={handleFieldEnforcementSubmit}
-                            />
-
                             <StudentFaceVerificationModal
                                 cameraActive={cameraActive}
                                 videoRef={videoRef}
@@ -5131,6 +5172,21 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     )}
                 </div>
             </main>
+
+            {/* ⚡ DYNAMIC FIELD ENFORCEMENT MODAL - Always rendered above dashboard & profile views until filled */}
+            <StudentFieldEnforcementModal
+                isOpen={showFieldEnforcementModal}
+                enforcedMissingFields={enforcedMissingFields}
+                enforcementConfig={enforcementConfig}
+                enforcementFormData={enforcementFormData}
+                setEnforcementFormData={setEnforcementFormData}
+                formBuilderConfig={formBuilderConfig}
+                savingEnforcementFields={savingEnforcementFields}
+                studentProfile={studentProfile}
+                isGuestOrAdmin={Boolean(isParentView || studentProfile?.registrationId?.toUpperCase().startsWith("GUEST") || (studentProfile as any)?.role === "admin")}
+                collegeInfo={resolveCollegeAndErpPrefix(studentProfile)}
+                handleFieldEnforcementSubmit={handleFieldEnforcementSubmit}
+            />
 
             {/* Mandatory Device Registration Modal */}
             <StudentDeviceRegistrationModal
@@ -5182,6 +5238,13 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 deanContactPhone={deanContactPhone}
                 getFormattedUndertaking={getFormattedUndertaking}
                 tenantLogo={tenantLogo}
+                tenantName={tenantName}
+                customUndertakingText={
+                    settingsCacheRef.current?.data?.undertakingText &&
+                    settingsCacheRef.current.data.undertakingText !== DEFAULT_UNDERTAKING_TEXT
+                        ? settingsCacheRef.current.data.undertakingText
+                        : ""
+                }
             />
 
             <footer className={`${showProfile ? 'hidden sm:block' : ''} mt-3 sm:mt-auto py-2 sm:py-6 border-t border-gray-100/50`}>

@@ -45,6 +45,8 @@ export function useAdminSystemSettings({
   const [showPassword, setShowPassword] = useState(false);
   const [showDeveloperPassword, setShowDeveloperPassword] = useState(true);
   const [newPassword, setNewPassword] = useState("");
+  const [deanName, setDeanName] = useState("");
+  const [deanEmail, setDeanEmail] = useState("");
   const [deanPhone, setDeanPhone] = useState("");
   const [superAdminPhone, setSuperAdminPhone] = useState("");
   const [isUpdatingSuperAdmin, setIsUpdatingSuperAdmin] = useState(false);
@@ -299,8 +301,16 @@ export function useAdminSystemSettings({
         return;
       }
 
-      if (!newPassword && !clean) {
-        alert("Please enter a password or mobile number to update.");
+      const cleanDeanName = (deanName || "").trim();
+      const cleanDeanEmail = (deanEmail || "").trim().toLowerCase();
+
+      if (cleanDeanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanDeanEmail)) {
+        alert("Please enter a valid dean email address.");
+        return;
+      }
+
+      if (!newPassword && !clean && !cleanDeanName && !cleanDeanEmail) {
+        alert("Please enter a hostel dean name, email, password, or mobile number to update.");
         return;
       }
 
@@ -312,6 +322,8 @@ export function useAdminSystemSettings({
         body: JSON.stringify({
           newPassword: newPassword || undefined,
           deanPhone: clean || undefined,
+          deanName: cleanDeanName || undefined,
+          deanEmail: cleanDeanEmail || undefined,
           type: "dean"
         })
       });
@@ -487,6 +499,16 @@ export function useAdminSystemSettings({
 
     if (settingsData.adminPassword && settingsData.adminPassword !== "••••••••") {
       setNewPassword(settingsData.adminPassword);
+    }
+
+    const dName = settingsData.deanName || settingsData.universityBankDetails?.deanName || settingsData.universityBankDetails?.contactName || "";
+    if (dName) {
+      setDeanName(dName);
+    }
+
+    const dEmail = settingsData.deanEmail || settingsData.universityBankDetails?.deanEmail || settingsData.universityBankDetails?.email || "";
+    if (dEmail) {
+      setDeanEmail(dEmail);
     }
 
     const phone = settingsData.deanPhone || settingsData.universityBankDetails?.deanPhone || "";
@@ -784,6 +806,10 @@ export function useAdminSystemSettings({
     setShowDeveloperPassword,
     newPassword,
     setNewPassword,
+    deanName,
+    setDeanName,
+    deanEmail,
+    setDeanEmail,
     deanPhone,
     setDeanPhone,
     superAdminPhone,

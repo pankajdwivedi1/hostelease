@@ -185,6 +185,10 @@ export default function AdminOverlays(props: any) {
     setShowSystemSettingsModal,
     activeSettingsTab,
     setActiveSettingsTab,
+    deanName,
+    setDeanName,
+    deanEmail,
+    setDeanEmail,
     deanPhone,
     setDeanPhone,
     superAdminPhone,
@@ -738,6 +742,10 @@ export default function AdminOverlays(props: any) {
           handleUpdateQrCooldown={handleUpdateQrCooldown}
           wifiWhitelist={wifiWhitelist}
           setWifiWhitelist={setWifiWhitelist}
+          deanName={deanName}
+          setDeanName={setDeanName}
+          deanEmail={deanEmail}
+          setDeanEmail={setDeanEmail}
           deanPhone={deanPhone}
           setDeanPhone={setDeanPhone}
           superAdminPhone={superAdminPhone}

@@ -200,7 +200,7 @@ export async function PATCH(
 
     if (session?.role === "student") {
       const permittedStudentFields = new Set([
-        "name", "phoneNumber", "phone_number", "dob", "category", "fatherName", "father_name",
+        "name", "email", "gender", "phoneNumber", "phone_number", "dob", "category", "fatherName", "father_name",
         "fatherNumber", "father_number", "motherName", "mother_name", "motherNumber", "mother_number",
         "permanentAddress", "permanent_address", "homePinCode", "home_pin_code", "homeState", "home_state",
         "erpInformation", "erpId", "erp_id", "joiningDate", "joining_date", "branch", "collegeName",
@@ -209,8 +209,43 @@ export async function PATCH(
         "profile_picture", "faceDescriptor", "face_descriptor", "dynamicFields", "dynamic_fields",
         "registrationId", "registration_id",
       ]);
-      if (Object.keys(body).some((key) => !permittedStudentFields.has(key))) {
-        return NextResponse.json({ error: "Students may only update editable profile fields" }, { status: 403 });
+      const restrictedStudentFields = new Set([
+        "hostelName", "hostel_name", "roomNumber", "room_number", "deviceId", "device_id",
+        "deviceResetCount", "device_reset_count", "deviceHistory", "device_history",
+        "webAuthnCredentials", "web_authn_credentials", "studentStatus", "student_status",
+        "isProfileLocked", "is_profile_locked", "tenantId", "tenant_id", "role", "isAdmin",
+        "firebaseUID", "firebase_uid", "supabaseId", "supabase_id",
+      ]);
+      const bodyKeys = Object.keys(body);
+      const unknownKeys = bodyKeys.filter((key) => {
+        if (restrictedStudentFields.has(key)) return true;
+        if (permittedStudentFields.has(key)) return false;
+        if (key.startsWith("custom_")) return false;
+        return true;
+      });
+      if (unknownKeys.length > 0) {
+        // Also allow any non-restricted field explicitly enforced for this student's hostel
+        const studentHostel = String(student.hostelName || "").trim();
+        let activeEnforcedKeys = new Set<string>();
+        if (studentHostel) {
+          const rules = await db.fieldEnforcement.find({
+            hostelName: { $regex: `^${studentHostel}$` }
+          }).catch(() => []);
+          const activeRule = (rules || []).find((r: any) =>
+            r.isActive && String(r.hostelName || "").trim().toLowerCase() === studentHostel.toLowerCase()
+          );
+          if (activeRule && Array.isArray(activeRule.enforcedFields)) {
+            activeEnforcedKeys = new Set(
+              activeRule.enforcedFields.map((f: any) => String(f.fieldId || "")).filter(Boolean)
+            );
+          }
+        }
+        const stillDisallowed = unknownKeys.some(
+          (key) => restrictedStudentFields.has(key) || !activeEnforcedKeys.has(key)
+        );
+        if (stillDisallowed) {
+          return NextResponse.json({ error: "Students may only update editable profile fields" }, { status: 403 });
+        }
       }
     }
     if (session?.role === "warden" && ["hostelName", "hostel_name", "deviceId", "device_id", "webAuthnCredentials", "web_authn_credentials", "faceDescriptor", "face_descriptor", "studentStatus", "student_status"].some((key) => key in body)) {

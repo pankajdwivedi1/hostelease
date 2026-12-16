@@ -67,6 +67,10 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
     handleUpdateQrCooldown,
     wifiWhitelist,
     setWifiWhitelist,
+    deanName = "",
+    setDeanName = () => {},
+    deanEmail = "",
+    setDeanEmail = () => {},
     deanPhone,
     setDeanPhone,
     superAdminPhone,
@@ -3583,35 +3587,65 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                           <h4 className="font-black text-gray-900 uppercase tracking-tight text-[10px] sm:text-xs whitespace-nowrap">Dean Credentials :</h4>
 
-                          <span className="text-[9px] sm:text-[10.5px] text-gray-500 font-medium font-sans">Change the dean password & mobile</span>
+                          <span className="text-[9px] sm:text-[10.5px] text-gray-500 font-medium font-sans">Change the hostel dean, password & mobile</span>
 
                         </div>
 
 
 
-                        <div className="flex flex-row sm:flex-col items-end sm:items-stretch gap-1.5 sm:gap-2">
+                        <div className="flex flex-col items-stretch gap-2">
 
-                          {/* Left Column: Dual Header Labels & Dual Input Box */}
+                          {/* Triple Header Labels & Triple Input Box */}
 
-                          <div className="flex-1 sm:w-full min-w-0 space-y-1">
+                          <div className="w-full min-w-0 space-y-1">
 
-                            <div className="grid grid-cols-2 text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider px-1">
+                            <div className="grid grid-cols-3 text-[8px] sm:text-[9.5px] font-black uppercase tracking-wider px-1 gap-1">
 
-                              <span className="text-gray-400">New Password</span>
+                              <span className="text-gray-400 truncate">Hostel Dean</span>
 
-                              <span className="text-gray-400 text-center">Mo. Number</span>
+                              <span className="text-gray-400 text-center truncate">New Password</span>
+
+                              <span className="text-gray-400 text-right pr-1 truncate">Mo. Number</span>
 
                             </div>
 
 
 
-                            {/* Same compact single box divided by vertical blue separator */}
+                            {/* Compact box divided by vertical blue separators */}
 
                             <div className="flex items-center bg-white px-2.5 py-1.5 sm:px-3 sm:py-2.5 rounded-xl border-2 border-gray-100 focus-within:border-purple-500 focus-within:shadow-md focus-within:shadow-purple-100 transition-all">
 
-                              {/* Left Sub-input: New Password */}
+                              {/* Left Sub-input: Hostel Dean Name */}
 
-                              <div className="relative flex-1 min-w-0 pr-1">
+                              <div className="flex-[1.15] min-w-0 pr-1">
+
+                                <input
+
+                                  type="text"
+
+                                  value={deanName}
+
+                                  onChange={(e) => setDeanName(e.target.value)}
+
+                                  placeholder="Dean Name"
+
+                                  className="w-full font-bold text-gray-800 text-xs sm:text-sm bg-transparent border-none outline-none focus:ring-0 p-0 placeholder:text-gray-300"
+
+                                />
+
+                              </div>
+
+
+
+                              {/* Vertical divider line 1 */}
+
+                              <div className="w-[1.5px] h-4 sm:h-5 bg-blue-500 shrink-0 mx-1.5" />
+
+
+
+                              {/* Middle Sub-input: New Password */}
+
+                              <div className="relative flex-1 min-w-0 px-1">
 
                                 <input
 
@@ -3623,7 +3657,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                                   autoComplete="new-password"
 
-                                  className="w-full font-bold text-gray-800 text-xs sm:text-sm bg-transparent border-none outline-none focus:ring-0 p-0 pr-6"
+                                  className="w-full font-bold text-gray-800 text-xs sm:text-sm bg-transparent border-none outline-none focus:ring-0 p-0 pr-5"
 
                                   placeholder="••••••••"
 
@@ -3655,7 +3689,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
 
 
-                              {/* Vertical divider line marked with blue pen */}
+                              {/* Vertical divider line 2 */}
 
                               <div className="w-[1.5px] h-4 sm:h-5 bg-blue-500 shrink-0 mx-1.5" />
 
@@ -3689,19 +3723,55 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
 
 
-                          <button
+                          {/* Dean Email Box & Update Password Button side by side */}
 
-                            onClick={handleChangePassword}
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2 w-full">
 
-                            disabled={isUpdatingPassword || (!newPassword && !deanPhone)}
+                            <div className="flex-1 min-w-0 space-y-1">
 
-                            className="shrink-0 sm:w-full px-2.5 py-2 sm:px-3.5 sm:py-2.5 bg-purple-600 text-white font-black text-[8px] sm:text-[10px] uppercase tracking-wider rounded-md hover:bg-purple-700 transition-all shadow-sm disabled:opacity-50 disabled:shadow-none whitespace-nowrap text-center"
+                              <label className="block text-[8px] sm:text-[9.5px] font-black uppercase tracking-wider text-gray-400 px-1">
 
-                          >
+                                Dean Email
 
-                            {isUpdatingPassword ? "Saving..." : "Update Password"}
+                              </label>
 
-                          </button>
+                              <div className="flex items-center bg-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl border-2 border-gray-100 focus-within:border-purple-500 focus-within:shadow-md focus-within:shadow-purple-100 transition-all">
+
+                                <input
+
+                                  type="email"
+
+                                  value={deanEmail}
+
+                                  onChange={(e) => setDeanEmail(e.target.value)}
+
+                                  placeholder="dean@university.edu"
+
+                                  className="w-full font-bold text-gray-800 text-xs sm:text-sm bg-transparent border-none outline-none focus:ring-0 p-0 placeholder:text-gray-300"
+
+                                />
+
+                              </div>
+
+                            </div>
+
+
+
+                            <button
+
+                              onClick={handleChangePassword}
+
+                              disabled={isUpdatingPassword || (!deanName?.trim() && !deanEmail?.trim() && !newPassword && !deanPhone)}
+
+                              className="shrink-0 px-3 py-2 sm:px-4 sm:py-2.5 bg-purple-600 text-white font-black text-[9px] sm:text-[10px] uppercase tracking-wider rounded-xl hover:bg-purple-700 transition-all shadow-sm disabled:opacity-50 disabled:shadow-none whitespace-nowrap text-center"
+
+                            >
+
+                              {isUpdatingPassword ? "Saving..." : "Update Password"}
+
+                            </button>
+
+                          </div>
 
                         </div>
 

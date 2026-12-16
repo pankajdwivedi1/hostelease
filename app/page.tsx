@@ -11,8 +11,8 @@ import { preloadFastImage, preloadFastImagesBatch } from "./components/FastAvata
 const StudentDashboard = dynamic(() => import("./components/StudentDashboard"), {
   ssr: false,
   loading: () => (
-    <div className="min-h-screen bg-[#050510] flex items-center justify-center">
-      <div className="w-8 h-8 border-4 border-blue-500/20 border-t-blue-500 rounded-full animate-spin"></div>
+    <div className="min-h-screen bg-white flex items-center justify-center">
+      <div className="w-8 h-8 border-4 border-blue-500/20 border-t-blue-600 rounded-full animate-spin"></div>
     </div>
   )
 });
@@ -20,8 +20,8 @@ const StudentDashboard = dynamic(() => import("./components/StudentDashboard"), 
 const AdminDashboard = dynamic(() => import("./components/AdminDashboard"), {
   ssr: false,
   loading: () => (
-    <div className="min-h-screen bg-[#050510] flex items-center justify-center">
-      <div className="w-8 h-8 border-4 border-blue-500/20 border-t-blue-500 rounded-full animate-spin"></div>
+    <div className="min-h-screen bg-white flex items-center justify-center">
+      <div className="w-8 h-8 border-4 border-blue-500/20 border-t-blue-600 rounded-full animate-spin"></div>
     </div>
   )
 });
@@ -146,33 +146,39 @@ export default function Dashboard() {
             return false;
           };
 
-          try {
-            if (typeof navigator === "undefined" || navigator.onLine !== false) {
-              const sessionUrl = `/api/auth/session${activeTenant && activeTenant !== "default" ? `?tenant=${encodeURIComponent(activeTenant)}` : ""}`;
-              const sessionRes = await fetch(sessionUrl, { cache: "no-store" });
-              if (sessionRes.ok) {
+          // ⚡ FAST PATH FOR STAFF: Render dashboard & preload chunk immediately, validate session in background
+          if (storedUserType === "getpass") {
+            router.push("/getpass");
+            setLoading(false);
+          } else {
+            import("./components/AdminDashboard").catch(() => {});
+            setUserType(storedUserType);
+            setLoading(false);
+          }
+
+          if (typeof navigator === "undefined" || navigator.onLine !== false) {
+            const sessionUrl = `/api/auth/session${activeTenant && activeTenant !== "default" ? `?tenant=${encodeURIComponent(activeTenant)}` : ""}`;
+            fetch(sessionUrl, { cache: "no-store" })
+              .then(async (sessionRes) => {
+                if (!sessionRes.ok) return;
                 const sessionData = await sessionRes.json().catch(() => null);
-                if (sessionData && !isStaffSessionValid(storedUserType, sessionData.role)) {
+                if (sessionData && !isStaffSessionValid(storedUserType!, sessionData.role)) {
                   localStorage.removeItem("userType");
                   document.cookie = "userType=; path=/; max-age=0; SameSite=Lax";
                   const tenantSuffix = activeTenant && activeTenant !== "default" ? `&tenant=${encodeURIComponent(activeTenant)}` : "";
                   window.location.replace(`/login?session=expired${tenantSuffix}`);
-                  return;
                 }
-              }
-            }
-          } catch {
-            // Keep existing dashboard on transient network errors
+              })
+              .catch(() => {
+                // Keep existing dashboard on transient network errors
+              });
           }
-
-          if (storedUserType === "getpass") { router.push("/getpass"); setLoading(false); return; }
-          setUserType(storedUserType);
-          setLoading(false);
           return;
         }
 
         // ⚡ FAST PATH FOR STUDENTS: Instant load from cache
         if (storedUserType === "student") {
+          import("./components/StudentDashboard").catch(() => {});
           const cachedStudent = localStorage.getItem("cachedStudentData");
           if (cachedStudent) {
             try {

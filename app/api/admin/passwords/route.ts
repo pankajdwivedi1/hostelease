@@ -12,9 +12,9 @@ export async function PATCH(request: NextRequest) {
         }
 
         const body = await request.json();
-        const { type, newPassword, deanPhone, superAdminPhone } = body;
+        const { type, newPassword, deanPhone, deanName, deanEmail, superAdminPhone } = body;
 
-        if (!type || (!newPassword && !deanPhone && !superAdminPhone)) {
+        if (!type || (!newPassword && !deanPhone && !deanName && !deanEmail && !superAdminPhone)) {
             return NextResponse.json({ error: "Type and credentials are required" }, { status: 400 });
         }
 
@@ -39,17 +39,30 @@ export async function PATCH(request: NextRequest) {
             updateData[updateField] = newPassword;
         }
 
-        if (type === "dean" && deanPhone !== undefined) {
-            let cleanPhone = deanPhone.replace(/\D/g, "");
-            if (cleanPhone.length > 10) cleanPhone = cleanPhone.slice(-10);
-            updateData.deanPhone = cleanPhone;
-
+        if (type === "dean" && (deanPhone !== undefined || deanName !== undefined || deanEmail !== undefined)) {
             const currentSettings = await db.settings.get();
             const bankDetails = (currentSettings?.universityBankDetails as any) || {};
-            updateData.universityBankDetails = {
-                ...bankDetails,
-                deanPhone: cleanPhone
-            };
+            const nextBankDetails = { ...bankDetails };
+
+            if (deanPhone !== undefined) {
+                let cleanPhone = String(deanPhone).replace(/\D/g, "");
+                if (cleanPhone.length > 10) cleanPhone = cleanPhone.slice(-10);
+                updateData.deanPhone = cleanPhone;
+                nextBankDetails.deanPhone = cleanPhone;
+            }
+
+            if (deanName !== undefined) {
+                const cleanDeanName = String(deanName).trim();
+                nextBankDetails.deanName = cleanDeanName;
+            }
+
+            if (deanEmail !== undefined) {
+                const cleanDeanEmail = String(deanEmail).trim().toLowerCase();
+                nextBankDetails.deanEmail = cleanDeanEmail;
+                nextBankDetails.email = cleanDeanEmail;
+            }
+
+            updateData.universityBankDetails = nextBankDetails;
         }
 
         if ((type === "superadmin" || type === "developer") && superAdminPhone !== undefined) {

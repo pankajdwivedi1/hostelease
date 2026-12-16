@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/dbAdapter";
 import { isErpField, validateErpId } from "@/lib/erpValidation";
 import { canAccessStudent, getAuthSession, isPrivilegedSession } from "@/lib/authSession";
+import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 
 export const dynamic = "force-dynamic";
 
@@ -21,17 +22,25 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
     try {
         const { searchParams } = new URL(request.url);
-        const studentId = searchParams.get("studentId");
+        const studentId = searchParams.get("studentId")?.trim() || "";
+        const registrationId = searchParams.get("registrationId")?.trim() || "";
+        const email = searchParams.get("email")?.trim().toLowerCase() || "";
 
-        if (!studentId) {
+        if (!studentId && !registrationId && !email) {
             return NextResponse.json(
-                { error: "studentId is required" },
+                { error: "studentId, registrationId, or email is required" },
                 { status: 400 }
             );
         }
 
-        // Fetch student
-        const student = await db.students.getById(studentId);
+        // Fetch student strictly by internal DB ID, Student Registration ID, or Student Email ID (never Firebase UID)
+        let student = studentId ? await db.students.getById(studentId) : null;
+        if (!student && registrationId) {
+            student = await db.students.findOne({ registrationId });
+        }
+        if (!student && email) {
+            student = await db.students.findOne({ email });
+        }
 
         if (!student) {
             return NextResponse.json(
@@ -88,20 +97,25 @@ export async function GET(request: NextRequest) {
             }
         }
 
-        // Fetch this student's field completion progress
-        const strId = (student._id || student.id || "").toString();
+        // Fetch this student's field completion progress strictly by internal studentId (never firebaseUID)
+        const strId = (student._id || student.id || "").toString().trim();
         let progress = await db.studentFieldProgress.find({ studentId: strId, hostelName: studentHostel });
         if (!progress || progress.length === 0) {
             progress = await db.studentFieldProgress.find({ studentId: strId });
         }
-        if (!progress || progress.length === 0) {
-            progress = await db.studentFieldProgress.find({ firebaseUID: student.firebaseUID || strId });
-        }
-        if (!progress) progress = [];
+        progress = Array.isArray(progress)
+            ? progress.filter((p: any) => (p.studentId || "").toString().trim() === strId)
+            : [];
 
         const enabledFields = enforcement.enforcedFields.filter((f: any) => f.isEnabled !== false);
         const missingFields: any[] = [];
         const ruleUpdatedAt = enforcement.updatedAt ? new Date(enforcement.updatedAt).getTime() : 0;
+
+        const isGuestAccount = Boolean(
+            student.registrationId?.toUpperCase().startsWith("GUEST") ||
+            (student as any).role === "admin" ||
+            (student as any).isAdmin
+        );
 
         const getProfileValue = (field: any) => {
             const fieldId = (field.fieldId || field.id || field.key || "").toString();
@@ -117,8 +131,16 @@ export async function GET(request: NextRequest) {
                 (student as any).dynamicFields?.[(field.fieldLabel || "").toLowerCase()],
                 (student as any).dynamicFields?.[(field.fieldLabel || "").toUpperCase()],
             ];
+            const isDateField = fieldId === "dob" || fieldId === "joiningDate" || fieldId.toLowerCase().includes("date");
             for (const candidate of directCandidates) {
+                if (candidate instanceof Date && !isNaN(candidate.getTime())) {
+                    return formatDateDDMMYYYY(candidate);
+                }
                 if (candidate !== undefined && candidate !== null && String(candidate).trim() !== "") {
+                    if (isDateField) {
+                        const formatted = formatDateDDMMYYYY(candidate);
+                        if (formatted) return formatted;
+                    }
                     return candidate;
                 }
             }
@@ -148,11 +170,10 @@ export async function GET(request: NextRequest) {
             if (Array.isArray(fieldExcludedStudentIds) && fieldExcludedStudentIds.length > 0) {
                 const sId = (student._id || student.id || "").toString().trim();
                 const regId = (student.registrationId || "").toString().trim().toUpperCase();
-                const email = (student.email || "").toString().trim().toLowerCase();
-                const phone = (student.phoneNumber || "").toString().trim();
+                const studentEmail = (student.email || "").toString().trim().toLowerCase();
                 const isExcluded = fieldExcludedStudentIds.some((targetId: string) => {
                     const clean = (targetId || "").toString().trim();
-                    return clean === sId || clean.toUpperCase() === regId || clean.toLowerCase() === email || clean === phone;
+                    return clean === sId || (regId && clean.toUpperCase() === regId) || (studentEmail && clean.toLowerCase() === studentEmail);
                 });
                 if (isExcluded) {
                     continue; // Student was specifically deactivated / excluded by admin
@@ -161,20 +182,26 @@ export async function GET(request: NextRequest) {
 
             // ⚡ 2. CHECK STUDENT-WISE TARGETING
             const fieldTargetStudentIds = field.targetStudentIds || (enforcement as any).targetStudentIds;
+            let isExplicitlyTargeted = false;
             if (Array.isArray(fieldTargetStudentIds) && fieldTargetStudentIds.length > 0) {
                 const sId = (student._id || student.id || "").toString().trim();
                 const regId = (student.registrationId || "").toString().trim().toUpperCase();
-                const email = (student.email || "").toString().trim().toLowerCase();
-                const phone = (student.phoneNumber || "").toString().trim();
+                const studentEmail = (student.email || "").toString().trim().toLowerCase();
                 const studentMatches = fieldTargetStudentIds.some((targetId: string) => {
                     const clean = (targetId || "").toString().trim();
-                    return clean === sId || clean.toUpperCase() === regId || clean.toLowerCase() === email || clean === phone;
+                    return clean === sId || (regId && clean.toUpperCase() === regId) || (studentEmail && clean.toLowerCase() === studentEmail);
                 });
                 if (!studentMatches) {
                     continue; // Student is not specifically targeted
                 }
+                isExplicitlyTargeted = true;
             }
-            const progressRecord = progress.find(
+
+            // GUEST / Admin accounts bypass generic hostel-wide rules, but ARE enforced when explicitly selected by admin
+            if (isGuestAccount && !isExplicitlyTargeted) {
+                continue;
+            }
+            const progressRecord: any = progress.find(
                 (p: any) => p.fieldId === field.fieldId
             );
 
@@ -223,7 +250,8 @@ export async function GET(request: NextRequest) {
                     displayMode: field.displayMode || "on-next-login",
                     durationDays: field.durationDays,
                     order: field.order || 0,
-                    currentValue: hasValueInProfile ? String(profileVal) : "",
+                    currentValue: profileVal !== null && profileVal !== undefined && String(profileVal).trim() !== "" ? String(profileVal) : "",
+                    isExplicitlyTargeted,
                 });
             }
         }

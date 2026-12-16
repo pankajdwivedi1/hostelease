@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { firebaseUID, studentId, hostelName, fieldId, fieldIds } = body;
+    const { studentId, registrationId, email, hostelName, fieldId, fieldIds } = body;
 
     if (!hostelName) {
       return NextResponse.json({ error: "hostelName is required" }, { status: 400 });
@@ -15,22 +15,25 @@ export async function POST(request: NextRequest) {
 
     const normalizedHostelName = hostelName.trim();
 
-    if ((!firebaseUID && !studentId) || !normalizedHostelName || (!fieldId && !fieldIds)) {
+    if ((!studentId && !registrationId && !email) || !normalizedHostelName || (!fieldId && !fieldIds)) {
       return NextResponse.json(
         {
-          error: "studentId or firebaseUID, hostelName, and fieldId(s) are required",
+          error: "studentId (or registrationId/email), hostelName, and fieldId(s) are required",
         },
         { status: 400 }
       );
     }
 
-    // Get student via adapter by studentId or firebaseUID
+    // Identify student strictly by internal DB ID, Student Registration ID, or Student Email ID (never Firebase UID)
     let student = null;
     if (studentId) {
-      student = await db.students.getById(studentId);
+      student = await db.students.getById(String(studentId).trim());
     }
-    if (!student && firebaseUID) {
-      student = await db.students.findOne({ firebaseUID });
+    if (!student && registrationId) {
+      student = await db.students.findOne({ registrationId: String(registrationId).trim() });
+    }
+    if (!student && email) {
+      student = await db.students.findOne({ email: String(email).trim().toLowerCase() });
     }
 
     if (!student) {
@@ -40,7 +43,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const effectiveFirebaseUID = firebaseUID || student.firebaseUID || student._id.toString();
+    const strStudentId = (student._id || student.id).toString();
 
     // Get field enforcement rules via adapter
     const rules = await db.fieldEnforcement.find({
@@ -69,10 +72,10 @@ export async function POST(request: NextRequest) {
 
       // Create or update field progress via adapter
       return db.studentFieldProgress.upsert({
-        studentId: student._id.toString(),
+        studentId: strStudentId,
         fieldId: id,
         hostelName: normalizedHostelName,
-        firebaseUID: effectiveFirebaseUID,
+        firebaseUID: strStudentId,
         fieldLabel: field.fieldLabel,
         isCompleted: true,
         completedAt: new Date(),
@@ -98,26 +101,36 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const firebaseUID = searchParams.get("firebaseUID");
+    const studentId = searchParams.get("studentId")?.trim() || "";
+    const registrationId = searchParams.get("registrationId")?.trim() || "";
+    const email = searchParams.get("email")?.trim().toLowerCase() || "";
     const hostelName = searchParams.get("hostelName");
 
-    if (!firebaseUID || !hostelName) {
+    if ((!studentId && !registrationId && !email) || !hostelName) {
       return NextResponse.json(
-        { error: "firebaseUID and hostelName are required" },
+        { error: "studentId (or registrationId/email) and hostelName are required" },
         { status: 400 }
       );
     }
 
     const normalizedHostelName = hostelName.trim();
 
-    // Get student via adapter
-    const student = await db.students.findOne({ firebaseUID });
+    // Identify student strictly by internal DB ID, Student Registration ID, or Student Email ID (never Firebase UID)
+    let student = studentId ? await db.students.getById(studentId) : null;
+    if (!student && registrationId) {
+      student = await db.students.findOne({ registrationId });
+    }
+    if (!student && email) {
+      student = await db.students.findOne({ email });
+    }
     if (!student) {
       return NextResponse.json(
         { error: "Student not found" },
         { status: 404 }
       );
     }
+
+    const strStudentId = (student._id || student.id).toString();
 
     // Get active field enforcement rules via adapter
     const rules = await db.fieldEnforcement.find({
@@ -131,7 +144,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         success: true,
         data: {
-          firebaseUID,
+          studentId: strStudentId,
+          registrationId: student.registrationId || "",
+          email: student.email || "",
           hostelName,
           enforcedFields: [],
           completedFields: [],
@@ -143,7 +158,7 @@ export async function GET(request: NextRequest) {
 
     // Get field progress for this student via adapter
     const fieldProgress = await db.studentFieldProgress.find({
-      studentId: student._id,
+      studentId: strStudentId,
       hostelName: normalizedHostelName,
     });
 
@@ -173,7 +188,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: {
-        firebaseUID,
+        studentId: strStudentId,
+        registrationId: student.registrationId || "",
+        email: student.email || "",
         hostelName,
         enforcedFields: enforcement.enforcedFields,
         completedFields,
@@ -196,25 +213,33 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    const { firebaseUID, hostelName } = body;
+    const { studentId, registrationId, email, hostelName } = body;
 
-    if (!firebaseUID || !hostelName) {
+    if ((!studentId && !registrationId && !email) || !hostelName) {
       return NextResponse.json(
-        { error: "firebaseUID and hostelName are required" },
+        { error: "studentId (or registrationId/email) and hostelName are required" },
         { status: 400 }
       );
     }
 
     const normalizedHostelName = hostelName.trim();
 
-    // Get student via adapter
-    const student = await db.students.findOne({ firebaseUID });
+    // Identify student strictly by internal DB ID, Student Registration ID, or Student Email ID (never Firebase UID)
+    let student = studentId ? await db.students.getById(String(studentId).trim()) : null;
+    if (!student && registrationId) {
+      student = await db.students.findOne({ registrationId: String(registrationId).trim() });
+    }
+    if (!student && email) {
+      student = await db.students.findOne({ email: String(email).trim().toLowerCase() });
+    }
     if (!student) {
       return NextResponse.json(
         { error: "Student not found" },
         { status: 404 }
       );
     }
+
+    const strStudentId = (student._id || student.id).toString();
 
     // Get field enforcement rules via adapter
     const rules = await db.fieldEnforcement.find({
@@ -234,8 +259,8 @@ export async function PUT(request: NextRequest) {
     // Initialize progress for all enforced fields
     for (const field of enforcement.enforcedFields) {
       await db.studentFieldProgress.upsert({
-        studentId: student._id,
-        firebaseUID,
+        studentId: strStudentId,
+        firebaseUID: strStudentId,
         hostelName: normalizedHostelName,
         fieldId: field.fieldId,
         fieldLabel: field.fieldLabel,

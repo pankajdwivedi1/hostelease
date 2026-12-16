@@ -2,6 +2,23 @@
 
 import React from "react";
 import { isErpField, resolveCollegeAndErpPrefix, validateErpId } from "@/lib/erpValidation";
+import { formatDateDDMMYYYY } from "@/lib/dateFormat";
+
+const isDateEnforcementField = (fieldId: string) =>
+  fieldId === "dob" || fieldId === "joiningDate";
+
+const isEnforcementValueUnchanged = (fieldId: string, oldValRaw: any, newValRaw: any) => {
+  const oldVal = (oldValRaw || "").toString().trim();
+  if (!oldVal) return false;
+  const newVal = (newValRaw || "").toString().trim();
+  if (!newVal) return false;
+  if (isDateEnforcementField(fieldId)) {
+    const oldFmt = formatDateDDMMYYYY(oldVal) || oldVal;
+    const newFmt = formatDateDDMMYYYY(newVal) || newVal;
+    return newFmt.toUpperCase() === oldFmt.toUpperCase();
+  }
+  return newVal.toUpperCase() === oldVal.toUpperCase();
+};
 
 interface StudentFieldEnforcementModalProps {
   isOpen: boolean;
@@ -84,10 +101,10 @@ export default function StudentFieldEnforcementModal({
                                         {/* Scrollable Form Fields */}
                                         <div className="px-6 pb-6 space-y-4 overflow-y-auto flex-1">
                                             {enforcedMissingFields.map((field) => {
-                                                const isSameAsOld = Boolean(
-                                                    field.currentValue &&
-                                                    enforcementFormData[field.fieldId]?.trim() &&
-                                                    enforcementFormData[field.fieldId]?.trim().toUpperCase() === field.currentValue.trim().toUpperCase()
+                                                const isSameAsOld = isEnforcementValueUnchanged(
+                                                    field.fieldId,
+                                                    field.currentValue,
+                                                    enforcementFormData[field.fieldId]
                                                 );
 
                                                 return (
@@ -239,21 +256,49 @@ export default function StudentFieldEnforcementModal({
                                                             ))}
                                                         </select>
                                                     ) : field.fieldId === 'dob' || field.fieldId === 'joiningDate' ? (
+                                                        <div className="space-y-1">
+                                                            <input
+                                                                type="date"
+                                                                value={enforcementFormData[field.fieldId] || ''}
+                                                                onChange={(e) => setEnforcementFormData((prev: any) => ({ ...prev, [field.fieldId]: e.target.value }))}
+                                                                className={`w-full h-12 px-4 rounded-xl border font-bold text-gray-800 transition-all focus:ring-4 ${isSameAsOld ? 'border-red-400 bg-red-50/20 focus:ring-red-100 focus:border-red-500' : 'border-gray-200 bg-gray-50 focus:ring-blue-500/10 focus:border-blue-500 focus:bg-white'}`}
+                                                            />
+                                                            {enforcementFormData[field.fieldId] && (
+                                                                <p className="text-[10.5px] font-bold text-slate-500 px-1">
+                                                                    Selected date: <span className="text-slate-800">{formatDateDDMMYYYY(enforcementFormData[field.fieldId])}</span>
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    ) : field.fieldId === 'email' ? (
                                                         <input
-                                                            type="date"
-                                                            value={enforcementFormData[field.fieldId] || ''}
-                                                            onChange={(e) => setEnforcementFormData(prev => ({ ...prev, [field.fieldId]: e.target.value }))}
-                                                            className="w-full h-12 px-4 rounded-xl border border-gray-200 bg-gray-50 font-bold text-gray-800 transition-all focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 focus:bg-white"
-                                                        />
-                                                    ) : field.fieldId === 'phoneNumber' || field.fieldId === 'fatherNumber' || field.fieldId === 'motherNumber' || field.fieldId === 'localGuardianPhoneNumber' ? (
-                                                        <input
-                                                            type="tel"
+                                                            type="email"
                                                             placeholder={`Enter ${field.fieldLabel}`}
                                                             value={enforcementFormData[field.fieldId] || ''}
-                                                            onChange={(e) => setEnforcementFormData(prev => ({ ...prev, [field.fieldId]: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
-                                                            maxLength={10}
-                                                            className="w-full h-12 px-4 rounded-xl border border-gray-200 bg-gray-50 font-bold text-gray-800 transition-all focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 focus:bg-white"
+                                                            onChange={(e) => setEnforcementFormData((prev: any) => ({ ...prev, [field.fieldId]: e.target.value.trim().toLowerCase() }))}
+                                                            className={`w-full h-12 px-4 rounded-xl border font-bold text-gray-800 transition-all focus:ring-4 ${isSameAsOld ? 'border-red-400 bg-red-50/20 focus:ring-red-100 focus:border-red-500' : 'border-gray-200 bg-gray-50 focus:ring-blue-500/10 focus:border-blue-500 focus:bg-white'}`}
                                                         />
+                                                    ) : field.fieldId === 'permanentAddress' || field.fieldId === 'localGuardianAddress' ? (
+                                                        <textarea
+                                                            rows={3}
+                                                            placeholder={`Enter ${field.fieldLabel}`}
+                                                            value={enforcementFormData[field.fieldId] || ''}
+                                                            onChange={(e) => setEnforcementFormData((prev: any) => ({ ...prev, [field.fieldId]: e.target.value }))}
+                                                            className={`w-full p-3.5 rounded-xl border font-bold text-gray-800 transition-all focus:ring-4 ${isSameAsOld ? 'border-red-400 bg-red-50/20 focus:ring-red-100 focus:border-red-500' : 'border-gray-200 bg-gray-50 focus:ring-blue-500/10 focus:border-blue-500 focus:bg-white'}`}
+                                                        />
+                                                    ) : field.fieldId === 'phoneNumber' || field.fieldId === 'fatherNumber' || field.fieldId === 'motherNumber' || field.fieldId === 'localGuardianPhoneNumber' ? (
+                                                        <div className="space-y-1">
+                                                            <input
+                                                                type="tel"
+                                                                placeholder={`Enter 10-digit ${field.fieldLabel}`}
+                                                                value={enforcementFormData[field.fieldId] || ''}
+                                                                onChange={(e) => setEnforcementFormData((prev: any) => ({ ...prev, [field.fieldId]: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                                                                maxLength={10}
+                                                                className={`w-full h-12 px-4 rounded-xl border font-bold text-gray-800 transition-all focus:ring-4 ${isSameAsOld ? 'border-red-400 bg-red-50/20 focus:ring-red-100 focus:border-red-500' : 'border-gray-200 bg-gray-50 focus:ring-blue-500/10 focus:border-blue-500 focus:bg-white'}`}
+                                                            />
+                                                            {enforcementFormData[field.fieldId] && enforcementFormData[field.fieldId].replace(/\D/g, '').length !== 10 && (
+                                                                <p className="text-[10.5px] font-bold text-red-600 px-1">⚠️ Enter a valid 10-digit mobile number</p>
+                                                            )}
+                                                        </div>
                                                     ) : isErpField(field.fieldId, field.fieldLabel) ? (() => {
                                                         const collegeInfo = resolveCollegeAndErpPrefix(studentProfile);
                                                         const erpVal = enforcementFormData[field.fieldId] || '';
@@ -335,19 +380,28 @@ export default function StudentFieldEnforcementModal({
 
                                             {/* Submit Button */}
                                             {(() => {
+                                                const phoneFieldIds = new Set(['phoneNumber', 'fatherNumber', 'motherNumber', 'localGuardianPhoneNumber']);
                                                 const hasEmptyFields = enforcedMissingFields.some(f => !enforcementFormData[f.fieldId]?.trim());
-                                                const hasUnchangedFields = enforcedMissingFields.some(f => {
-                                                    const oldVal = (f.currentValue || '').toString().trim();
-                                                    if (!oldVal) return false;
-                                                    const newVal = (enforcementFormData[f.fieldId] || '').toString().trim();
-                                                    return newVal.toUpperCase() === oldVal.toUpperCase();
+                                                const hasUnchangedFields = enforcedMissingFields.some(f =>
+                                                    isEnforcementValueUnchanged(f.fieldId, f.currentValue, enforcementFormData[f.fieldId])
+                                                );
+                                                const hasInvalidPhone = enforcedMissingFields.some(f => {
+                                                    if (!phoneFieldIds.has(f.fieldId)) return false;
+                                                    const digits = (enforcementFormData[f.fieldId] || '').replace(/\D/g, '');
+                                                    return digits.length !== 10;
                                                 });
-                                                const isGuestOrAdmin = Boolean(
+                                                const hasInvalidEmail = enforcedMissingFields.some(f => {
+                                                    if (f.fieldId !== 'email') return false;
+                                                    const val = (enforcementFormData[f.fieldId] || '').trim();
+                                                    return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+                                                });
+                                                const isGuestOrAdminFlag = Boolean(
+                                                    isGuestOrAdmin ||
                                                     studentProfile?.registrationId?.toUpperCase().startsWith("GUEST") ||
                                                     (studentProfile as any)?.role === "admin" ||
                                                     (studentProfile as any)?.isAdmin
                                                 );
-                                                const hasInvalidErp = !isGuestOrAdmin && enforcedMissingFields.some(f => {
+                                                const hasInvalidErp = !isGuestOrAdminFlag && enforcedMissingFields.some(f => {
                                                     if (isErpField(f.fieldId, f.fieldLabel)) {
                                                         const val = enforcementFormData[f.fieldId] || '';
                                                         const collegeInfo = resolveCollegeAndErpPrefix(studentProfile);
@@ -356,14 +410,15 @@ export default function StudentFieldEnforcementModal({
                                                     }
                                                     return false;
                                                 });
-                                                const isBlocked = savingEnforcementFields || hasEmptyFields || hasUnchangedFields || hasInvalidErp;
+                                                const isBlocked = savingEnforcementFields || hasEmptyFields || hasUnchangedFields || hasInvalidErp || hasInvalidPhone || hasInvalidEmail;
 
                                                 return (
                                                     <button
+                                                        type="button"
                                                         onClick={handleFieldEnforcementSubmit}
                                                         disabled={isBlocked}
-                                                        className={`w-full h-14 text-white rounded-2xl font-black text-lg shadow-xl transition-all active:scale-95 disabled:opacity-50 disabled:active:scale-100 flex items-center justify-center gap-2 ${
-                                                            hasInvalidErp
+                                                        className={`w-full h-14 text-white rounded-2xl font-black text-lg shadow-xl transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 flex items-center justify-center gap-2 ${
+                                                            hasInvalidErp || hasInvalidPhone || hasInvalidEmail
                                                                 ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-200'
                                                                 : hasUnchangedFields
                                                                 ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-200'
@@ -379,10 +434,24 @@ export default function StudentFieldEnforcementModal({
                                                                 <div className="w-5 h-5 border-3 border-white/30 border-t-white rounded-full animate-spin" />
                                                                 Saving...
                                                             </>
+                                                        ) : hasEmptyFields ? (
+                                                            <>
+                                                                <span>Fill Required Details to Submit</span>
+                                                            </>
                                                         ) : hasInvalidErp ? (
                                                             <>
                                                                 <span>⚠️</span>
                                                                 <span>Valid College ERP ID Required</span>
+                                                            </>
+                                                        ) : hasInvalidPhone ? (
+                                                            <>
+                                                                <span>⚠️</span>
+                                                                <span>Valid 10-Digit Phone Required</span>
+                                                            </>
+                                                        ) : hasInvalidEmail ? (
+                                                            <>
+                                                                <span>⚠️</span>
+                                                                <span>Valid Email Address Required</span>
                                                             </>
                                                         ) : hasUnchangedFields ? (
                                                             <>

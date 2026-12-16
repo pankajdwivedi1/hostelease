@@ -564,6 +564,8 @@ export interface StudentUndertakingModalProps {
   deanContactPhone?: string;
   getFormattedUndertaking?: () => string;
   tenantLogo?: string;
+  tenantName?: string;
+  customUndertakingText?: string;
 }
 
 export function StudentUndertakingModal({
@@ -577,6 +579,8 @@ export function StudentUndertakingModal({
   deanContactPhone,
   getFormattedUndertaking,
   tenantLogo,
+  tenantName,
+  customUndertakingText,
 }: StudentUndertakingModalProps) {
   if (!isOpen) return null;
   return (
@@ -632,7 +636,7 @@ export function StudentUndertakingModal({
                                 </div>
                                 <div className="flex justify-end sm:justify-start shrink-0 pt-0.5 sm:pt-0">
                                     <span className="inline-block px-2.5 py-1 bg-white/95 border border-amber-300 rounded-lg text-[10px] sm:text-[11px] font-black text-amber-800 uppercase tracking-wider shadow-xs">
-                                        {displayHostelId}
+                                        {displayHostelId ? displayHostelId.replace(/^Hosteleaze\s+/i, "") : "ID-PENDING"}
                                     </span>
                                 </div>
                             </div>
@@ -684,7 +688,9 @@ export function StudentUndertakingModal({
                                         wardenContactInfo,
                                         deanContactInfo,
                                         hosteleazeId: displayHostelId,
-                                        tenantLogo
+                                        tenantLogo,
+                                        tenantName,
+                                        customUndertakingText,
                                     });
                                 }}
                                 className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-md active:scale-95"

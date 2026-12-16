@@ -187,7 +187,7 @@ export default function AdminAllStudentsView({
 
                   onClick={handleLogout}
 
-                  className="px-4 py-2 rounded-xl border border-solid border-gray-100 bg-white text-foreground text-[10px] font-black uppercase tracking-tight shadow-sm active:scale-95 transition-all flex items-center gap-2"
+                  className="lg:hidden px-4 py-2 rounded-xl border border-solid border-gray-100 bg-white text-foreground text-[10px] font-black uppercase tracking-tight shadow-sm active:scale-95 transition-all flex items-center gap-2"
 
                 >
 
@@ -1177,11 +1177,11 @@ export default function AdminAllStudentsView({
 
                 <div>
 
-                  <div className="space-y-3">
+                  <div className="space-y-3 lg:grid lg:grid-cols-4 lg:gap-2.5 lg:space-y-0">
 
                     {studentsLoading ? (
 
-                      <div className="flex flex-col items-center justify-center py-12 gap-3">
+                      <div className="lg:col-span-4 flex flex-col items-center justify-center py-12 gap-3">
 
                         <div className="h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600"></div>
 
@@ -1191,7 +1191,7 @@ export default function AdminAllStudentsView({
 
                     ) : filteredStudents.length === 0 ? (
 
-                      <p className="text-secondary text-center py-8">No students found</p>
+                      <p className="lg:col-span-4 text-secondary text-center py-8">No students found</p>
 
                     ) : (
 
@@ -1203,31 +1203,31 @@ export default function AdminAllStudentsView({
 
                           return (
 
-                            <div key={student.id} className="group/card [content-visibility:auto] [contain-intrinsic-size:110px]">
+                            <div key={student.id} className="group/card h-full [content-visibility:auto] [contain-intrinsic-size:110px]">
 
                               <div
 
                                 onClick={() => handleProfileClick(student.id)}
 
-                                className="w-full text-left rounded-xl border border-orange-200/80 bg-gradient-to-r from-orange-50/80 via-amber-50/40 to-blue-50/60 p-2.5 sm:p-3 hover:shadow-md hover:border-blue-200 transition-shadow group cursor-pointer"
+                                className="w-full h-full flex flex-col justify-between text-left rounded-xl border border-orange-200/80 bg-gradient-to-r from-orange-50/80 via-amber-50/40 to-blue-50/60 p-2.5 sm:p-3 lg:p-2.5 hover:shadow-md hover:border-blue-200 transition-shadow group cursor-pointer"
 
                               >
 
                                 {/* Top Section: Checkbox + Avatar + Name/Email + Mobile MARK button */}
 
-                                <div className="flex items-start gap-2.5 sm:gap-3">
+                                <div className="flex items-start gap-2.5 sm:gap-3 lg:gap-2">
 
                                   {/* ⚡ Selection Checkbox for Bulk Actions (Inside Card for Symmetric Padding) */}
 
                                   {enableManualAttendance && (
 
-                                    <div className="pt-2.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                    <div className="pt-2.5 lg:pt-2 shrink-0" onClick={(e) => e.stopPropagation()}>
 
                                       <input
 
                                         type="checkbox"
 
-                                        className={`w-4 h-4 rounded border-gray-300 ${student.studentStatus === 'out' ? 'text-indigo-600 focus:ring-indigo-500' : 'text-blue-600 focus:ring-blue-500'} cursor-pointer transition-all shrink-0`}
+                                        className={`w-4 h-4 lg:w-3.5 lg:h-3.5 rounded border-gray-300 ${student.studentStatus === 'out' ? 'text-indigo-600 focus:ring-indigo-500' : 'text-blue-600 focus:ring-blue-500'} cursor-pointer transition-all shrink-0`}
 
                                         checked={selectedStudentIds.includes(student.id)}
 
@@ -1253,7 +1253,7 @@ export default function AdminAllStudentsView({
 
 
 
-                                  <div className="w-10 h-10 rounded-md bg-gray-100 text-gray-600 border border-blue-500 flex items-center justify-center font-bold text-xs flex-shrink-0 overflow-hidden">
+                                  <div className="w-10 h-10 lg:w-8 lg:h-8 rounded-md bg-gray-100 text-gray-600 border border-blue-500 flex items-center justify-center font-bold text-xs lg:text-[10px] flex-shrink-0 overflow-hidden">
 
                                     {student.profilePicture ? (
 
@@ -1301,9 +1301,9 @@ export default function AdminAllStudentsView({
 
                                         <div className="flex items-center gap-1.5 overflow-hidden">
 
-                                          <h3 className="text-[11px] font-bold text-gray-900 leading-tight group-hover:text-blue-600 transition-colors truncate min-w-0 flex-1">{student.name}</h3>
+                                          <h3 className="text-[11px] lg:text-[10.5px] font-bold text-gray-900 leading-tight group-hover:text-blue-600 transition-colors truncate min-w-0 flex-1 lg:flex-initial">{student.name}</h3>
 
-                                          {/* Mobile Status Badge: Right beside student name */}
+                                          {/* Mobile & Desktop (4-col) Status Badge: Right beside student name */}
 
                                           {(() => {
 
@@ -1313,7 +1313,7 @@ export default function AdminAllStudentsView({
 
                                               return (
 
-                                                <span className={`sm:hidden flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border ${badge.className}`}>
+                                                <span className={`sm:hidden lg:inline-flex flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border ${badge.className}`}>
 
                                                   {badge.mobileLabel}
 
@@ -1325,7 +1325,7 @@ export default function AdminAllStudentsView({
 
                                             return (
 
-                                              <span className="sm:hidden flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border bg-green-50 text-green-600 border-green-100">
+                                              <span className="sm:hidden lg:inline-flex flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border bg-green-50 text-green-600 border-green-100">
 
                                                 IN
 
@@ -1337,7 +1337,7 @@ export default function AdminAllStudentsView({
 
                                         </div>
 
-                                        <p className="text-[10px] text-gray-500 mt-0.5 truncate">
+                                        <p className="text-[10px] lg:text-[9px] text-gray-500 mt-0.5 truncate">
 
                                            {(() => {
 
@@ -1369,7 +1369,7 @@ export default function AdminAllStudentsView({
 
 
 
-                                      {/* Desktop Status Badge (top-right on desktop) */}
+                                      {/* Tablet Status Badge (top-right on 640px-1023px only; desktop 4-col shows beside name) */}
 
                                       {(() => {
 
@@ -1379,7 +1379,7 @@ export default function AdminAllStudentsView({
 
                                           return (
 
-                                            <span className={`hidden sm:inline-block flex-shrink-0 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border ${badge.className}`}>
+                                            <span className={`hidden sm:inline-block lg:hidden flex-shrink-0 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border ${badge.className}`}>
 
                                               {badge.desktopLabel}
 
@@ -1391,7 +1391,7 @@ export default function AdminAllStudentsView({
 
                                         return (
 
-                                          <span className="hidden sm:inline-block flex-shrink-0 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border bg-green-50 text-green-600 border-green-100">
+                                          <span className="hidden sm:inline-block lg:hidden flex-shrink-0 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border bg-green-50 text-green-600 border-green-100">
 
                                             in
 
@@ -1403,9 +1403,9 @@ export default function AdminAllStudentsView({
 
 
 
-                                      {/* Mobile Action Buttons (shifted to top-right in place of IN on mobile, matching IN style & alignment) */}
+                                      {/* Mobile & Desktop (4-col) Action Buttons (top-right beside Name + IN badge) */}
 
-                                      <div className="sm:hidden flex-shrink-0 flex items-center">
+                                      <div className="flex sm:hidden lg:flex flex-shrink-0 items-center">
 
                                         {enableManualAttendance && !presentStudentIds.includes(student.id) && student.studentStatus !== 'out' && (
 
@@ -1481,11 +1481,11 @@ export default function AdminAllStudentsView({
 
 
 
-                                {/* Bottom Info Section: All 4 tabs in a single line on mobile & full width */}
+                                {/* Bottom Info Section: All 4 tabs in a single line on mobile & desktop 4-col */}
 
-                                <div className="flex justify-between items-center mt-2.5 pt-2.5 sm:mt-3 sm:pt-3 border-t border-gray-50">
+                                <div className="flex justify-between items-center gap-2 lg:gap-0 mt-2.5 pt-2.5 sm:mt-3 sm:pt-3 lg:mt-2 lg:pt-2 border-t border-gray-50">
 
-                                  <div className="flex justify-between sm:justify-start items-center gap-1 sm:gap-2 text-[9px] sm:text-[10px] font-medium text-gray-500 overflow-x-auto no-scrollbar w-full sm:w-auto">
+                                  <div className="flex justify-between sm:justify-start lg:justify-between lg:flex-nowrap items-center gap-1 sm:gap-2 lg:gap-1 text-[9px] sm:text-[10px] lg:text-[8.5px] font-medium text-gray-500 overflow-x-auto no-scrollbar w-full sm:w-auto lg:w-full min-w-0 flex-1">
 
                                     <span className="bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100 whitespace-nowrap shrink-0">
 
@@ -1531,9 +1531,9 @@ export default function AdminAllStudentsView({
 
 
 
-                                  {/* Desktop Action Buttons (shown on desktop only) */}
+                                  {/* Tablet Action Buttons (shown on 640px-1023px only; desktop 4-col uses top-right) */}
 
-                                  <div className="hidden sm:flex items-center">
+                                  <div className="hidden sm:flex lg:hidden items-center shrink-0">
 
                                     {enableManualAttendance && !presentStudentIds.includes(student.id) && student.studentStatus !== 'out' && (
 
@@ -1547,7 +1547,7 @@ export default function AdminAllStudentsView({
 
                                         }}
 
-                                        className="px-3 py-1 bg-green-50 text-green-600 rounded-lg text-[9px] font-black uppercase tracking-widest border border-green-100 hover:bg-green-600 hover:text-white transition-all shadow-sm"
+                                        className="px-3 lg:px-2 py-1 lg:py-0.5 bg-green-50 text-green-600 rounded-lg lg:rounded text-[9px] lg:text-[8px] font-black uppercase tracking-widest border border-green-100 hover:bg-green-600 hover:text-white transition-all shadow-sm"
 
                                       >
 
@@ -1571,7 +1571,7 @@ export default function AdminAllStudentsView({
 
                                         }}
 
-                                        className="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-lg text-[9px] font-black uppercase tracking-widest border border-indigo-100 hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
+                                        className="px-3 lg:px-2 py-1 lg:py-0.5 bg-indigo-50 text-indigo-600 rounded-lg lg:rounded text-[9px] lg:text-[8px] font-black uppercase tracking-widest border border-indigo-100 hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
 
                                       >
 
@@ -1587,7 +1587,7 @@ export default function AdminAllStudentsView({
 
                                       <div className="flex items-center">
 
-                                        <span className="flex items-center gap-1 text-[9px] font-bold text-green-600 bg-green-50 px-1.5 py-0.5 rounded border border-green-100">
+                                        <span className="flex items-center gap-1 text-[9px] lg:text-[8px] font-bold text-green-600 bg-green-50 px-1.5 py-0.5 rounded border border-green-100">
 
                                           <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
 
@@ -1623,7 +1623,7 @@ export default function AdminAllStudentsView({
 
                             }}
 
-                            className="w-full py-4 mt-2 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/50 text-blue-600 font-black text-sm hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-300 flex items-center justify-center gap-2 group shadow-sm hover:shadow-blue-100"
+                            className="lg:col-span-4 w-full py-4 mt-2 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/50 text-blue-600 font-black text-sm hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-300 flex items-center justify-center gap-2 group shadow-sm hover:shadow-blue-100"
 
                           >
 

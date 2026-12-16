@@ -289,7 +289,7 @@ export default function AdminRoomsTab({
 
 
 
-                            <div className="grid grid-cols-4 sm:grid-cols-4 md:grid-cols-6 gap-1.5 md:gap-3">
+                            <div className="grid grid-cols-4 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-10 gap-1.5 md:gap-3 lg:gap-2">
 
                               {rooms.map(({ roomNumber, roommates }) => {
 
@@ -309,7 +309,7 @@ export default function AdminRoomsTab({
 
                                     }}
 
-                                    className={`p-1 md:p-1.5 rounded-lg border md:border-2 text-left transition-all ${style.bg} ${style.border} active:scale-95 flex items-center min-h-[36px] md:min-h-[48px] shadow-sm relative overflow-hidden`}
+                                    className={`p-1 md:p-1.5 rounded-lg border md:border-2 text-left transition-all ${style.bg} ${style.border} active:scale-95 flex items-center min-h-[36px] md:min-h-[48px] lg:min-h-[42px] shadow-sm relative overflow-hidden`}
 
                                   >
 
@@ -357,15 +357,15 @@ export default function AdminRoomsTab({
 
                                     {/* Left Side: Room number & Bed count */}
 
-                                    <div className="flex flex-col shrink-0 pr-1.5 md:pr-2.5 border-r border-slate-200/80 min-w-[28px] md:min-w-[40px] text-center justify-center">
+                                    <div className="flex flex-col shrink-0 pr-1.5 md:pr-2.5 lg:pr-1.5 border-r border-slate-200/80 min-w-[28px] md:min-w-[40px] lg:min-w-[30px] text-center justify-center">
 
-                                      <span className={`text-[9px] sm:text-xs md:text-sm font-black truncate leading-none ${style.text}`} title={roomNumber}>
+                                      <span className={`text-[9px] sm:text-xs md:text-sm lg:text-xs font-black truncate leading-none ${style.text}`} title={roomNumber}>
 
                                         {roomNumber}
 
                                       </span>
 
-                                      <span className="text-[6.5px] sm:text-[9px] md:text-[10px] text-slate-400 font-extrabold tracking-tight mt-0.5 md:mt-1 leading-none uppercase">
+                                      <span className="text-[6.5px] sm:text-[9px] md:text-[10px] lg:text-[8.5px] text-slate-400 font-extrabold tracking-tight mt-0.5 md:mt-1 leading-none uppercase">
 
                                         {roommates.length}BED
 
@@ -377,7 +377,7 @@ export default function AdminRoomsTab({
 
                                     {/* Right Side: Circular Avatars & Attendance Dot */}
 
-                                    <div className="flex-1 pl-1.5 md:pl-2.5 flex flex-wrap items-center gap-0.5 md:gap-1 min-w-0">
+                                    <div className="flex-1 pl-1.5 md:pl-2.5 lg:pl-1.5 flex flex-wrap items-center gap-0.5 md:gap-1 lg:gap-0.5 min-w-0">
 
                                       {roommates.map((r, i) => {
 
@@ -395,7 +395,7 @@ export default function AdminRoomsTab({
 
                                             <div
 
-                                              className={`w-2.5 h-2.5 md:w-3.5 md:h-3.5 rounded-full flex items-center justify-center border border-white text-[5px] md:text-[7px] font-black text-white shrink-0 ${
+                                              className={`w-2.5 h-2.5 md:w-3.5 md:h-3.5 lg:w-3 lg:h-3 rounded-full flex items-center justify-center border border-white text-[5px] md:text-[7px] lg:text-[6.5px] font-black text-white shrink-0 ${
 
                                                 rStatus === 'in' ? 'bg-green-500' :
 
@@ -421,7 +421,7 @@ export default function AdminRoomsTab({
 
                                                 <span 
 
-                                                  className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full border-2 border-blue-600 bg-blue-500 shrink-0 shadow-2xs animate-pulse"
+                                                  className="w-2 h-2 md:w-2.5 md:h-2.5 lg:w-2 lg:h-2 rounded-full border-2 border-blue-600 bg-blue-500 shrink-0 shadow-2xs animate-pulse"
 
                                                   title={`${r.name}: Night Attendance Marked`}
 
@@ -431,7 +431,7 @@ export default function AdminRoomsTab({
 
                                                 <span 
 
-                                                  className="w-2 h-2 md:w-2.5 md:h-2.5 rounded-full border-2 border-red-500 bg-red-50/40 shrink-0 shadow-2xs animate-pulse"
+                                                  className="w-2 h-2 md:w-2.5 md:h-2.5 lg:w-2 lg:h-2 rounded-full border-2 border-red-500 bg-red-50/40 shrink-0 shadow-2xs animate-pulse"
 
                                                   title={`${r.name}: Night Attendance Pending`}
 

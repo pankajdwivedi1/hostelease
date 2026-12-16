@@ -324,7 +324,7 @@ export default function StudentHomeInfoSection({
                                                 </div>
 
                                                 {/* 💻 DESKTOP/TABLET VIEW: Full Grid */}
-                                                <div className="hidden sm:grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-6">
+                                                <div className="hidden sm:grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-x-8 gap-y-6">
                                                     {fieldsToRender.map((field) => {
                                                         const { value, displayValue } = getFieldValue(field);
                                                         const isPhoneDesktop = (field.type === 'tel' || field.id.toLowerCase().includes('phone') || field.id.toLowerCase().includes('mobile') || (field.id.toLowerCase().includes('number') && (field.id.toLowerCase().includes('father') || field.id.toLowerCase().includes('mother') || field.id.toLowerCase().includes('guardian') || field.id.toLowerCase().includes('parent') || field.id.toLowerCase().includes('contact')))) && !field.id.toLowerCase().includes('room') && !field.id.toLowerCase().includes('floor') && !field.id.toLowerCase().includes('erp') && !field.id.toLowerCase().includes('reg') && value !== "N/A";

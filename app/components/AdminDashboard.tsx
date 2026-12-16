@@ -58,12 +58,23 @@ const FieldEnforcementComponent = dynamic(() => import("./FieldEnforcementCompon
 import { formTemplates as baseFormTemplates, getFormTemplatesForTenant } from "@/lib/formTemplates";
 import { classifyOutingBadge } from "@/lib/leaveRules";
 import AdminNavTabsBar from "./AdminNavTabsBar";
+import AdminDesktopSidebar from "./AdminDesktopSidebar";
 import AdminMainHeader from "./AdminMainHeader";
 import { usePullToRefresh } from "./PullToRefresh";
 
 const TabSkeleton = () => (
   <div className="h-48 w-full bg-gray-100/80 animate-pulse rounded-2xl flex items-center justify-center text-gray-400 text-xs font-bold uppercase tracking-widest">
     Loading...
+  </div>
+);
+
+const AllStudentsSkeleton = () => (
+  <div className="space-y-4">
+    <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-100">
+      <div className="h-7 w-40 bg-gray-100 animate-pulse rounded-lg" />
+      <div className="h-8 w-28 bg-gray-100 animate-pulse rounded-lg" />
+    </div>
+    <TabSkeleton />
   </div>
 );
 
@@ -78,7 +89,7 @@ const AdminWifiSyncTab = dynamic(() => import("./AdminWifiSyncTab"), { ssr: fals
 const AdminMessagingTab = dynamic(() => import("./AdminMessagingTab"), { ssr: false, loading: TabSkeleton });
 const AdminPaymentsTab = dynamic(() => import("./AdminPaymentsTab"), { ssr: false, loading: TabSkeleton });
 const AdminAddStudentTab = dynamic(() => import("./AdminAddStudentTab"), { ssr: false, loading: TabSkeleton });
-const AdminAllStudentsView = dynamic(() => import("./AdminAllStudentsView"), { ssr: false, loading: TabSkeleton });
+const AdminAllStudentsView = dynamic(() => import("./AdminAllStudentsView"), { ssr: false, loading: AllStudentsSkeleton });
 const AdminRoomsTab = dynamic(() => import("./AdminRoomsTab"), { ssr: false, loading: TabSkeleton });
 const SystemSettingsModal = dynamic(() => import("./SystemSettingsModal"), { ssr: false });
 const AcademicPromotionModal = dynamic(() => import("./StudentPromotionModals").then((m) => m.AcademicPromotionModal), { ssr: false });
@@ -922,6 +933,10 @@ export default function AdminDashboard({
     setShowDeveloperPassword,
     newPassword,
     setNewPassword,
+    deanName,
+    setDeanName,
+    deanEmail,
+    setDeanEmail,
     deanPhone,
     setDeanPhone,
     superAdminPhone,
@@ -3989,11 +4004,43 @@ export default function AdminDashboard({
   });
 
   return (
-    <div className="min-h-screen bg-white relative flex flex-col justify-between overflow-x-hidden" {...adminTouchHandlers}>
+    <div className="min-h-screen bg-white relative flex flex-col justify-between overflow-x-clip" {...adminTouchHandlers}>
 
       <AdminPullIndicator />
 
-      <main className="w-full max-w-4xl mx-auto">
+      <div className="flex-1 w-full lg:flex lg:items-start">
+        <AdminDesktopSidebar
+          title={title}
+          dashboardTitle={dashboardTitle}
+          lastUpdated={lastUpdated}
+          studentsLoading={studentsLoading}
+          students={students}
+          filteredStudents={filteredStudents}
+          dashboardStats={dashboardStats}
+          currentTab={currentTab}
+          setCurrentTab={setCurrentTab}
+          showAllStudents={showAllStudents}
+          setShowAllStudents={setShowAllStudents}
+          fetchStudents={fetchStudents}
+          isWarden={isWarden}
+          canAddStudent={canAddStudent}
+          impersonateConfig={impersonateConfig}
+          bankFormData={bankFormData}
+          showViewAsDropdown={showViewAsDropdown}
+          setShowViewAsDropdown={setShowViewAsDropdown}
+          setShowGatepassOverlay={setShowGatepassOverlay}
+          fetchAttendanceLogs={fetchAttendanceLogs}
+          handleToggleNotification={handleToggleNotification}
+          isTogglingNotification={isTogglingNotification}
+          isNotificationEnabled={isNotificationEnabled}
+          showSetupWizard={showSetupWizard}
+          setShowSetupWizard={setShowSetupWizard}
+          guideDismissed={guideDismissed}
+          setGuideDismissed={setGuideDismissed}
+          handleLogout={handleLogout}
+        />
+
+      <main className="flex-1 min-w-0 w-full max-w-4xl lg:max-w-[1600px] 2xl:max-w-[1800px] mx-auto">
 
         <AdminSubscriptionAndGuide
           subscriptionStatus={subscriptionStatus}
@@ -4016,7 +4063,7 @@ export default function AdminDashboard({
           setShowAllStudents={setShowAllStudents}
         />
 
-        <div className="px-4 pt-4 pb-2 md:px-6 md:pt-6 md:pb-3 space-y-4 md:space-y-6">
+        <div className="px-4 pt-4 pb-2 md:px-6 md:pt-6 md:pb-3 lg:px-5 space-y-4 md:space-y-6">
           {!showAllStudents ? (
             <>
               <AdminMainHeader
@@ -4494,6 +4541,7 @@ export default function AdminDashboard({
         </div>
 
       </main>
+      </div>
 
       <AdminOverlays
         selectedStudent={selectedStudent}
@@ -4663,6 +4711,10 @@ export default function AdminDashboard({
         setShowSystemSettingsModal={setShowSystemSettingsModal}
         activeSettingsTab={activeSettingsTab}
         setActiveSettingsTab={setActiveSettingsTab}
+        deanName={deanName}
+        setDeanName={setDeanName}
+        deanEmail={deanEmail}
+        setDeanEmail={setDeanEmail}
         deanPhone={deanPhone}
         setDeanPhone={setDeanPhone}
         superAdminPhone={superAdminPhone}

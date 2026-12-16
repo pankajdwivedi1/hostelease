@@ -404,14 +404,14 @@ export default function SuperAdminCampusLocationsPanel({
                       </div>
                     )}
 
-                    <div className="space-y-0.5 mb-2 text-gray-600">
+                    <div className="space-y-0.5 lg:space-y-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-2 mb-2 text-gray-600">
 
                       {hostelLocations.length > 0 ? (
                         hostelLocations.map((loc, index) => {
                           const isExpanded = !!expandedLocations[index];
 
                           return (
-                            <div key={index} className="flex flex-col group relative py-0.5 px-1 rounded hover:bg-gray-50 transition-colors">
+                            <div key={index} className="flex flex-col group relative py-0.5 px-1 lg:px-2.5 lg:py-1.5 lg:bg-gray-50/70 lg:border lg:border-gray-100 rounded-lg hover:bg-gray-50 transition-colors">
 
                               <div className="flex items-center justify-between gap-1 flex-nowrap w-full text-[9px] sm:text-xs md:text-[13px] leading-normal font-sans">
 
@@ -492,7 +492,7 @@ export default function SuperAdminCampusLocationsPanel({
 
                         </div>
 
-                        <div className="space-y-0.5 md:space-y-1.5">
+                        <div className="space-y-0.5 md:space-y-1.5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-2">
                           {locationVerificationResults.map((result, index) => {
                             const isResultExpanded = !!expandedVerificationResults[index];
 

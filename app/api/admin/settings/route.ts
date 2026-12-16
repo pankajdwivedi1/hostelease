@@ -74,6 +74,8 @@ export async function GET(request: NextRequest) {
             isPaymentEnabled: settings?.isPaymentEnabled || false,
             wardenPassword: isAdmin ? (settings?.wardenPassword || "") : "••••••••",
             adminPassword: isAdmin ? (settings?.adminPassword || "") : "••••••••",
+            deanName: (settings?.universityBankDetails as any)?.deanName || "",
+            deanEmail: (settings?.universityBankDetails as any)?.deanEmail || (settings?.universityBankDetails as any)?.email || "",
             deanPhone: settings?.deanPhone || settings?.universityBankDetails?.deanPhone || "",
             developerPassword: isAdmin ? (settings?.developerPassword || "") : "••••••••",
             superAdminPhone: settings?.superAdminPhone || settings?.universityBankDetails?.superAdminPhone || "",
