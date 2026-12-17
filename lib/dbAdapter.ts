@@ -659,25 +659,35 @@ export const mapStudentFieldProgressToSnakeCase = (data: any) => {
     return filterStudentFieldProgressForPrisma(data);
 };
 
-// ⚡ SETTINGS & HOSTELS CACHE: 30s/15s in-memory cache per tenant (invalidated immediately on write)
+// ⚡ SETTINGS & HOSTELS CACHE: 30s/15s in-memory cache + singleflight per tenant (prevents DB pool stampedes)
 const cachedSettingsMap = new Map<string, { data: any; expiresAt: number }>();
+const settingsPendingMap = new Map<string, Promise<any>>();
+let settingsCacheGeneration = 0;
 const SETTINGS_CACHE_TTL = 30000;
 const cachedHostelsMap = new Map<string, { data: any[]; expiresAt: number }>();
+const hostelsPendingMap = new Map<string, Promise<any[]>>();
+let hostelsCacheGeneration = 0;
 const HOSTELS_CACHE_TTL = 15000;
 
 export const clearSettingsCache = (tenantId?: string) => {
+    settingsCacheGeneration++;
     if (tenantId) {
         cachedSettingsMap.delete(`PRISMA_${tenantId}`);
+        settingsPendingMap.delete(`PRISMA_${tenantId}`);
     } else {
         cachedSettingsMap.clear();
+        settingsPendingMap.clear();
     }
 };
 
 export const clearHostelsCache = (tenantId?: string) => {
+    hostelsCacheGeneration++;
     if (tenantId) {
         cachedHostelsMap.delete(`HOSTELS_${tenantId}`);
+        hostelsPendingMap.delete(`HOSTELS_${tenantId}`);
     } else {
         cachedHostelsMap.clear();
+        hostelsPendingMap.clear();
     }
 };
 
@@ -795,15 +805,32 @@ export const db = {
                 return cached.data;
             }
 
-            const data = await prisma.adminSettings.findFirst({
-                where: { tenantId }
-            });
-
-            const result = data ? mapSettingsToCamelCase(data) : null;
-            if (result) {
-                cachedSettingsMap.set(tenantKey, { data: result, expiresAt: Date.now() + SETTINGS_CACHE_TTL });
+            const pending = settingsPendingMap.get(tenantKey);
+            if (pending) {
+                return pending;
             }
-            return result;
+
+            const genAtStart = settingsCacheGeneration;
+            const fetchPromise = (async () => {
+                const data = await prisma.adminSettings.findFirst({
+                    where: { tenantId }
+                });
+
+                const result = data ? mapSettingsToCamelCase(data) : null;
+                if (result && genAtStart === settingsCacheGeneration) {
+                    cachedSettingsMap.set(tenantKey, { data: result, expiresAt: Date.now() + SETTINGS_CACHE_TTL });
+                }
+                return result;
+            })();
+
+            settingsPendingMap.set(tenantKey, fetchPromise);
+            try {
+                return await fetchPromise;
+            } finally {
+                if (settingsPendingMap.get(tenantKey) === fetchPromise) {
+                    settingsPendingMap.delete(tenantKey);
+                }
+            }
         },
 
         update: async (updateData: any) => {
@@ -1364,39 +1391,46 @@ export const db = {
 
                 const chunkSize = 150;
                 const numChunks = Math.ceil(totalCount / chunkSize);
-                const chunkPromises = [];
+                const students: any[] = [];
+                const CONCURRENCY = 2;
 
-                for (let i = 0; i < numChunks; i++) {
-                    chunkPromises.push(
-                        prisma.student.findMany({
-                            where: whereClause,
-                            skip: i * chunkSize,
-                            take: chunkSize,
-                            orderBy: { name: "asc" },
-                            select: {
-                                id: true,
-                                name: true,
-                                registrationId: true,
-                                hostelName: true,
-                                roomNumber: true,
-                                profilePicture: true,
-                                faceDescriptor: true,
-                                isProfileLocked: true,
-                                email: true,
-                                phoneNumber: true,
-                                studentStatus: true,
-                                dynamicFields: true,
-                                semester: true,
-                                year: true,
-                                branch: true,
-                                section: true
-                            }
-                        })
-                    );
+                // Bounded concurrency prevents exhausting the Prisma connection pool on large campuses
+                for (let start = 0; start < numChunks; start += CONCURRENCY) {
+                    const batchPromises = [];
+                    const end = Math.min(start + CONCURRENCY, numChunks);
+                    for (let i = start; i < end; i++) {
+                        batchPromises.push(
+                            prisma.student.findMany({
+                                where: whereClause,
+                                skip: i * chunkSize,
+                                take: chunkSize,
+                                orderBy: { name: "asc" },
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    registrationId: true,
+                                    hostelName: true,
+                                    roomNumber: true,
+                                    profilePicture: true,
+                                    faceDescriptor: true,
+                                    isProfileLocked: true,
+                                    email: true,
+                                    phoneNumber: true,
+                                    studentStatus: true,
+                                    dynamicFields: true,
+                                    semester: true,
+                                    year: true,
+                                    branch: true,
+                                    section: true
+                                }
+                            })
+                        );
+                    }
+                    const batchResults = await Promise.all(batchPromises);
+                    for (const chunk of batchResults) {
+                        students.push(...chunk);
+                    }
                 }
-
-                const chunkResults = await Promise.all(chunkPromises);
-                const students = chunkResults.flat();
 
                 return students.map((s: any) => {
                     const dyn = typeof s.dynamicFields === 'object' && s.dynamicFields !== null ? s.dynamicFields : {};
@@ -1835,28 +1869,49 @@ export const db = {
                 return cached.data.map(h => ({ ...h }));
             }
 
-            const records = await prisma.hostel.findMany({
-                where: { tenantId }
-            });
+            const pending = hostelsPendingMap.get(cacheKey);
+            if (pending) {
+                const shared = await pending;
+                return shared.map(h => ({ ...h }));
+            }
 
-            const mapped = records.map(h => ({
-                id: h.id,
-                _id: h.id,
-                name: h.name,
-                totalRooms: h.totalRooms,
-                wardenUsername: h.wardenUsername,
-                wardenPassword: h.wardenPassword,
-                attendanceMode: h.attendanceMode,
-                registrationFormat: h.registrationFormat || "",
-                allowWardenAddStudent: h.allowWardenAddStudent,
-                allowWardenEditProfile: h.allowWardenEditProfile,
-                allowWardenRemoveStudent: h.allowWardenRemoveStudent,
-                allowWardenNotification: h.allowWardenNotification !== false,
-                allowStudentNotification: h.allowStudentNotification !== false,
-                tenantId: h.tenantId
-            }));
-            cachedHostelsMap.set(cacheKey, { data: mapped, expiresAt: Date.now() + HOSTELS_CACHE_TTL });
-            return mapped.map(h => ({ ...h }));
+            const genAtStart = hostelsCacheGeneration;
+            const fetchPromise = (async () => {
+                const records = await prisma.hostel.findMany({
+                    where: { tenantId }
+                });
+
+                const mapped = records.map(h => ({
+                    id: h.id,
+                    _id: h.id,
+                    name: h.name,
+                    totalRooms: h.totalRooms,
+                    wardenUsername: h.wardenUsername,
+                    wardenPassword: h.wardenPassword,
+                    attendanceMode: h.attendanceMode,
+                    registrationFormat: h.registrationFormat || "",
+                    allowWardenAddStudent: h.allowWardenAddStudent,
+                    allowWardenEditProfile: h.allowWardenEditProfile,
+                    allowWardenRemoveStudent: h.allowWardenRemoveStudent,
+                    allowWardenNotification: h.allowWardenNotification !== false,
+                    allowStudentNotification: h.allowStudentNotification !== false,
+                    tenantId: h.tenantId
+                }));
+                if (genAtStart === hostelsCacheGeneration) {
+                    cachedHostelsMap.set(cacheKey, { data: mapped, expiresAt: Date.now() + HOSTELS_CACHE_TTL });
+                }
+                return mapped;
+            })();
+
+            hostelsPendingMap.set(cacheKey, fetchPromise);
+            try {
+                const mapped = await fetchPromise;
+                return mapped.map(h => ({ ...h }));
+            } finally {
+                if (hostelsPendingMap.get(cacheKey) === fetchPromise) {
+                    hostelsPendingMap.delete(cacheKey);
+                }
+            }
         },
 
         getById: async (id: string) => {

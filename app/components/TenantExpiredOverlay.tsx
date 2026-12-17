@@ -5,6 +5,7 @@ import { AlertCircle, Lock, ShieldAlert, CheckCircle2, CreditCard, Calendar, Ref
 import QRCode from "qrcode";
 import { generateOfficialInvoicePDF } from "@/lib/invoicePdfGenerator";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
+import SubscriptionDateSelector, { useBillingCycleSelection } from "./SubscriptionDateSelector";
 
 function QRCodeCanvas({ data, size = 120 }: { data: string; size?: number }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -97,6 +98,11 @@ function AdminExpiredPortal({
     const [selectedPlanMonths, setSelectedPlanMonths] = useState<number>(3);
     const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "bank">("razorpay");
     const [copiedField, setCopiedField] = useState<string | null>(null);
+    const {
+        selectedIndex: selectedHistoryIndex,
+        setSelectedIndex: setSelectedHistoryIndex,
+        selectedRecord: selectedHistoryTx,
+    } = useBillingCycleSelection(billingHistory || []);
 
     const switchView = (newView: "suspended" | "history" | "renew") => {
         if (setSubmitting) setSubmitting(false);
@@ -314,20 +320,28 @@ function AdminExpiredPortal({
 
                         {/* Invoice & Payment History */}
                         <div className="space-y-2 sm:space-y-3 pt-1 sm:pt-2">
-                            <p className="text-[9px] sm:text-[10px] text-gray-400 font-black uppercase tracking-widest px-1">Payment History & Invoices</p>
+                            <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-nowrap px-0.5 sm:px-1">
+                                <p className="text-[8.5px] sm:text-[10px] text-gray-400 font-black uppercase tracking-wider sm:tracking-widest truncate min-w-0">Payment History & Invoices</p>
+                                <SubscriptionDateSelector
+                                    records={billingHistory || []}
+                                    selectedIndex={selectedHistoryIndex}
+                                    onSelectIndex={setSelectedHistoryIndex}
+                                    variant="dark"
+                                />
+                            </div>
                             {loadingBillingHistory ? (
                                 <div className="text-center py-3 text-xs text-gray-400">
                                     <div className="inline-block w-3.5 h-3.5 border-2 border-white/20 border-t-white rounded-full animate-spin mr-2" />
                                     Loading history...
                                 </div>
-                            ) : !billingHistory || billingHistory.length === 0 ? (
+                            ) : !selectedHistoryTx ? (
                                 <div className="text-center py-3 bg-white/5 rounded-xl text-[10px] sm:text-xs text-gray-500 font-bold uppercase">
                                     No transaction logs found
                                 </div>
                             ) : (
-                                <div className="space-y-2 max-h-40 sm:max-h-48 overflow-y-auto pr-1 custom-scrollbar">
-                                    {billingHistory.map((tx: any) => (
-                                        <div key={tx.id || tx.utr} className="bg-white/5 border border-white/5 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl flex items-center justify-between text-xs font-bold">
+                                <div className="space-y-2">
+                                    {[selectedHistoryTx].map((tx: any) => (
+                                        <div key={tx.id || tx.utr || selectedHistoryIndex} className="bg-white/5 border border-white/5 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl flex items-center justify-between text-xs font-bold">
                                             <div className="space-y-0.5">
                                                 <div className="flex items-center gap-1.5">
                                                     <span className="text-white text-xs sm:text-sm">₹{tx.amount?.toLocaleString("en-IN")}</span>
@@ -454,7 +468,7 @@ function AdminExpiredPortal({
                                     <label className="block text-[9px] sm:text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1.5 sm:mb-2">
                                         SELECT SUBSCRIPTION DURATION
                                     </label>
-                                    <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+                                    <div className="grid grid-cols-1 gap-2.5">
                                         {planOptions.map((plan) => {
                                             const isSelected = selectedPlanMonths === plan.months;
                                             return (
@@ -466,7 +480,7 @@ function AdminExpiredPortal({
                                                         if (setError) setError("");
                                                         setSelectedPlanMonths(plan.months);
                                                     }}
-                                                    className={`relative p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border-2 text-left flex flex-col justify-between transition-all bg-white shadow-sm ${
+                                                    className={`relative px-2.5 pt-1.5 pb-2 sm:px-3 sm:pt-2 sm:pb-2.5 rounded-xl sm:rounded-2xl border-2 text-left flex flex-col justify-between gap-1 transition-all bg-white shadow-sm ${
                                                         isSelected
                                                             ? "border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/20"
                                                             : "border-slate-200 hover:border-slate-300"
@@ -480,23 +494,23 @@ function AdminExpiredPortal({
                                                         </span>
                                                     )}
 
-                                                    <div className="flex items-start justify-between gap-1 w-full mt-0.5">
-                                                        <div>
+                                                    <div className="flex items-center justify-between gap-2 w-full">
+                                                        <div className="flex items-baseline gap-2 flex-wrap">
                                                             <p className={`text-[11px] sm:text-xs font-black uppercase ${isSelected ? "text-blue-600" : "text-slate-900"}`}>
                                                                 {plan.label}
                                                             </p>
-                                                            <p className="text-[8px] sm:text-[9px] text-slate-500 font-medium">{plan.tag}</p>
+                                                            <p className="text-[8.5px] sm:text-[9px] text-slate-500 font-medium">{plan.tag}</p>
                                                         </div>
                                                         {plan.discount > 0 && (
-                                                            <span className="text-[7px] sm:text-[8px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded uppercase">
+                                                            <span className="shrink-0 text-[7px] sm:text-[8px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded uppercase">
                                                                 {plan.discount}% OFF
                                                             </span>
                                                         )}
                                                     </div>
 
-                                                    <ul className="space-y-0.5 mt-1.5 sm:mt-2 text-[7px] min-[400px]:text-[7.5px] sm:text-[8px] font-medium text-slate-600">
+                                                    <ul className="grid grid-rows-2 grid-flow-col grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 sm:gap-x-4 gap-y-0.5 w-full text-[7px] min-[390px]:text-[7.5px] sm:text-[8px] font-medium text-slate-600">
                                                         {plan.points.map((pt, idx) => (
-                                                            <li key={idx} className="flex items-start gap-1 leading-tight">
+                                                            <li key={idx} className="flex items-center gap-1 leading-tight min-w-0">
                                                                 <span className="text-blue-600 font-bold shrink-0">✓</span>
                                                                 <span className="truncate">{pt}</span>
                                                             </li>

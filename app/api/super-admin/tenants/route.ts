@@ -6,6 +6,7 @@ import { sanitizeCustomPricingPayload } from "@/lib/subscriptionPricing";
 import crypto from "crypto";
 import { isSuperAdminSession } from "@/lib/authSession";
 import { clearSettingsCache } from "@/lib/dbAdapter";
+import { clearSubscriptionStatusCache } from "@/lib/tenant";
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -270,6 +271,7 @@ export async function PATCH(request: NextRequest) {
             where: { id },
             data: updateData
         });
+        clearSubscriptionStatusCache(id);
 
         // Update admin_settings in Railway PostgreSQL
         const hasContactUpdates = contactName !== undefined || contactPhone !== undefined || totalHostelars !== undefined || features !== undefined || storageQuotaMb !== undefined || customPricing !== undefined;

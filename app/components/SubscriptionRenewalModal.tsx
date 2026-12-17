@@ -50,7 +50,7 @@ export default function SubscriptionRenewalModal({
   return (
     <div className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-1 sm:p-2.5 overflow-y-auto lg:overflow-hidden animate-in fade-in duration-200">
 
-          <div className={`bg-white border border-slate-200 w-full rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden transition-all duration-300 animate-in zoom-in-95 max-h-[92vh] lg:h-[96vh] flex flex-col ${paymentMethod === 'bank' ? 'max-w-5xl' : 'max-w-4xl'}`}>
+          <div className={`bg-white border border-slate-200 w-full rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden transition-all duration-300 animate-in zoom-in-95 max-h-[92vh] lg:max-h-[94vh] flex flex-col ${paymentMethod === 'bank' ? 'max-w-5xl' : 'max-w-4xl'}`}>
 
             {/* Sticky Modal Header (Clean & Compact) */}
 
@@ -362,7 +362,7 @@ export default function SubscriptionRenewalModal({
 
                     </label>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2.5">
 
                       {(() => {
 
@@ -496,7 +496,7 @@ export default function SubscriptionRenewalModal({
 
                             onClick={() => setSelectedPlanMonths(plan.months)}
 
-                            className={`relative p-2.5 sm:p-3 rounded-xl border-2 transition-all text-left flex flex-col justify-start gap-1 sm:gap-1.5 ${
+                            className={`relative px-2.5 pt-1.5 pb-2 sm:px-3 sm:pt-2 sm:pb-2.5 rounded-xl border-2 transition-all text-left flex flex-col justify-start gap-1 ${
 
                               isSelected
 
@@ -510,7 +510,7 @@ export default function SubscriptionRenewalModal({
 
                             {plan.badge && (
 
-                              <span className={`absolute -top-2 left-2 px-1.5 py-0.5 text-[7px] sm:text-[8px] font-black uppercase tracking-wider rounded-md shadow-sm ${
+                              <span className={`absolute -top-2.5 left-2 px-1.5 py-0.5 text-[7px] sm:text-[8px] font-black uppercase tracking-wider rounded-md shadow-sm ${
 
                                 plan.months === 12 ? "bg-amber-500 text-white" : "bg-blue-600 text-white"
 
@@ -524,9 +524,9 @@ export default function SubscriptionRenewalModal({
 
 
 
-                            <div className="flex items-start justify-between gap-1 w-full mt-0.5">
+                            <div className="flex items-center justify-between gap-2 w-full">
 
-                              <div>
+                              <div className="flex items-baseline gap-2 flex-wrap">
 
                                 <p className={`text-xs font-black uppercase ${isSelected ? "text-blue-700" : "text-slate-800"}`}>
 
@@ -534,7 +534,7 @@ export default function SubscriptionRenewalModal({
 
                                 </p>
 
-                                <p className="text-[8.5px] sm:text-[9px] text-slate-400 font-medium">{plan.tag}</p>
+                                <p className="text-[9px] text-slate-400 font-medium">{plan.tag}</p>
 
                               </div>
 
@@ -566,11 +566,11 @@ export default function SubscriptionRenewalModal({
 
                             {/* Inner Feature Points */}
 
-                            <ul className="space-y-0.5 text-[7.5px] sm:text-[8px] lg:text-[8.5px] font-semibold text-slate-600 leading-tight">
+                            <ul className="grid grid-rows-2 grid-flow-col grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 sm:gap-x-4 gap-y-0.5 w-full text-[7px] min-[390px]:text-[7.5px] sm:text-[8.5px] font-semibold text-slate-600 leading-tight">
 
                               {plan.points.map((pt, idx) => (
 
-                                <li key={idx} className="flex items-start gap-0.5">
+                                <li key={idx} className="flex items-center gap-1 min-w-0">
 
                                   <span className="text-blue-600 font-bold shrink-0">✓</span>
 
@@ -922,7 +922,7 @@ export default function SubscriptionRenewalModal({
 
               const razorpayServicesCard = (
 
-                <div className="bg-gradient-to-br from-blue-50/90 via-indigo-50/50 to-slate-50 border-2 border-blue-200/90 p-3.5 sm:p-4 rounded-xl space-y-3 animate-in fade-in duration-300 flex-1 flex flex-col justify-between shadow-sm">
+                <div className="bg-gradient-to-br from-blue-50/90 via-indigo-50/50 to-slate-50 border-2 border-blue-200/90 p-3 sm:p-3.5 rounded-xl space-y-2.5 animate-in fade-in duration-300 shadow-sm">
 
                   {/* Header */}
 
@@ -952,7 +952,7 @@ export default function SubscriptionRenewalModal({
 
                   {/* Services Grid (2 Columns on Mobile & Desktop) */}
 
-                  <div className="grid grid-cols-2 gap-2 sm:gap-2.5 flex-1 items-center">
+                  <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
 
                     {/* 1. UPI */}
 
@@ -1066,13 +1066,13 @@ export default function SubscriptionRenewalModal({
 
               return (
 
-                <div className="p-3 sm:p-4 overflow-y-auto lg:overflow-hidden flex-1 flex flex-col justify-between">
+                <div className="p-3 sm:p-4 overflow-y-auto flex-1">
 
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 lg:items-stretch flex-1 h-full">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 lg:items-stretch">
 
                     {/* Left Column: Stats + Plans + Payment Selector */}
 
-                    <div className="lg:col-span-5 space-y-2.5 sm:space-y-3 lg:flex lg:flex-col lg:justify-between h-full">
+                    <div className="lg:col-span-5 flex flex-col justify-between">
 
                       {durationSection}
 
@@ -1082,7 +1082,7 @@ export default function SubscriptionRenewalModal({
 
                     {/* Right Column: Bank Details OR Razorpay Services Options + Summary Box */}
 
-                    <div className="lg:col-span-7 space-y-2.5 sm:space-y-3 lg:flex lg:flex-col lg:justify-between h-full">
+                    <div className="lg:col-span-7 flex flex-col justify-between gap-2.5 sm:gap-3">
 
                       {paymentMethod === "bank" ? (
 

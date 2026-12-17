@@ -50,6 +50,9 @@ export async function GET(request: NextRequest) {
     // Map to clean client model
     const gallery = students.map((s) => {
       const dynamicFields: any = typeof s.dynamicFields === "object" ? s.dynamicFields : {};
+      const pic = typeof s.profilePicture === "string" && !s.profilePicture.startsWith("data:")
+        ? s.profilePicture
+        : null;
       return {
         id: s.id,
         name: s.name,
@@ -57,7 +60,7 @@ export async function GET(request: NextRequest) {
         erpId: s.erpId || s.erpInformation || "",
         hostelName: s.hostelName || "",
         roomNumber: s.roomNumber || "",
-        profilePicture: s.profilePicture || null,
+        profilePicture: pic,
         studentStatus: s.studentStatus || "in",
         outingType: dynamicFields?.outingType || "outing",
         leaveTo: dynamicFields?.leaveTo || null,

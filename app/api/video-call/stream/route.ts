@@ -17,21 +17,48 @@ export async function GET(request: NextRequest) {
 
   const encoder = new TextEncoder();
 
+  let cleanupStream: (() => void) | null = null;
+
   const stream = new ReadableStream({
     start(controller) {
       let isClosed = false;
+      let incomingCallHandler: ((session: any) => void) | null = null;
+      let callEventHandler: ((eventPayload: any) => void) | null = null;
+      let pingInterval: ReturnType<typeof setInterval> | null = null;
+
+      const cleanup = () => {
+        if (isClosed) return;
+        isClosed = true;
+        if (pingInterval) {
+          clearInterval(pingInterval);
+          pingInterval = null;
+        }
+        request.signal.removeEventListener('abort', cleanup);
+        if (incomingCallHandler) {
+          callEventEmitter.off('incoming_call', incomingCallHandler);
+          incomingCallHandler = null;
+        }
+        if (callEventHandler && callId) {
+          callEventEmitter.off(`call_${callId}`, callEventHandler);
+          callEventHandler = null;
+        }
+        try {
+          controller.close();
+        } catch {}
+      };
+
+      cleanupStream = cleanup;
 
       const sendEvent = (event: string, data: any) => {
         if (isClosed) return;
         try {
           controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
         } catch {
-          isClosed = true;
+          cleanup();
         }
       };
 
       // ─── Mode A: Real-Time Incoming Call Listener (for Dashboard) ───
-      let incomingCallHandler: ((session: any) => void) | null = null;
       if (studentId) {
         // Send initial connection heartbeat
         sendEvent('connected', { ok: true, timestamp: Date.now() });
@@ -75,11 +102,11 @@ export async function GET(request: NextRequest) {
           }
         };
 
+        if (isClosed) return;
         callEventEmitter.on('incoming_call', incomingCallHandler);
       }
 
       // ─── Mode B: Real-Time Active Call WebRTC Stream ─────────
-      let callEventHandler: ((eventPayload: any) => void) | null = null;
       if (callId) {
         // ⚡ INSTANT REPLAY: Deliver existing offer/answer/ICE candidates immediately on connection
         const session = getCallSession(callId);
@@ -111,31 +138,31 @@ export async function GET(request: NextRequest) {
           sendEvent('signal', eventPayload);
         };
 
+        if (isClosed) return;
         callEventEmitter.on(`call_${callId}`, callEventHandler);
       }
 
       // Keepalive ping every 45s (keeps WebRTC signaling alive with zero wasted requests)
-      const pingInterval = setInterval(() => {
+      if (isClosed) return;
+      pingInterval = setInterval(() => {
         if (isClosed) {
-          clearInterval(pingInterval);
+          cleanup();
           return;
         }
         sendEvent('ping', { t: Date.now() });
       }, 45000);
+      if (typeof pingInterval.unref === 'function') {
+        pingInterval.unref();
+      }
 
-      request.signal.addEventListener('abort', () => {
-        isClosed = true;
-        clearInterval(pingInterval);
-        if (incomingCallHandler) {
-          callEventEmitter.off('incoming_call', incomingCallHandler);
-        }
-        if (callEventHandler && callId) {
-          callEventEmitter.off(`call_${callId}`, callEventHandler);
-        }
-        try {
-          controller.close();
-        } catch {}
-      });
+      if (request.signal.aborted) {
+        cleanup();
+      } else {
+        request.signal.addEventListener('abort', cleanup);
+      }
+    },
+    cancel() {
+      cleanupStream?.();
     },
   });
 

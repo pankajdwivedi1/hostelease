@@ -131,42 +131,50 @@ export async function GET(request: NextRequest) {
         ? await resolveAllowedStudentScope(session, effectiveTenantId)
         : { studentIds: new Set<string>(), registrationIds: new Set<string>() };
 
+    let cleanupStream: (() => void) | null = null;
+
     const stream = new ReadableStream({
         start(controller) {
+            let isClosed = false;
+            let interval: ReturnType<typeof setInterval> | null = null;
+
+            const safeEnqueue = (chunk: string) => {
+                if (isClosed) return false;
+                try {
+                    controller.enqueue(encoder.encode(chunk));
+                    return true;
+                } catch {
+                    cleanup();
+                    return false;
+                }
+            };
+
             // Send initial connected message & server deployment version
-            controller.enqueue(encoder.encode(`event: connected\ndata: ${JSON.stringify({ connected: true, tenantId: effectiveTenantId, role: session?.role || null, timestamp: Date.now() })}\n\n`));
-            controller.enqueue(encoder.encode(`event: system_version\ndata: ${JSON.stringify({ version: SERVER_INSTANCE_ID })}\n\n`));
+            safeEnqueue(`event: connected\ndata: ${JSON.stringify({ connected: true, tenantId: effectiveTenantId, role: session?.role || null, timestamp: Date.now() })}\n\n`);
+            safeEnqueue(`event: system_version\ndata: ${JSON.stringify({ version: SERVER_INSTANCE_ID })}\n\n`);
 
             // Gate status changes: staff see their tenant/hostel; students & parents only see their own status (no other student PII)
             const onGateStatusChange = (eventData: GateStatusEvent) => {
                 if (!matchesSubscriberTenant(eventData?.tenantId, effectiveTenantId)) return;
                 if (isStaff) {
                     if (!matchesWardenHostel(session, eventData?.hostelName)) return;
-                    try {
-                        controller.enqueue(encoder.encode(`event: gate_status\ndata: ${JSON.stringify(eventData)}\n\n`));
-                    } catch (e) {
-                        console.warn("⚠️ Error pushing SSE message:", e);
-                    }
+                    safeEnqueue(`event: gate_status\ndata: ${JSON.stringify(eventData)}\n\n`);
                     return;
                 }
                 if (isStudentOrParent && matchesOwnStudent(ownScope, eventData?.studentId, eventData?.registrationId)) {
-                    try {
-                        const studentSafePayload = {
-                            studentId: eventData.studentId,
-                            studentStatus: eventData.studentStatus,
-                            outingType: eventData.outingType ?? null,
-                            action: eventData.action,
-                            istTime: eventData.istTime,
-                            checkOutISTTime: eventData.checkOutISTTime,
-                            checkOutTime: eventData.checkOutTime,
-                            checkInISTTime: eventData.checkInISTTime,
-                            checkInTime: eventData.checkInTime,
-                            timestamp: eventData.timestamp,
-                        };
-                        controller.enqueue(encoder.encode(`event: gate_status\ndata: ${JSON.stringify(studentSafePayload)}\n\n`));
-                    } catch (e) {
-                        console.warn("⚠️ Error pushing student SSE gate_status:", e);
-                    }
+                    const studentSafePayload = {
+                        studentId: eventData.studentId,
+                        studentStatus: eventData.studentStatus,
+                        outingType: eventData.outingType ?? null,
+                        action: eventData.action,
+                        istTime: eventData.istTime,
+                        checkOutISTTime: eventData.checkOutISTTime,
+                        checkOutTime: eventData.checkOutTime,
+                        checkInISTTime: eventData.checkInISTTime,
+                        checkInTime: eventData.checkInTime,
+                        timestamp: eventData.timestamp,
+                    };
+                    safeEnqueue(`event: gate_status\ndata: ${JSON.stringify(studentSafePayload)}\n\n`);
                 }
             };
 
@@ -174,40 +182,24 @@ export async function GET(request: NextRequest) {
             const onHostelActivity = (eventData: HostelActivityEvent) => {
                 if (!isStaff || !matchesSubscriberTenant(eventData?.tenantId, effectiveTenantId)) return;
                 if (!matchesWardenHostel(session, eventData?.hostelName)) return;
-                try {
-                    controller.enqueue(encoder.encode(`event: hostel_activity\ndata: ${JSON.stringify(eventData)}\n\n`));
-                } catch (e) {
-                    console.warn("⚠️ Error pushing SSE hostel_activity message:", e);
-                }
+                safeEnqueue(`event: hostel_activity\ndata: ${JSON.stringify(eventData)}\n\n`);
             };
 
             // Tenant-wide gate/attendance settings updates
             const onGateSettingsUpdate = (data: any) => {
                 if (!matchesSubscriberTenant(data?.tenantId, effectiveTenantId)) return;
-                try {
-                    controller.enqueue(encoder.encode(`event: gate_settings\ndata: ${JSON.stringify(data)}\n\n`));
-                } catch (e) {
-                    console.warn("⚠️ Error pushing SSE gate_settings message:", e);
-                }
+                safeEnqueue(`event: gate_settings\ndata: ${JSON.stringify(data)}\n\n`);
             };
 
             // Permission updates: staff see their tenant/hostel; students & parents only see their own permissions
             const onPermissionUpdate = (data: PermissionUpdateEvent) => {
                 if (!matchesSubscriberTenant(data?.tenantId, effectiveTenantId)) return;
                 if (isStaff) {
-                    try {
-                        controller.enqueue(encoder.encode(`event: permission_update\ndata: ${JSON.stringify(data)}\n\n`));
-                    } catch (e) {
-                        console.warn("⚠️ Error pushing SSE permission_update message:", e);
-                    }
+                    safeEnqueue(`event: permission_update\ndata: ${JSON.stringify(data)}\n\n`);
                     return;
                 }
                 if (isStudentOrParent && matchesOwnStudent(ownScope, data?.studentId, null)) {
-                    try {
-                        controller.enqueue(encoder.encode(`event: permission_update\ndata: ${JSON.stringify(data)}\n\n`));
-                    } catch (e) {
-                        console.warn("⚠️ Error pushing student SSE permission_update:", e);
-                    }
+                    safeEnqueue(`event: permission_update\ndata: ${JSON.stringify(data)}\n\n`);
                 }
             };
 
@@ -215,23 +207,39 @@ export async function GET(request: NextRequest) {
             const onNewPermission = (data: NewPermissionEvent) => {
                 if (!isStaff || !matchesSubscriberTenant(data?.tenantId, effectiveTenantId)) return;
                 if (!matchesWardenHostel(session, data?.hostelName)) return;
-                try {
-                    controller.enqueue(encoder.encode(`event: new_permission\ndata: ${JSON.stringify(data)}\n\n`));
-                } catch (e) {
-                    console.warn("⚠️ Error pushing SSE new_permission message:", e);
-                }
+                safeEnqueue(`event: new_permission\ndata: ${JSON.stringify(data)}\n\n`);
             };
 
             // Staff-only: real-time student attendance marks
             const onAttendanceMarked = (data: AttendanceMarkedEvent) => {
                 if (!isStaff || !matchesSubscriberTenant(data?.tenantId, effectiveTenantId)) return;
                 if (!matchesWardenHostel(session, data?.hostelName)) return;
-                try {
-                    controller.enqueue(encoder.encode(`event: attendance_marked\ndata: ${JSON.stringify(data)}\n\n`));
-                } catch (e) {
-                    console.warn("⚠️ Error pushing SSE attendance_marked message:", e);
-                }
+                safeEnqueue(`event: attendance_marked\ndata: ${JSON.stringify(data)}\n\n`);
             };
+
+            function cleanup() {
+                if (isClosed) return;
+                isClosed = true;
+                if (interval) {
+                    clearInterval(interval);
+                    interval = null;
+                }
+                request.signal.removeEventListener("abort", cleanup);
+                gateEventEmitter.off("gate_status_change", onGateStatusChange);
+                gateEventEmitter.off("gate_settings_update", onGateSettingsUpdate);
+                gateEventEmitter.off("permission_update", onPermissionUpdate);
+                if (isStaff) {
+                    gateEventEmitter.off("hostel_activity", onHostelActivity);
+                    gateEventEmitter.off("new_permission", onNewPermission);
+                    gateEventEmitter.off("attendance_marked", onAttendanceMarked);
+                }
+                try {
+                    controller.close();
+                } catch {}
+            }
+
+            cleanupStream = cleanup;
+            if (isClosed) return;
 
             gateEventEmitter.on("gate_status_change", onGateStatusChange);
             gateEventEmitter.on("gate_settings_update", onGateSettingsUpdate);
@@ -243,29 +251,22 @@ export async function GET(request: NextRequest) {
             }
 
             // Heartbeat ping every 45s (keeps connection alive with zero wasted requests)
-            const interval = setInterval(() => {
-                try {
-                    controller.enqueue(encoder.encode(`: ping\n\n`));
-                } catch (e) {
-                    clearInterval(interval);
-                }
+            interval = setInterval(() => {
+                safeEnqueue(`: ping\n\n`);
             }, 45000);
+            if (typeof interval.unref === "function") {
+                interval.unref();
+            }
 
             // Cleanup when client disconnects
-            request.signal.addEventListener("abort", () => {
-                clearInterval(interval);
-                gateEventEmitter.off("gate_status_change", onGateStatusChange);
-                gateEventEmitter.off("gate_settings_update", onGateSettingsUpdate);
-                gateEventEmitter.off("permission_update", onPermissionUpdate);
-                if (isStaff) {
-                    gateEventEmitter.off("hostel_activity", onHostelActivity);
-                    gateEventEmitter.off("new_permission", onNewPermission);
-                    gateEventEmitter.off("attendance_marked", onAttendanceMarked);
-                }
-                try {
-                    controller.close();
-                } catch (e) {}
-            });
+            if (request.signal.aborted) {
+                cleanup();
+            } else {
+                request.signal.addEventListener("abort", cleanup);
+            }
+        },
+        cancel() {
+            cleanupStream?.();
         }
     });
 

@@ -17,6 +17,7 @@ import { withClientTenantParam } from "@/lib/localFaceGallery";
 import { getSharedBootstrap } from "@/lib/clientBootstrap";
 import { getSharedStudentSync } from "@/lib/clientStudentSync";
 import StudentAttendanceActionSection from "./StudentAttendanceActionSection";
+import StudentDesktopSidebar from "./StudentDesktopSidebar";
 import StudentLatestStatusCard from "./StudentLatestStatusCard";
 import StudentHomeInfoSection from "./StudentHomeInfoSection";
 import { useStudentHistory } from "@/lib/useStudentHistory";
@@ -4809,7 +4810,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     return (
         <div 
-            className="sm:min-h-screen bg-white relative flex flex-col sm:justify-between overflow-x-hidden"
+            className="sm:min-h-screen bg-white relative flex flex-col sm:justify-between overflow-x-clip"
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
@@ -4838,7 +4839,35 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 </div>
             </div>
 
-            <main className="w-full max-w-4xl lg:max-w-[1360px] 2xl:max-w-[1520px] mx-auto">
+            <div className="flex-1 w-full lg:flex lg:items-start">
+                {!showProfile && (
+                    <StudentDesktopSidebar
+                        studentProfile={studentProfile}
+                        latestPermission={latestPermission}
+                        isParentView={isParentView}
+                        isAtHostel={isAtHostel}
+                        highlightLocation={highlightLocation}
+                        setHighlightLocation={setHighlightLocation}
+                        getAccurateLocation={getAccurateLocation}
+                        isLocationChecking={isLocationChecking}
+                        attendanceWindow={attendanceWindow}
+                        attendanceDisplay={attendanceDisplay}
+                        isAttendanceMarked={isAttendanceMarked}
+                        handleMarkAttendance={handleMarkAttendance}
+                        hasActiveLeave={hasActiveLeave}
+                        setRequestType={setRequestType}
+                        setShowRequestForm={setShowRequestForm}
+                        fetchStudentHistoryData={fetchStudentHistoryData}
+                        setShowPermissionsHistory={setShowPermissionsHistory}
+                        isOnCampusWifi={Boolean(isOnCampusWifi)}
+                        bankSettings={bankSettings}
+                        paymentHistory={paymentHistory}
+                        setShowPaymentModal={setShowPaymentModal}
+                        setShowFeeDetailsModal={setShowFeeDetailsModal}
+                    />
+                )}
+
+            <main className="flex-1 min-w-0 w-full max-w-4xl lg:max-w-[1400px] 2xl:max-w-[1560px] mx-auto">
                 <div className={`px-3.5 pb-1 sm:p-6 lg:px-8 ${showProfile ? 'pt-0 space-y-1 sm:space-y-4' : 'pt-2.5 space-y-2.5 sm:space-y-6'}`}>
                     {!showProfile ? (
                         <>
@@ -5172,6 +5201,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     )}
                 </div>
             </main>
+            </div>
 
             {/* ⚡ DYNAMIC FIELD ENFORCEMENT MODAL - Always rendered above dashboard & profile views until filled */}
             <StudentFieldEnforcementModal

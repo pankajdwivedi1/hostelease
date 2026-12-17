@@ -162,6 +162,18 @@ export interface ExtractedFaceBiometrics {
  */
 
 
+function unloadBossFaceModels(faceState: GlobalServerFaceState) {
+    try {
+        if (typeof faceState.faceapi?.tf?.disposeVariables === "function") {
+            faceState.faceapi.tf.disposeVariables();
+        }
+    } catch {}
+    faceState.faceapi = null;
+    faceState.isInitialized = false;
+    faceState.initPromise = null;
+    faceState.lastUsedAt = 0;
+}
+
 function scheduleBossFaceCleanup() {
     const faceState = g.__serverFaceAuthState!;
     if (faceState.cleanupTimer) {
@@ -172,10 +184,7 @@ function scheduleBossFaceCleanup() {
     faceState.cleanupTimer = setTimeout(() => {
         if (faceState.isInitialized) {
             console.log("[Server Boss Face Auth] 2 hours idle reached - auto-unloading face models from RAM to save memory.");
-            faceState.faceapi = null;
-            faceState.isInitialized = false;
-            faceState.initPromise = null;
-            faceState.lastUsedAt = 0;
+            unloadBossFaceModels(faceState);
             faceState.cleanupTimer = null;
         }
     }, TWO_HOURS);
@@ -202,19 +211,15 @@ export async function extractFaceDescriptorServer(
 
             console.log("[Server Boss Face Auth] 2h idle — unloading face models to free RAM.");
 
-            faceState.faceapi = null;
-
-            faceState.isInitialized = false;
-
-            faceState.initPromise = null;
-
-            faceState.lastUsedAt = 0;
+            unloadBossFaceModels(faceState);
 
         }
 
         faceState.lastUsedAt = Date.now();
 
         await initServerFaceAuthModels();
+
+        scheduleBossFaceCleanup();
 
         const faceapi = g.__serverFaceAuthState?.faceapi;
 

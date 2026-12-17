@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import SubscriptionDateSelector, { useBillingCycleSelection } from "./SubscriptionDateSelector";
 
 // Module-level cache to enable instant display on remount
 let cachedSettings: any = null;
@@ -28,6 +29,11 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
     const [saving, setSaving] = useState(false);
     const [billingHistory, setBillingHistory] = useState<any[]>(cachedBillingHistory || []);
     const [loadingBilling, setLoadingBilling] = useState(!cachedBillingHistory);
+    const {
+        selectedIndex: selectedBillingIndex,
+        setSelectedIndex: setSelectedBillingIndex,
+        selectedRecord: selectedBillingTx,
+    } = useBillingCycleSelection(billingHistory);
     
     // Editable state
     const [contactName, setContactName] = useState(cachedSettings?.contactName || "");
@@ -183,12 +189,19 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
                     {/* Subscription & Billing Section */}
                     {showSubscription && (
                         <div className="bg-transparent sm:bg-indigo-50 sm:border sm:border-indigo-100 p-0 sm:p-6 sm:rounded-3xl space-y-3 sm:space-y-4">
-                          <div className="flex items-center gap-2.5 sm:gap-3 mb-2 sm:mb-6">
-                            <span className="p-1.5 sm:p-3 bg-white text-indigo-600 rounded-lg sm:rounded-xl shadow-sm text-sm sm:text-xl border border-slate-100 sm:border-0">💳</span>
-                            <div>
-                              <h3 className="text-xs sm:text-sm md:text-sm font-bold text-indigo-900 uppercase tracking-tight leading-snug">Subscription Details</h3>
-                              <p className="text-[8px] sm:text-xs font-bold text-indigo-600 uppercase tracking-widest">Campus Activation Status</p>
+                          <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 flex-nowrap mb-2 sm:mb-6">
+                            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                              <span className="p-1.5 sm:p-3 bg-white text-indigo-600 rounded-lg sm:rounded-xl shadow-sm text-sm sm:text-xl border border-slate-100 sm:border-0 shrink-0">💳</span>
+                              <div className="min-w-0">
+                                <h3 className="text-[11px] sm:text-sm md:text-sm font-bold text-indigo-900 uppercase tracking-tight leading-snug truncate">Subscription Details</h3>
+                                <p className="text-[7.5px] sm:text-xs font-bold text-indigo-600 uppercase tracking-wider sm:tracking-widest truncate">Campus Activation Status</p>
+                              </div>
                             </div>
+                            <SubscriptionDateSelector
+                              records={billingHistory}
+                              selectedIndex={selectedBillingIndex}
+                              onSelectIndex={setSelectedBillingIndex}
+                            />
                           </div>
 
                           <div className="grid grid-cols-4 gap-1 sm:gap-3 md:gap-4">
@@ -267,8 +280,8 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
                                       </tr>
                                     </thead>
                                     <tbody className="font-bold text-slate-700 text-[8.5px] sm:text-xs">
-                                      {billingHistory.map((tx: any) => (
-                                        <tr key={tx.id} className="border-b border-slate-100 hover:bg-slate-50/50 transition-colors">
+                                      {(selectedBillingTx ? [selectedBillingTx] : []).map((tx: any) => (
+                                        <tr key={tx.id || tx.utr || selectedBillingIndex} className="border-b border-slate-100 hover:bg-slate-50/50 transition-colors">
                                           <td className="py-2 px-1.5 sm:py-3.5 sm:px-5 whitespace-nowrap">{formatDateDDMMYYYY(tx.date)}</td>
                                           <td className="py-2 px-1.5 sm:py-3.5 sm:px-5 whitespace-nowrap">{tx.billingPeriod || "1 Year"}</td>
                                           <td className="py-2 px-1.5 sm:py-3.5 sm:px-5 font-mono select-all text-slate-500 text-[7.5px] sm:text-xs break-all sm:break-normal">{tx.utr || "N/A"}</td>

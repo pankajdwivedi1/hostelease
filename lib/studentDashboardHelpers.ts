@@ -69,6 +69,74 @@ export interface HostelLocation {
     type?: string;
 }
 
+export interface StudentCampusStatusDisplay {
+    cardClass: string;
+    labelClass: string;
+    dotClass: string;
+    textClass: string;
+    statusText: string;
+}
+
+export function getStudentCampusStatusDisplay(
+    studentProfile: any,
+    latestPermission: any
+): StudentCampusStatusDisplay {
+    if (studentProfile?.studentStatus !== "out") {
+        return {
+            cardClass: "bg-gradient-to-br from-emerald-50 via-teal-50 to-emerald-100 border-emerald-200",
+            labelClass: "text-emerald-800",
+            dotClass: "bg-emerald-500 ring-2 ring-emerald-200",
+            textClass: "text-emerald-950",
+            statusText: "🏠 IN CAMPUS",
+        };
+    }
+
+    const isCurrentHomeLeave =
+        String(studentProfile?.outingType || "").toLowerCase().includes("leave") ||
+        studentProfile?.rStatus === "hleave";
+    const activePerm =
+        latestPermission &&
+        (latestPermission.status === "allowed" ||
+            ((latestPermission.wardenStatus === "allowed" ||
+                latestPermission.wardenStatus === "approved") &&
+                latestPermission.status !== "completed" &&
+                latestPermission.status !== "cancelled" &&
+                latestPermission.status !== "rejected"))
+            ? latestPermission
+            : null;
+    const leaveTo = isCurrentHomeLeave ? activePerm?.toDateTime || studentProfile?.leaveTo : null;
+    const toDate = leaveTo ? new Date(leaveTo) : null;
+    const isOverdue = Boolean(toDate && !isNaN(toDate.getTime()) && Date.now() > toDate.getTime());
+
+    if (isOverdue) {
+        return {
+            cardClass: "bg-gradient-to-br from-red-50 via-rose-50 to-red-100 border-red-300 ring-2 ring-red-200",
+            labelClass: "text-red-800",
+            dotClass: "bg-red-500 ring-2 ring-red-300 animate-pulse",
+            textClass: "text-red-950",
+            statusText: "🚨 LATE / OVERDUE",
+        };
+    }
+
+    if (isCurrentHomeLeave) {
+        return {
+            cardClass: "bg-gradient-to-br from-blue-50 via-indigo-50 to-blue-100 border-blue-200",
+            labelClass: "text-blue-800",
+            dotClass: "bg-blue-500 ring-2 ring-blue-200 animate-pulse",
+            textClass: "text-blue-950",
+            statusText: "🏠 HOME-LEAVE",
+        };
+    }
+
+    return {
+        cardClass: "bg-gradient-to-br from-amber-50 via-orange-50 to-amber-100 border-amber-200",
+        labelClass: "text-amber-800",
+        dotClass: "bg-amber-500 ring-2 ring-amber-200 animate-pulse",
+        textClass: "text-amber-950",
+        statusText: "🚪 GATE-PASS",
+    };
+}
+
 export const formatPermDate = (item: any, isOut: boolean) => {
     if (!item) return "N/A";
     const raw = isOut

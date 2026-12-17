@@ -10,6 +10,7 @@ import {
     saveInvoiceDocumentToR2
 } from "@/lib/billingR2Storage";
 import { calculateSubscriptionPlanAmount, resolveTenantPaymentConfig } from "@/lib/subscriptionPricing";
+import { clearSubscriptionStatusCache } from "@/lib/tenant";
 
 export async function POST(request: NextRequest) {
     try {
@@ -113,6 +114,7 @@ export async function POST(request: NextRequest) {
                 isActive: true
             }
         });
+        clearSubscriptionStatusCache(tenantId);
 
         // 2. Compute Immutable Snapshot
         const effectiveStudentCount = studentCount > 0 ? studentCount : 500;

@@ -10,8 +10,14 @@ interface RateLimitEntry {
   backoffMultiplier: number;
 }
 
-// In-memory store for rate limiting (shared across all requests in Node.js)
-const rateLimitStore = new Map<string, RateLimitEntry>();
+// In-memory store for rate limiting (shared across all requests in Node.js via globalThis)
+const globalForLimiter = globalThis as unknown as {
+  __requestRateLimitStore?: Map<string, RateLimitEntry>;
+  __requestRateLimitTimer?: ReturnType<typeof setInterval>;
+};
+const rateLimitStore =
+  globalForLimiter.__requestRateLimitStore ||
+  (globalForLimiter.__requestRateLimitStore = new Map<string, RateLimitEntry>());
 
 const WINDOW_SIZE = 10000; // 10 seconds
 const MAX_REQUESTS_PER_WINDOW = 2; // Max 2 requests per student per 10 seconds
@@ -92,9 +98,13 @@ export function cleanupRateLimitStore() {
   }
 }
 
-// Auto-cleanup every 5 minutes
-if (typeof setInterval !== 'undefined') {
-  setInterval(cleanupRateLimitStore, 5 * 60 * 1000);
+// Auto-cleanup every 5 minutes (singleton + unref so it never duplicates or blocks shutdown)
+if (typeof setInterval !== 'undefined' && !globalForLimiter.__requestRateLimitTimer) {
+  const timer = setInterval(cleanupRateLimitStore, 5 * 60 * 1000);
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  globalForLimiter.__requestRateLimitTimer = timer;
 }
 
 export default checkRateLimit;

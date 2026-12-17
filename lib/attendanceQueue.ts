@@ -92,15 +92,18 @@ async function flushQueue() {
     }
 }
 
-// Background interval for flushing (Only starts if in a proper Node environment)
-if (typeof setInterval !== 'undefined') {
-    setInterval(flushQueue, FLUSH_INTERVAL);
-}
-
-// Ensure queue is flushed before process exit
-if (typeof process !== 'undefined') {
-    process.on('SIGINT', async () => {
-        await flushQueue();
-        process.exit(0);
-    });
+// Background interval for flushing (singleton + unref, only runs when records are queued)
+const globalForQueue = globalThis as unknown as {
+    __attendanceQueueFlushTimer?: ReturnType<typeof setInterval>;
+};
+if (typeof setInterval !== 'undefined' && !globalForQueue.__attendanceQueueFlushTimer) {
+    const timer = setInterval(() => {
+        if (queue.length > 0) {
+            flushQueue();
+        }
+    }, FLUSH_INTERVAL);
+    if (typeof timer.unref === 'function') {
+        timer.unref();
+    }
+    globalForQueue.__attendanceQueueFlushTimer = timer;
 }

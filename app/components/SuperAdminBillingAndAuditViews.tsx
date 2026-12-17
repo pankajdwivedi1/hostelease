@@ -3,6 +3,7 @@
 import React from "react";
 import { GripVertical, ArrowDown, Cloud, FileText, Loader2, Trash2, Plus, ArrowUp, Edit3 } from "lucide-react";
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from "@/lib/dateFormat";
+import SubscriptionDateSelector, { useBillingCycleSelection } from "./SubscriptionDateSelector";
 
 export interface SuperAdminBillingAndAuditViewsProps {
   viewMode: string;
@@ -59,6 +60,12 @@ export default function SuperAdminBillingAndAuditViews({
   handleClearAllAuditLogs,
   isDeletingLogs = false,
 }: SuperAdminBillingAndAuditViewsProps) {
+  const {
+    selectedIndex: selectedBillingIndex,
+    setSelectedIndex: setSelectedBillingIndex,
+    selectedRecord: selectedBillingLog,
+  } = useBillingCycleSelection(billingLogs || []);
+
   if (viewMode === "billing") {
     return (
                             <div className="bg-white p-3.5 sm:p-8 rounded-2xl sm:rounded-[36px] border border-slate-100 shadow-xs sm:shadow-sm">
@@ -74,6 +81,14 @@ export default function SuperAdminBillingAndAuditViews({
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center w-full sm:w-auto">
+
+                                        <SubscriptionDateSelector
+                                            records={billingLogs || []}
+                                            selectedIndex={selectedBillingIndex}
+                                            onSelectIndex={setSelectedBillingIndex}
+                                            includeTenantInOptions
+                                            className="col-span-2 sm:col-auto justify-between sm:justify-start"
+                                        />
 
                                         {isReorderingLedger && (
 
@@ -215,13 +230,13 @@ export default function SuperAdminBillingAndAuditViews({
 
                                 <div className="sm:hidden space-y-2">
 
-                                    {billingLogs.length === 0 ? (
+                                    {billingLogs.length === 0 || !selectedBillingLog ? (
 
                                         <div className="py-8 text-center text-slate-400 italic text-xs">No billing records found.</div>
 
                                     ) : (
 
-                                        billingLogs.map((log: any, idx: number) => (
+                                        [{ log: selectedBillingLog, idx: selectedBillingIndex }].map(({ log, idx }) => (
 
                                             <div key={log.id || idx} className="bg-slate-50/70 border border-slate-200/70 rounded-xl p-2 sm:p-2.5 space-y-1.5 transition-all">
 
@@ -447,7 +462,7 @@ export default function SuperAdminBillingAndAuditViews({
 
                                         <tbody className="divide-y divide-slate-50 font-bold">
 
-                                            {billingLogs.length === 0 ? (
+                                            {billingLogs.length === 0 || !selectedBillingLog ? (
 
                                                 <tr>
 
@@ -455,7 +470,7 @@ export default function SuperAdminBillingAndAuditViews({
 
                                                 </tr>
 
-                                            ) : billingLogs.map((log: any, idx: number) => (
+                                            ) : [{ log: selectedBillingLog, idx: selectedBillingIndex }].map(({ log, idx }) => (
 
                                                 <tr 
 

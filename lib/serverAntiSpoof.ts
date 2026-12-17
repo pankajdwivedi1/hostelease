@@ -255,6 +255,12 @@ export interface ServerBiometricVerificationParams {
  */
 
 
+function releaseOnnxSession(session: any) {
+    if (session && typeof session.release === "function") {
+        Promise.resolve(session.release()).catch(() => {});
+    }
+}
+
 function scheduleBiometricCleanup() {
     const state = g.__serverBiometrics!;
     if (state.cleanupTimer) {
@@ -265,6 +271,7 @@ function scheduleBiometricCleanup() {
     state.cleanupTimer = setTimeout(() => {
         if (state.modelsLoaded) {
             console.log("[Server Biometrics] 2 hours idle reached - auto-unloading ONNX models from RAM to save memory.");
+            releaseOnnxSession(state.miniFASNetSession);
             state.miniFASNetSession = null;
             state.modelsLoaded = false;
             state.modelLoadingPromise = null;
@@ -293,6 +300,8 @@ export async function verifyFaceAndLivenessServer(
 
         console.log("[Server Biometrics] 2h idle — unloading ONNX model to free RAM.");
 
+        releaseOnnxSession(state.miniFASNetSession);
+
         state.miniFASNetSession = null;
 
         state.modelsLoaded = false;
@@ -306,6 +315,8 @@ export async function verifyFaceAndLivenessServer(
     state.lastUsedAt = Date.now();
 
     await initServerBiometricModels();
+
+    scheduleBiometricCleanup();
 
 
 
@@ -601,6 +612,12 @@ export async function verifyFaceAndLivenessServer(
 
     const cropPixels = cropCtx.getImageData(0, 0, 80, 80).data;
 
+    // Release native Cairo canvas backing stores immediately after pixel extraction
+    canvas.width = 0;
+    canvas.height = 0;
+    cropCanvas.width = 0;
+    cropCanvas.height = 0;
+
     const floatArr = new Float32Array(1 * 3 * 80 * 80);
 
     const hw = 80 * 80;
@@ -633,17 +650,20 @@ export async function verifyFaceAndLivenessServer(
 
     if (miniFASNetSession) {
 
+        let inputTensor: any = null;
+        let outputs: Record<string, any> | null = null;
+
         try {
 
             const ort = getOrt();
 
-            const inputTensor = new ort.Tensor("float32", floatArr, [1, 3, 80, 80]);
+            inputTensor = new ort.Tensor("float32", floatArr, [1, 3, 80, 80]);
 
             const feeds = { [miniFASNetSession.inputNames[0]]: inputTensor };
 
-            const outputs = await miniFASNetSession.run(feeds);
+            outputs = await miniFASNetSession.run(feeds);
 
-            const logits = outputs[miniFASNetSession.outputNames[0]].data as Float32Array;
+            const logits = outputs![miniFASNetSession.outputNames[0]].data as Float32Array;
 
 
 
@@ -694,6 +714,20 @@ export async function verifyFaceAndLivenessServer(
         } catch (inferErr: any) {
 
             console.error("❌ MiniFASNet inference error:", inferErr.message);
+
+        } finally {
+
+            try {
+                if (typeof inputTensor?.dispose === "function") inputTensor.dispose();
+            } catch {}
+
+            if (outputs) {
+                for (const key of Object.keys(outputs)) {
+                    try {
+                        if (typeof outputs[key]?.dispose === "function") outputs[key].dispose();
+                    } catch {}
+                }
+            }
 
         }
 

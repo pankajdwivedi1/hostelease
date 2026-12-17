@@ -141,6 +141,11 @@ export const getTenantFromRequest = cache(async () => {
             };
         }
 
+        // If DB lookup failed transiently, fall back to last known cached tenant instead of failing the request
+        if (dbLookupFailed && !tenant && cached?.tenant) {
+            return cached.tenant;
+        }
+
         if (!tenant) {
             return null;
         }
@@ -254,6 +259,18 @@ export async function getTenantConfig(options?: { universityBankDetails?: any })
     };
 }
 
+const subscriptionStatusCache = new Map<string, { status: any; expires: number }>();
+const subscriptionStatusPendingMap = new Map<string, Promise<any>>();
+const SUBSCRIPTION_STATUS_CACHE_TTL = 15 * 1000; // 15s cache + singleflight prevents DB pool spikes
+
+export function clearSubscriptionStatusCache(tenantId?: string) {
+    if (tenantId) {
+        subscriptionStatusCache.delete(String(tenantId));
+    } else {
+        subscriptionStatusCache.clear();
+    }
+}
+
 /**
  * Returns the subscription status and days remaining for the current tenant.
  */
@@ -261,95 +278,112 @@ export async function getSubscriptionStatus(options?: { universityBankDetails?: 
     const tenant = await getTenantFromRequest();
     if (!tenant) return null;
 
-    // ⚡ ALWAYS fetch fresh subscription status to bypass 1-minute tenantCache
-    const tenantId = tenant._id || tenant.id;
-    let freshTenant: any = null;
-    try {
-        freshTenant = await prisma.tenant.findUnique({
-            where: { id: tenantId },
-            select: { subscriptionStatus: true, subscriptionEndDate: true, isActive: true, logoUrl: true, name: true }
-        });
-    } catch (e) {}
-
-    if (freshTenant) {
-        tenant.subscriptionStatus = freshTenant.subscriptionStatus || tenant.subscriptionStatus;
-        tenant.subscriptionEndDate = freshTenant.subscriptionEndDate || tenant.subscriptionEndDate;
-        tenant.isActive = freshTenant.isActive !== undefined ? freshTenant.isActive : tenant.isActive;
-        tenant.name = freshTenant.name || tenant.name;
-        if (freshTenant.logoUrl) {
-            tenant.logo = freshTenant.logoUrl;
-            tenant.logoUrl = freshTenant.logoUrl;
-        }
+    const tenantId = String(tenant._id || tenant.id);
+    const nowMs = Date.now();
+    const cached = subscriptionStatusCache.get(tenantId);
+    if (cached && cached.expires > nowMs) {
+        return cached.status;
     }
 
-    const now = new Date();
-    const rawEndDate = tenant.subscriptionEndDate ? new Date(tenant.subscriptionEndDate) : null;
-    let endOfDayDate: Date | null = null;
-    let daysRemaining = null;
-
-    if (rawEndDate && !isNaN(rawEndDate.getTime())) {
-        // Extract the calendar date string (YYYY-MM-DD)
-        const iso = rawEndDate.toISOString();
-        const datePart = iso.split('T')[0];
-        // In Indian Standard Time (Asia/Kolkata, +05:30), the subscription expires strictly at 23:59:59.999 IST of that date
-        const istEndOfDay = new Date(`${datePart}T23:59:59.999+05:30`);
-        // If the stored date has non-zero UTC hours (e.g. an exact renewal timestamp later than midnight), use the later of the two
-        endOfDayDate = (rawEndDate.getUTCHours() === 0 && rawEndDate.getUTCMinutes() === 0)
-            ? istEndOfDay
-            : (istEndOfDay.getTime() > rawEndDate.getTime() ? istEndOfDay : rawEndDate);
-
-        const diffTime = endOfDayDate.getTime() - now.getTime();
-        daysRemaining = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+    const pending = subscriptionStatusPendingMap.get(tenantId);
+    if (pending) {
+        return pending;
     }
 
-    let studentCount = 0;
-    try {
-        studentCount = await prisma.student.count({
-            where: { tenantId }
-        });
-    } catch (e) {}
-
-    let settings: any = options?.universityBankDetails !== undefined
-        ? { universityBankDetails: options.universityBankDetails }
-        : null;
-    if (!settings) {
+    const resolveStatusPromise = (async () => {
+        let freshTenant: any = null;
         try {
-            settings = await prisma.adminSettings.findFirst({
-                where: { tenantId },
-                select: { universityBankDetails: true }
+            freshTenant = await prisma.tenant.findUnique({
+                where: { id: tenantId },
+                select: { subscriptionStatus: true, subscriptionEndDate: true, isActive: true, logoUrl: true, name: true }
             });
         } catch (e) {}
+
+        if (freshTenant) {
+            tenant.subscriptionStatus = freshTenant.subscriptionStatus || tenant.subscriptionStatus;
+            tenant.subscriptionEndDate = freshTenant.subscriptionEndDate || tenant.subscriptionEndDate;
+            tenant.isActive = freshTenant.isActive !== undefined ? freshTenant.isActive : tenant.isActive;
+            tenant.name = freshTenant.name || tenant.name;
+            if (freshTenant.logoUrl) {
+                tenant.logo = freshTenant.logoUrl;
+                tenant.logoUrl = freshTenant.logoUrl;
+            }
+        }
+
+        const now = new Date();
+        const rawEndDate = tenant.subscriptionEndDate ? new Date(tenant.subscriptionEndDate) : null;
+        let endOfDayDate: Date | null = null;
+        let daysRemaining = null;
+
+        if (rawEndDate && !isNaN(rawEndDate.getTime())) {
+            // Extract the calendar date string (YYYY-MM-DD)
+            const iso = rawEndDate.toISOString();
+            const datePart = iso.split('T')[0];
+            // In Indian Standard Time (Asia/Kolkata, +05:30), the subscription expires strictly at 23:59:59.999 IST of that date
+            const istEndOfDay = new Date(`${datePart}T23:59:59.999+05:30`);
+            // If the stored date has non-zero UTC hours (e.g. an exact renewal timestamp later than midnight), use the later of the two
+            endOfDayDate = (rawEndDate.getUTCHours() === 0 && rawEndDate.getUTCMinutes() === 0)
+                ? istEndOfDay
+                : (istEndOfDay.getTime() > rawEndDate.getTime() ? istEndOfDay : rawEndDate);
+
+            const diffTime = endOfDayDate.getTime() - now.getTime();
+            daysRemaining = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+        }
+
+        const [studentCount, fetchedSettings] = await Promise.all([
+            prisma.student.count({ where: { tenantId } }).catch(() => 0),
+            options?.universityBankDetails !== undefined
+                ? Promise.resolve({ universityBankDetails: options.universityBankDetails })
+                : prisma.adminSettings.findFirst({
+                    where: { tenantId },
+                    select: { universityBankDetails: true }
+                }).catch(() => null),
+        ]);
+
+        const bankDetails: any = fetchedSettings?.universityBankDetails || {};
+        const renewalUtr = bankDetails.renewalUtr || null;
+        const renewalStatus = bankDetails.renewalStatus || null;
+        const renewalSubmittedAt = bankDetails.renewalSubmittedAt || null;
+        const fallbackStudentCount = bankDetails?.totalHostelars ? Number(bankDetails.totalHostelars) : 0;
+
+        const isExpired = (endOfDayDate && now > endOfDayDate) || tenant.subscriptionStatus === 'expired' || tenant.isActive === false;
+        const isWarning = !isExpired && daysRemaining !== null && daysRemaining <= 7 && daysRemaining >= 0;
+
+        const logo = freshTenant?.logoUrl || tenant.logo || tenant.logoUrl || null;
+
+        const resolvedStatus = {
+            status: tenant.subscriptionStatus || "active",
+            isActive: tenant.isActive !== false,
+            endDate: endOfDayDate || rawEndDate,
+            rawEndDate: rawEndDate,
+            startDate: tenant.createdAt,
+            name: freshTenant?.name || tenant.name,
+            logo: logo,
+            logoUrl: logo,
+            tenantId: tenantId,
+            daysRemaining: daysRemaining,
+            studentCount: studentCount > 0 ? studentCount : (fallbackStudentCount > 0 ? fallbackStudentCount : 0),
+            isWarning,
+            isExpired,
+            renewalUtr,
+            renewalStatus,
+            renewalSubmittedAt
+        };
+
+        subscriptionStatusCache.set(tenantId, {
+            status: resolvedStatus,
+            expires: Date.now() + SUBSCRIPTION_STATUS_CACHE_TTL
+        });
+
+        return resolvedStatus;
+    })();
+
+    subscriptionStatusPendingMap.set(tenantId, resolveStatusPromise);
+    try {
+        return await resolveStatusPromise;
+    } finally {
+        subscriptionStatusPendingMap.delete(tenantId);
     }
-
-    const bankDetails: any = settings?.universityBankDetails || {};
-    const renewalUtr = bankDetails.renewalUtr || null;
-    const renewalStatus = bankDetails.renewalStatus || null;
-    const renewalSubmittedAt = bankDetails.renewalSubmittedAt || null;
-    const fallbackStudentCount = bankDetails?.totalHostelars ? Number(bankDetails.totalHostelars) : 0;
-
-    const isExpired = (endOfDayDate && now > endOfDayDate) || tenant.subscriptionStatus === 'expired' || tenant.isActive === false;
-    const isWarning = !isExpired && daysRemaining !== null && daysRemaining <= 7 && daysRemaining >= 0;
-
-    const logo = freshTenant?.logoUrl || tenant.logo || tenant.logoUrl || null;
-
-    return {
-        status: tenant.subscriptionStatus || "active",
-        isActive: tenant.isActive !== false,
-        endDate: endOfDayDate || rawEndDate,
-        rawEndDate: rawEndDate,
-        startDate: tenant.createdAt,
-        name: freshTenant?.name || tenant.name,
-        logo: logo,
-        logoUrl: logo,
-        tenantId: tenantId,
-        daysRemaining: daysRemaining,
-        studentCount: studentCount > 0 ? studentCount : (fallbackStudentCount > 0 ? fallbackStudentCount : 0),
-        isWarning,
-        isExpired,
-        renewalUtr,
-        renewalStatus,
-        renewalSubmittedAt
-    };
 }
 
 /**
@@ -376,6 +410,7 @@ export async function assertTenantActive() {
 }
 
 const tenantByIdCache = new Map<string, { tenant: any, expires: number }>();
+const tenantByIdPendingMap = new Map<string, Promise<any>>();
 
 /**
  * Finds a tenant by its internal ID.
@@ -387,25 +422,39 @@ export async function getTenantById(id: string) {
         return cached.tenant;
     }
 
-    const tenant = await prisma.tenant.findUnique({
-        where: { id }
-    });
-    
-    if (!tenant) return null;
-    const resolved = {
-        _id: tenant.id,
-        name: tenant.name,
-        slug: tenant.slug,
-        createdAt: tenant.createdAt,
-        subscriptionEndDate: tenant.subscriptionEndDate,
-        subscriptionStatus: tenant.subscriptionStatus
-    };
+    const pending = tenantByIdPendingMap.get(id);
+    if (pending) {
+        return pending;
+    }
 
-    tenantByIdCache.set(id, {
-        tenant: resolved,
-        expires: Date.now() + 5 * 60 * 1000 // 5 minutes cache
-    });
+    const lookupPromise = (async () => {
+        const tenant = await prisma.tenant.findUnique({
+            where: { id }
+        });
 
-    return resolved;
+        if (!tenant) return null;
+        const resolved = {
+            _id: tenant.id,
+            name: tenant.name,
+            slug: tenant.slug,
+            createdAt: tenant.createdAt,
+            subscriptionEndDate: tenant.subscriptionEndDate,
+            subscriptionStatus: tenant.subscriptionStatus
+        };
+
+        tenantByIdCache.set(id, {
+            tenant: resolved,
+            expires: Date.now() + 5 * 60 * 1000 // 5 minutes cache
+        });
+
+        return resolved;
+    })();
+
+    tenantByIdPendingMap.set(id, lookupPromise);
+    try {
+        return await lookupPromise;
+    } finally {
+        tenantByIdPendingMap.delete(id);
+    }
 }
 

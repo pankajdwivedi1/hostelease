@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo } from "react";
 import { FileText, X, Building2, Loader2, Plus, Edit3, CreditCard, Trash2 } from "lucide-react";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
+import SubscriptionDateSelector, { useBillingCycleSelection } from "./SubscriptionDateSelector";
 
 export interface SuperAdminInvoiceAndHistoryModalsProps {
   // Invoice Modal Props
@@ -130,6 +131,36 @@ export default function SuperAdminInvoiceAndHistoryModals({
   handleViewInvoicePDF,
   isDeletingInvoiceId,
 }: SuperAdminInvoiceAndHistoryModalsProps) {
+  const selectedTenantLogs = useMemo(() => {
+    if (!selectedSubscriptionTenant) return [];
+    const selId = selectedSubscriptionTenant._id || selectedSubscriptionTenant.id;
+    const selSlug = selectedSubscriptionTenant.slug?.toLowerCase();
+    const selName = selectedSubscriptionTenant.name?.toLowerCase().trim();
+    return (billingLogs || []).filter((log) => {
+      if (log.tenantId && selId && log.tenantId === selId) return true;
+      if (log.tenantSlug && selSlug && log.tenantSlug.toLowerCase() === selSlug) return true;
+      if (log.tenantName && selName) {
+        const logName = log.tenantName.toLowerCase().trim();
+        if (logName === selName || logName.includes(selName) || selName.includes(logName)) return true;
+      }
+      return false;
+    });
+  }, [selectedSubscriptionTenant, billingLogs]);
+
+  const {
+    selectedIndex: selectedHistoryIndex,
+    setSelectedIndex: setSelectedHistoryIndex,
+    selectedRecord: selectedHistoryLog,
+  } = useBillingCycleSelection(selectedTenantLogs);
+
+  const selectedTenantKey = selectedSubscriptionTenant
+    ? String(selectedSubscriptionTenant._id || selectedSubscriptionTenant.id || selectedSubscriptionTenant.slug || "")
+    : "";
+
+  useEffect(() => {
+    setSelectedHistoryIndex(0);
+  }, [selectedTenantKey, setSelectedHistoryIndex]);
+
   return (
     <>
             {/* Boss Manual Invoice Generation & Edit Modal */}
@@ -1174,32 +1205,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
             {selectedSubscriptionTenant && (() => {
 
-                const tenantLogs = billingLogs.filter(log => {
-
-                    const selId = selectedSubscriptionTenant._id || selectedSubscriptionTenant.id;
-
-                    const selSlug = selectedSubscriptionTenant.slug?.toLowerCase();
-
-                    const selName = selectedSubscriptionTenant.name?.toLowerCase().trim();
-
-                    if (log.tenantId && selId && log.tenantId === selId) return true;
-
-                    if (log.tenantSlug && selSlug && log.tenantSlug.toLowerCase() === selSlug) return true;
-
-                    if (log.tenantName && selName) {
-
-                        const logName = log.tenantName.toLowerCase().trim();
-
-                        if (logName === selName || logName.includes(selName) || selName.includes(logName)) return true;
-
-                    }
-
-                    return false;
-
-                });
-
-
-
+                const tenantLogs = selectedTenantLogs;
                 const totalApproved = tenantLogs.reduce((acc: number, curr: any) => acc + (Number(curr.amount) || 0), 0);
 
 
@@ -1250,19 +1256,26 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                 </div>
 
-                                <button
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <SubscriptionDateSelector
+                                        records={tenantLogs}
+                                        selectedIndex={selectedHistoryIndex}
+                                        onSelectIndex={setSelectedHistoryIndex}
+                                    />
+                                    <button
 
-                                    type="button"
+                                        type="button"
 
-                                    onClick={() => setSelectedSubscriptionTenant(null)}
+                                        onClick={() => setSelectedSubscriptionTenant(null)}
 
-                                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                        className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
 
-                                >
+                                    >
 
-                                    <X className="w-4 h-4" />
+                                        <X className="w-4 h-4" />
 
-                                </button>
+                                    </button>
+                                </div>
 
                             </div>
 
@@ -1290,7 +1303,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                 ) : (
 
-                                    tenantLogs.map((log: any, idx: number) => (
+                                    (selectedHistoryLog ? [{ log: selectedHistoryLog, idx: selectedHistoryIndex }] : []).map(({ log, idx }) => (
 
                                         <div key={log.id || idx} className="bg-slate-50/70 hover:bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 sm:p-3 space-y-2 transition-all shadow-2xs">
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 import { showToast } from "@/lib/toast";
 import * as faceMatching from "@/lib/faceMatching";
+import { getStudentCampusStatusDisplay } from "@/lib/studentDashboardHelpers";
 import {
   clampShortLeaveToInput,
   getMaxShortLeaveToInput,
@@ -99,7 +100,7 @@ export default function StudentAttendanceActionSection({
   isAttendanceMarked,
   isOverdue,
   bankSettings,
-  paymentHistory,
+  paymentHistory = [],
   setShowFeeDetailsModal,
   setShowPaymentModal,
   setShowPermissionsHistory,
@@ -138,74 +139,18 @@ export default function StudentAttendanceActionSection({
   submitting = false,
 }: StudentAttendanceActionSectionProps) {
   const router = useRouter();
+  const campusStatus = getStudentCampusStatusDisplay(studentProfile, latestPermission);
   return (
     <>
+                            {/* Mobile / Tablet Quick Info & Action Rows (moved to left vertical sidebar on lg: laptop/desktop) */}
+                            <div className="lg:hidden">
                             {/* Quick Info Grid */}
                             <div className={`grid grid-cols-2 ${gridColsClass} gap-2 sm:gap-3 mb-2`} style={{ fontFamily: 'var(--font-lora), Cambria' }}>
-                                <div className={`h-11.5 sm:h-12 px-2.5 sm:px-3 rounded-xl border-2 shadow-sm flex flex-col justify-center overflow-hidden min-w-0 ${
-                                    studentProfile.studentStatus === 'out'
-                                        ? (() => {
-                                            const isCurrentHomeLeave = String(studentProfile.outingType || '').toLowerCase().includes('leave') || (studentProfile as any).rStatus === 'hleave';
-                                            const activePerm = latestPermission && (latestPermission.status === 'allowed' || ((latestPermission.wardenStatus === 'allowed' || latestPermission.wardenStatus === 'approved') && latestPermission.status !== 'completed' && latestPermission.status !== 'cancelled' && latestPermission.status !== 'rejected')) ? latestPermission : null;
-                                            const leaveTo = isCurrentHomeLeave ? (activePerm?.toDateTime || studentProfile?.leaveTo) : null;
-                                            const toDate = leaveTo ? new Date(leaveTo) : null;
-                                            const isOverdue = toDate && !isNaN(toDate.getTime()) && Date.now() > toDate.getTime();
-                                            if (isOverdue) return 'bg-gradient-to-br from-red-50 via-rose-50 to-red-100 border-red-300 ring-2 ring-red-200';
-                                            return isCurrentHomeLeave
-                                                ? 'bg-gradient-to-br from-blue-50 via-indigo-50 to-blue-100 border-blue-200'
-                                                : 'bg-gradient-to-br from-amber-50 via-orange-50 to-amber-100 border-amber-200';
-                                          })()
-                                        : 'bg-gradient-to-br from-emerald-50 via-teal-50 to-emerald-100 border-emerald-200'
-                                }`}>
-                                    <span className={`block text-[7.5px] font-black uppercase tracking-[0.2em] leading-none mb-1 truncate ${
-                                        studentProfile.studentStatus === 'out'
-                                            ? (() => {
-                                                const isCurrentHomeLeave = String(studentProfile.outingType || '').toLowerCase().includes('leave') || (studentProfile as any).rStatus === 'hleave';
-                                                const activePerm = latestPermission && (latestPermission.status === 'allowed' || ((latestPermission.wardenStatus === 'allowed' || latestPermission.wardenStatus === 'approved') && latestPermission.status !== 'completed' && latestPermission.status !== 'cancelled' && latestPermission.status !== 'rejected')) ? latestPermission : null;
-                                                const leaveTo = isCurrentHomeLeave ? (activePerm?.toDateTime || studentProfile?.leaveTo) : null;
-                                                const toDate = leaveTo ? new Date(leaveTo) : null;
-                                                const isOverdue = toDate && !isNaN(toDate.getTime()) && Date.now() > toDate.getTime();
-                                                if (isOverdue) return 'text-red-800';
-                                                return isCurrentHomeLeave
-                                                    ? 'text-blue-800'
-                                                    : 'text-amber-800';
-                                              })()
-                                            : 'text-emerald-800'
-                                    }`}>Current Status</span>
+                                <div className={`h-11.5 sm:h-12 px-2.5 sm:px-3 rounded-xl border-2 shadow-sm flex flex-col justify-center overflow-hidden min-w-0 ${campusStatus.cardClass}`}>
+                                    <span className={`block text-[7.5px] font-black uppercase tracking-[0.2em] leading-none mb-1 truncate ${campusStatus.labelClass}`}>Current Status</span>
                                     <div className="flex items-center gap-1.5 min-w-0">
-                                        {studentProfile.studentStatus === 'out' ? (
-                                            (() => {
-                                                const isCurrentHomeLeave = String(studentProfile.outingType || '').toLowerCase().includes('leave') || (studentProfile as any).rStatus === 'hleave';
-                                                const activePerm = latestPermission && (latestPermission.status === 'allowed' || ((latestPermission.wardenStatus === 'allowed' || latestPermission.wardenStatus === 'approved') && latestPermission.status !== 'completed' && latestPermission.status !== 'cancelled' && latestPermission.status !== 'rejected')) ? latestPermission : null;
-                                                const leaveTo = isCurrentHomeLeave ? (activePerm?.toDateTime || studentProfile?.leaveTo) : null;
-                                                const toDate = leaveTo ? new Date(leaveTo) : null;
-                                                const isOverdue = toDate && !isNaN(toDate.getTime()) && Date.now() > toDate.getTime();
-                                                if (isOverdue) {
-                                                    return (
-                                                        <>
-                                                            <div className="w-2.5 h-2.5 rounded-full shrink-0 bg-red-500 ring-2 ring-red-300 animate-pulse" />
-                                                            <p className="text-[9.5px] md:text-[11px] font-black text-red-950 uppercase tracking-tight truncate">🚨 LATE / OVERDUE</p>
-                                                        </>
-                                                    );
-                                                }
-                                                return isCurrentHomeLeave ? (
-                                                    <>
-                                                        <div className="w-2.5 h-2.5 rounded-full shrink-0 bg-blue-500 ring-2 ring-blue-200 animate-pulse" />
-                                                        <p className="text-[9.5px] md:text-[11px] font-black text-blue-950 uppercase tracking-tight truncate">🏠 HOME-LEAVE</p>
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <div className="w-2.5 h-2.5 rounded-full shrink-0 bg-amber-500 ring-2 ring-amber-200 animate-pulse" />
-                                                        <p className="text-[9.5px] md:text-[11px] font-black text-amber-950 uppercase tracking-tight truncate">🚪 GATE-PASS</p>
-                                                    </>
-                                                );
-                                            })()
-                                        ) : (
-                                            <>
-                                                <div className="w-2.5 h-2.5 rounded-full shrink-0 bg-emerald-500 ring-2 ring-emerald-200" />
-                                                <p className="text-[9.5px] md:text-[11px] font-black text-emerald-950 uppercase tracking-tight truncate">🏠 IN CAMPUS</p>
-                                            </>
-                                        )}
+                                        <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${campusStatus.dotClass}`} />
+                                        <p className={`text-[9.5px] md:text-[11px] font-black uppercase tracking-tight truncate ${campusStatus.textClass}`}>{campusStatus.statusText}</p>
                                     </div>
                                 </div>
                                 <div className="h-11.5 sm:h-12 bg-gradient-to-br from-sky-50 via-blue-50 to-indigo-50 px-2.5 sm:px-3 rounded-xl border-2 border-sky-200 shadow-sm flex flex-col justify-center overflow-hidden min-w-0">
@@ -298,123 +243,6 @@ export default function StudentAttendanceActionSection({
                                             </svg>
                                         </div>
                                     </button>
-                                )}
-
-
-
-                                {/* ⭐ PROGRESS INDICATORS - Shows only when marking attendance */}
-                                {isMarkingAttendance && attendanceStep === 'failed' && (
-                                    <div className="col-span-2 lg:col-span-5 bg-gradient-to-br from-red-50 via-rose-50 to-pink-50 p-4 rounded-2xl border-2 border-red-200 shadow-md animate-in fade-in duration-300">
-                                        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-full bg-red-100 border border-red-200 flex items-center justify-center text-xl shrink-0">
-                                                    ❌
-                                                </div>
-                                                <div>
-                                                    <h4 className="text-sm font-black text-red-900 leading-tight">
-                                                        Attendance Failed: {attendanceFailedReason.includes('Mobile') || attendanceFailedReason.includes('Screen') ? 'Mobile Screen Detected' : 'Identity Mismatch'}
-                                                    </h4>
-                                                    <p className="text-xs text-red-600 font-medium mt-0.5">
-                                                        {attendanceFailedReason || "Please present your real physical face directly to the camera."}
-                                                    </p>
-                                                    {/* ⚡ Helper hint for student guidance */}
-                                                    <p className="text-xs text-amber-700 font-semibold mt-1">
-                                                        💡 Having trouble? Please look straight into the camera in good lighting or contact your Hostel Warden.
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-                                                <button
-                                                    onClick={() => {
-                                                        setAttendanceStep('idle');
-                                                        setIsMarkingAttendance(false);
-                                                        setAttendanceFailedReason('');
-                                                        startCamera();
-                                                    }}
-                                                    className="px-5 py-2.5 bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow transition-all flex items-center gap-1.5"
-                                                >
-                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                                    </svg>
-                                                    TRY AGAIN
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {isMarkingAttendance && attendanceStep !== 'idle' && attendanceStep !== 'failed' && (
-                                    <div className="col-span-2 lg:col-span-5 bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 p-3 rounded-2xl border-2 border-blue-200 shadow-lg">
-                                        <div className="flex items-center gap-3">
-                                            {/* Progress Steps */}
-                                            <div className="flex-1 space-y-2">
-                                                {/* GPS Step */}
-                                                <div className={`flex items-center gap-2 text-xs font-bold transition-all ${attendanceStep === 'gps' ? 'text-blue-700 animate-pulse' : attendanceStep === 'accuracy' || attendanceStep === 'saving' || attendanceStep === 'done' ? 'text-green-600' : 'text-gray-400'}`}>
-                                                    {attendanceStep === 'gps' ? (
-                                                        <div className="w-4 h-4 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
-                                                    ) : (
-                                                        <span className="text-base">{(['accuracy', 'saving', 'done'].includes(attendanceStep)) ? '✅' : '🛰️'}</span>
-                                                    )}
-                                                    <span>{(['accuracy', 'saving', 'done'].includes(attendanceStep)) ? 'GPS Verified' : 'Verifying GPS location...'}</span>
-                                                </div>
-
-                                                {/* Accuracy Step */}
-                                                {(['accuracy', 'saving', 'done'].includes(attendanceStep)) && (
-                                                    <div className={`flex items-center gap-2 text-xs font-bold transition-all ${attendanceStep === 'accuracy' ? 'text-blue-700 anim ate-pulse' : attendanceStep === 'saving' || attendanceStep === 'done' ? 'text-green-600' : 'text-gray-400'}`}>
-                                                        {attendanceStep === 'accuracy' ? (
-                                                            <div className="w-4 h-4 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
-                                                        ) : (
-                                                            <span className="text-base">{(['saving', 'done'].includes(attendanceStep)) ? '✅' : '📍'}</span>
-                                                        )}
-                                                        <span>{(['saving', 'done'].includes(attendanceStep)) ? 'Accuracy Confirmed' : 'Checking location accuracy...'}</span>
-                                                    </div>
-                                                )}
-
-                                                {/* Saving Step */}
-                                                {(['saving', 'done'].includes(attendanceStep)) && (
-                                                    <div className={`flex items-center gap-2 text-xs font-bold transition-all ${attendanceStep === 'saving' ? 'text-blue-700 animate-pulse' : attendanceStep === 'done' ? 'text-green-600' : 'text-gray-400'}`}>
-                                                        {attendanceStep === 'saving' ? (
-                                                            <div className="w-4 h-4 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
-                                                        ) : (
-                                                            <span className="text-base">{attendanceStep === 'done' ? '✅' : '💾'}</span>
-                                                        )}
-                                                        <span>{attendanceStep === 'done' ? 'Attendance marked successfully!' : 'Marking attendance...'}</span>
-                                                    </div>
-                                                )}
-
-                                                {/* Error State */}
-                                                {attendanceStep === 'error' && (
-                                                    <div className="flex items-center gap-2 text-xs font-bold text-red-600">
-                                                        <span className="text-base">❌</span>
-                                                        <span>Retrying... (Attempt {attendanceRetryCount + 1}/3)</span>
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            {/* Progress Bar */}
-                                            <div className="w-20 h-20 relative">
-                                                <svg className="w-full h-full transform -rotate-90">
-                                                    <circle cx="40" cy="40" r="35" stroke="#e5e7eb" strokeWidth="6" fill="none" />
-                                                    <circle
-                                                        cx="40"
-                                                        cy="40"
-                                                        r="35"
-                                                        stroke={attendanceStep === 'error' ? '#ef4444' : attendanceStep === 'done' ? '#10b981' : '#3b82f6'}
-                                                        strokeWidth="6"
-                                                        fill="none"
-                                                        strokeDasharray="220"
-                                                        strokeDashoffset={220 - (220 * (attendanceStep === 'gps' ? 0.33 : attendanceStep === 'accuracy' ? 0.66 : attendanceStep === 'saving' || attendanceStep === 'done' ? 1 : 0))}
-                                                        className="transition-all duration-500"
-                                                    />
-                                                </svg>
-                                                <div className="absolute inset-0 flex items-center justify-center">
-                                                    <span className="text-sm font-black text-gray-700">
-                                                        {attendanceStep === 'gps' ? '33%' : attendanceStep === 'accuracy' ? '66%' : attendanceStep === 'saving' || attendanceStep === 'done' ? '100%' : '0%'}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
                                 )}
 
 
@@ -601,6 +429,115 @@ export default function StudentAttendanceActionSection({
                                             <span>💳</span> <span className="truncate">View Fee Details</span>
                                         </button>
                                     )}
+                                </div>
+                            )}
+                            </div>
+
+                            {/* ⭐ PROGRESS INDICATORS - Visible on all viewports when marking attendance */}
+                            {isMarkingAttendance && attendanceStep === 'failed' && (
+                                <div className="mb-3 bg-gradient-to-br from-red-50 via-rose-50 to-pink-50 p-4 rounded-2xl border-2 border-red-200 shadow-md animate-in fade-in duration-300">
+                                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-10 h-10 rounded-full bg-red-100 border border-red-200 flex items-center justify-center text-xl shrink-0">
+                                                ❌
+                                            </div>
+                                            <div>
+                                                <h4 className="text-sm font-black text-red-900 leading-tight">
+                                                    Attendance Failed: {attendanceFailedReason.includes('Mobile') || attendanceFailedReason.includes('Screen') ? 'Mobile Screen Detected' : 'Identity Mismatch'}
+                                                </h4>
+                                                <p className="text-xs text-red-600 font-medium mt-0.5">
+                                                    {attendanceFailedReason || "Please present your real physical face directly to the camera."}
+                                                </p>
+                                                <p className="text-xs text-amber-700 font-semibold mt-1">
+                                                    💡 Having trouble? Please look straight into the camera in good lighting or contact your Hostel Warden.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+                                            <button
+                                                onClick={() => {
+                                                    setAttendanceStep('idle');
+                                                    setIsMarkingAttendance(false);
+                                                    setAttendanceFailedReason('');
+                                                    startCamera();
+                                                }}
+                                                className="px-5 py-2.5 bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow transition-all flex items-center gap-1.5"
+                                            >
+                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                                </svg>
+                                                TRY AGAIN
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {isMarkingAttendance && attendanceStep !== 'idle' && attendanceStep !== 'failed' && (
+                                <div className="mb-3 bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 p-3 rounded-2xl border-2 border-blue-200 shadow-lg">
+                                    <div className="flex items-center gap-3">
+                                        <div className="flex-1 space-y-2">
+                                            <div className={`flex items-center gap-2 text-xs font-bold transition-all ${attendanceStep === 'gps' ? 'text-blue-700 animate-pulse' : attendanceStep === 'accuracy' || attendanceStep === 'saving' || attendanceStep === 'done' ? 'text-green-600' : 'text-gray-400'}`}>
+                                                {attendanceStep === 'gps' ? (
+                                                    <div className="w-4 h-4 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
+                                                ) : (
+                                                    <span className="text-base">{(['accuracy', 'saving', 'done'].includes(attendanceStep)) ? '✅' : '🛰️'}</span>
+                                                )}
+                                                <span>{(['accuracy', 'saving', 'done'].includes(attendanceStep)) ? 'GPS Verified' : 'Verifying GPS location...'}</span>
+                                            </div>
+
+                                            {(['accuracy', 'saving', 'done'].includes(attendanceStep)) && (
+                                                <div className={`flex items-center gap-2 text-xs font-bold transition-all ${attendanceStep === 'accuracy' ? 'text-blue-700 animate-pulse' : attendanceStep === 'saving' || attendanceStep === 'done' ? 'text-green-600' : 'text-gray-400'}`}>
+                                                    {attendanceStep === 'accuracy' ? (
+                                                        <div className="w-4 h-4 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
+                                                    ) : (
+                                                        <span className="text-base">{(['saving', 'done'].includes(attendanceStep)) ? '✅' : '📍'}</span>
+                                                    )}
+                                                    <span>{(['saving', 'done'].includes(attendanceStep)) ? 'Accuracy Confirmed' : 'Checking location accuracy...'}</span>
+                                                </div>
+                                            )}
+
+                                            {(['saving', 'done'].includes(attendanceStep)) && (
+                                                <div className={`flex items-center gap-2 text-xs font-bold transition-all ${attendanceStep === 'saving' ? 'text-blue-700 animate-pulse' : attendanceStep === 'done' ? 'text-green-600' : 'text-gray-400'}`}>
+                                                    {attendanceStep === 'saving' ? (
+                                                        <div className="w-4 h-4 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
+                                                    ) : (
+                                                        <span className="text-base">{attendanceStep === 'done' ? '✅' : '💾'}</span>
+                                                    )}
+                                                    <span>{attendanceStep === 'done' ? 'Attendance marked successfully!' : 'Marking attendance...'}</span>
+                                                </div>
+                                            )}
+
+                                            {attendanceStep === 'error' && (
+                                                <div className="flex items-center gap-2 text-xs font-bold text-red-600">
+                                                    <span className="text-base">❌</span>
+                                                    <span>Retrying... (Attempt {attendanceRetryCount + 1}/3)</span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="w-20 h-20 relative">
+                                            <svg className="w-full h-full transform -rotate-90">
+                                                <circle cx="40" cy="40" r="35" stroke="#e5e7eb" strokeWidth="6" fill="none" />
+                                                <circle
+                                                    cx="40"
+                                                    cy="40"
+                                                    r="35"
+                                                    stroke={attendanceStep === 'error' ? '#ef4444' : attendanceStep === 'done' ? '#10b981' : '#3b82f6'}
+                                                    strokeWidth="6"
+                                                    fill="none"
+                                                    strokeDasharray="220"
+                                                    strokeDashoffset={220 - (220 * (attendanceStep === 'gps' ? 0.33 : attendanceStep === 'accuracy' ? 0.66 : attendanceStep === 'saving' || attendanceStep === 'done' ? 1 : 0))}
+                                                    className="transition-all duration-500"
+                                                />
+                                            </svg>
+                                            <div className="absolute inset-0 flex items-center justify-center">
+                                                <span className="text-sm font-black text-gray-700">
+                                                    {attendanceStep === 'gps' ? '33%' : attendanceStep === 'accuracy' ? '66%' : attendanceStep === 'saving' || attendanceStep === 'done' ? '100%' : '0%'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             )}
 
