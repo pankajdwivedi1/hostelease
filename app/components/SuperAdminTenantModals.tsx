@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Zap, Building2, AlertCircle, Trash2, ArrowUpRight, Globe, ArrowRight, X } from "lucide-react";
+import { Zap, Building2, AlertCircle, Trash2, ArrowUpRight, Globe, ArrowRight, X, Loader2 } from "lucide-react";
 import { formatDateTimeDDMMYYYY } from "@/lib/dateFormat";
 
 export interface SuperAdminTenantModalsProps {
@@ -20,6 +20,7 @@ export interface SuperAdminTenantModalsProps {
   editingTenant: any;
   setEditingTenant: (val: any) => void;
   handleUpdateTenant: (e: React.FormEvent) => Promise<void> | void;
+  isSavingTenant?: boolean;
   modalBillingType: "Verified Payment" | "Complimentary" | "Deferred Billing (On Credit)";
   setModalBillingType: React.Dispatch<React.SetStateAction<"Verified Payment" | "Complimentary" | "Deferred Billing (On Credit)">>;
   modalBillingPeriod: string;
@@ -71,6 +72,7 @@ export default function SuperAdminTenantModals({
   editingTenant,
   setEditingTenant,
   handleUpdateTenant,
+  isSavingTenant = false,
   modalBillingType,
   setModalBillingType,
   modalBillingPeriod,
@@ -360,15 +362,15 @@ export default function SuperAdminTenantModals({
 
 
 
-                        <form onSubmit={handleUpdateTenant} className="p-5 sm:p-6 space-y-4 animate-in fade-in duration-300 overflow-y-auto flex-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-200 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-transparent">
+                        <form onSubmit={handleUpdateTenant} className="p-3.5 sm:p-6 space-y-3 sm:space-y-4 animate-in fade-in duration-300 overflow-y-auto flex-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-200 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-transparent">
 
                             {/* Campus Profile & Logo Section */}
 
-                            <div className="space-y-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200/50">
+                            <div className="space-y-3 p-0 bg-transparent border-0 rounded-none sm:p-3.5 sm:bg-slate-50 sm:rounded-2xl sm:border sm:border-slate-200/50">
 
                                 <div className="space-y-1">
 
-                                    <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest px-0.5">Campus / College Name</label>
+                                    <label className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 px-0.5 block">Campus / college name</label>
 
                                     <input
 
@@ -392,7 +394,7 @@ export default function SuperAdminTenantModals({
 
                                     <div className="flex items-center justify-between px-0.5">
 
-                                        <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Campus Logo</label>
+                                        <label className="text-[9.5px] sm:text-[10px] font-bold text-slate-500">Campus logo</label>
 
                                         {(editingTenant?.logoUrl || editingTenant?.logo) && (
 
@@ -402,11 +404,11 @@ export default function SuperAdminTenantModals({
 
                                                 onClick={() => editingTenant && setEditingTenant({ ...editingTenant, logoUrl: null, logo: null })}
 
-                                                className="text-[9px] font-bold text-rose-500 hover:text-rose-700 uppercase tracking-wider"
+                                                className="text-[9px] sm:text-[9.5px] font-bold text-rose-500 hover:text-rose-700 cursor-pointer"
 
                                             >
 
-                                                Remove Logo
+                                                Remove logo
 
                                             </button>
 
@@ -414,7 +416,7 @@ export default function SuperAdminTenantModals({
 
                                     </div>
 
-                                    <div className="flex items-center gap-3 bg-white border border-slate-200 p-2.5 rounded-xl">
+                                    <div className="flex items-center gap-3 p-0 bg-transparent border-0 rounded-none sm:bg-white sm:border sm:border-slate-200 sm:p-2.5 sm:rounded-xl">
 
                                         <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-inner">
 
@@ -440,9 +442,9 @@ export default function SuperAdminTenantModals({
 
                                         <div className="flex-1 space-y-1">
 
-                                            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[9.5px] font-black uppercase tracking-wider transition-colors shadow-xs">
+                                            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[9.5px] sm:text-[10px] font-bold transition-colors shadow-xs">
 
-                                                <span>Upload Campus Logo</span>
+                                                <span>Upload campus logo</span>
 
                                                 <input
 
@@ -550,13 +552,13 @@ export default function SuperAdminTenantModals({
 
 
 
-                            <div className="space-y-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200/50">
+                            <div className="space-y-3 p-0 bg-transparent border-0 rounded-none sm:p-3.5 sm:bg-slate-50 sm:rounded-2xl sm:border sm:border-slate-200/50">
 
-                                <div className="grid grid-cols-3 gap-3">
+                                <div className="grid grid-cols-3 gap-2 sm:gap-3">
 
                                     <div className="space-y-1">
 
-                                        <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest px-0.5">Subscription</label>
+                                        <label className="text-[10px] font-bold text-slate-500 px-0.5 block">Subscription</label>
 
                                         <select
 
@@ -582,7 +584,7 @@ export default function SuperAdminTenantModals({
 
                                     <div className="space-y-1">
 
-                                        <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest px-0.5">Start Date</label>
+                                        <label className="text-[10px] font-bold text-slate-500 px-0.5 block">Start date</label>
 
                                         <div className="relative">
 
@@ -640,7 +642,29 @@ export default function SuperAdminTenantModals({
 
                                     <div className="space-y-1">
 
-                                        <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest px-0.5">End Date</label>
+                                        <div className="flex items-center justify-between gap-1 px-0.5">
+
+                                            <label className="text-[10px] font-bold text-slate-500">End date</label>
+
+                                            {editingTenant?.subscriptionEndDate && (
+
+                                                <button
+
+                                                    type="button"
+
+                                                    onClick={() => editingTenant && setEditingTenant({ ...editingTenant, subscriptionEndDate: undefined })}
+
+                                                    className="text-[9px] font-bold text-rose-500 hover:underline cursor-pointer shrink-0"
+
+                                                >
+
+                                                    Clear
+
+                                                </button>
+
+                                            )}
+
+                                        </div>
 
                                         <div className="relative">
 
@@ -689,24 +713,6 @@ export default function SuperAdminTenantModals({
                                                 className="w-full bg-white border border-slate-200 p-2.5 rounded-lg font-bold focus:ring-2 focus:ring-blue-500/20 outline-none text-slate-700 text-xs cursor-pointer"
 
                                             />
-
-                                            {editingTenant?.subscriptionEndDate && (
-
-                                                <button
-
-                                                    type="button"
-
-                                                    onClick={() => editingTenant && setEditingTenant({ ...editingTenant, subscriptionEndDate: undefined })}
-
-                                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[8px] font-black text-rose-500 uppercase tracking-wider hover:underline"
-
-                                                >
-
-                                                    Clear
-
-                                                </button>
-
-                                            )}
 
                                         </div>
 
@@ -766,27 +772,27 @@ export default function SuperAdminTenantModals({
 
                                 return (
 
-                                    <div className={`space-y-3 p-3.5 rounded-2xl border transition-all ${isCustom ? 'bg-indigo-50/40 border-indigo-200' : 'bg-slate-50 border-slate-200/50'}`}>
+                                    <div className={`space-y-3 p-0 bg-transparent border-0 rounded-none sm:p-3.5 sm:rounded-2xl sm:border transition-all ${isCustom ? 'sm:bg-indigo-50/40 sm:border-indigo-200' : 'sm:bg-slate-50 sm:border-slate-200/50'}`}>
 
                                         <div className="flex items-center justify-between gap-2">
 
                                             <div className="min-w-0">
 
-                                                <label className="text-[9px] font-black text-slate-700 uppercase tracking-widest flex items-center gap-1.5">
+                                                <label className="text-[10.5px] font-bold text-slate-700 flex items-center gap-1.5">
 
                                                     <span>💳</span>
 
-                                                    <span>Payment Config (Campus Rate)</span>
+                                                    <span>Payment config (campus rate)</span>
 
                                                 </label>
 
-                                                <p className="text-[8px] font-bold text-slate-400 mt-0.5">
+                                                <p className="text-[9px] font-semibold text-slate-400 mt-0.5">
 
                                                     {isCustom
 
                                                         ? "Custom negotiated rate active for this campus only"
 
-                                                        : `Inheriting Global Default (₹${globalRate}/student/mo)`}
+                                                        : `Inheriting global default (₹${globalRate}/student/mo)`}
 
                                                 </p>
 
@@ -794,7 +800,7 @@ export default function SuperAdminTenantModals({
 
                                             <label className="inline-flex items-center gap-1.5 cursor-pointer shrink-0">
 
-                                                <span className="text-[8px] font-black uppercase tracking-wider text-slate-500">
+                                                <span className="text-[10px] font-bold text-slate-500">
 
                                                     {isCustom ? "Custom" : "Global"}
 
@@ -850,9 +856,9 @@ export default function SuperAdminTenantModals({
 
                                                 <div className="space-y-1">
 
-                                                    <label className="text-[8.5px] font-black text-slate-500 uppercase tracking-widest">
+                                                    <label className="text-[10px] font-bold text-slate-500">
 
-                                                        Subscription Price Per Student Per Month (INR)
+                                                        Subscription price per student per month (INR)
 
                                                     </label>
 
@@ -902,19 +908,19 @@ export default function SuperAdminTenantModals({
 
                                                     {[
 
-                                                        { key: "discount1Month", label: "1 Mo %", fallback: gD1 },
+                                                        { key: "discount1Month", label: "1 mo %", fallback: gD1 },
 
-                                                        { key: "discount3Month", label: "3 Mo %", fallback: gD3 },
+                                                        { key: "discount3Month", label: "3 mo %", fallback: gD3 },
 
-                                                        { key: "discount6Month", label: "6 Mo %", fallback: gD6 },
+                                                        { key: "discount6Month", label: "6 mo %", fallback: gD6 },
 
-                                                        { key: "discount12Month", label: "1 Yr %", fallback: gD12 },
+                                                        { key: "discount12Month", label: "1 yr %", fallback: gD12 },
 
                                                     ].map((item) => (
 
                                                         <div key={item.key} className="space-y-1">
 
-                                                            <label className="text-[7.5px] font-black text-slate-400 uppercase tracking-wider block">
+                                                            <label className="text-[9.5px] font-bold text-slate-500 block">
 
                                                                 {item.label}
 
@@ -1002,11 +1008,11 @@ export default function SuperAdminTenantModals({
 
                             {editingTenant.subscriptionStatus === 'active' && (
 
-                                <div className="space-y-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200/50">
+                                <div className="space-y-3 p-0 bg-transparent border-0 rounded-none sm:p-3.5 sm:bg-slate-50 sm:rounded-2xl sm:border sm:border-slate-200/50">
 
                                     <div className="flex items-center justify-between">
 
-                                        <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Record Billing Entry</label>
+                                        <label className="text-[10.5px] font-bold text-slate-600">Record billing entry</label>
 
                                         <input 
 
@@ -1212,7 +1218,7 @@ export default function SuperAdminTenantModals({
 
                                 <div className="space-y-1">
 
-                                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-0.5">Contact Name</label>
+                                    <label className="text-[10px] font-bold text-gray-500 px-0.5 block">Contact name</label>
 
                                     <input
 
@@ -1232,7 +1238,7 @@ export default function SuperAdminTenantModals({
 
                                 <div className="space-y-1">
 
-                                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-0.5">Contact Phone</label>
+                                    <label className="text-[10px] font-bold text-gray-500 px-0.5 block">Contact phone</label>
 
                                     <input
 
@@ -1254,33 +1260,33 @@ export default function SuperAdminTenantModals({
 
 
 
-                            <div className="space-y-2.5 pt-3 border-t border-gray-100">
+                            <div className="space-y-2 sm:space-y-2.5 pt-3 border-t border-gray-100">
 
-                                <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-0.5">Feature Flags (Premium Modules)</label>
+                                <label className="text-[9.5px] sm:text-[10px] font-bold text-gray-500 px-0.5 block">Feature flags (premium modules)</label>
 
-                                <div className="grid grid-cols-3 gap-2">
+                                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
 
-                                    <label className={`flex items-center justify-between px-3 py-2.5 rounded-xl border-2 cursor-pointer transition-all ${editingTenant?.features?.smsEnabled !== false ? 'border-blue-500 bg-blue-50/50' : 'border-slate-100 bg-slate-50 hover:bg-slate-100'}`}>
+                                    <label className={`flex items-center justify-between gap-1 px-2 py-2 sm:px-3 sm:py-2.5 rounded-xl border-2 cursor-pointer transition-all ${editingTenant?.features?.smsEnabled !== false ? 'border-blue-500 bg-blue-50/50' : 'border-slate-100 bg-slate-50 hover:bg-slate-100'}`}>
 
-                                        <span className="text-[10px] font-black text-slate-700 uppercase tracking-wide">SMS Alerts</span>
+                                        <span className="text-[9px] sm:text-[10px] font-bold text-slate-700 whitespace-nowrap">SMS alerts</span>
 
-                                        <input type="checkbox" checked={editingTenant?.features?.smsEnabled !== false} onChange={(e) => editingTenant && setEditingTenant({...editingTenant, features: {...(editingTenant.features || {}), smsEnabled: e.target.checked}})} className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500" />
-
-                                    </label>
-
-                                    <label className={`flex items-center justify-between px-3 py-2.5 rounded-xl border-2 cursor-pointer transition-all ${editingTenant?.features?.biometricEnabled !== false ? 'border-indigo-500 bg-indigo-50/50' : 'border-slate-100 bg-slate-50 hover:bg-slate-100'}`}>
-
-                                        <span className="text-[10px] font-black text-slate-700 uppercase tracking-wide">Biometrics</span>
-
-                                        <input type="checkbox" checked={editingTenant?.features?.biometricEnabled !== false} onChange={(e) => editingTenant && setEditingTenant({...editingTenant, features: {...(editingTenant.features || {}), biometricEnabled: e.target.checked}})} className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500" />
+                                        <input type="checkbox" checked={editingTenant?.features?.smsEnabled !== false} onChange={(e) => editingTenant && setEditingTenant({...editingTenant, features: {...(editingTenant.features || {}), smsEnabled: e.target.checked}})} className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 shrink-0" />
 
                                     </label>
 
-                                    <label className={`flex items-center justify-between px-3 py-2.5 rounded-xl border-2 cursor-pointer transition-all ${editingTenant?.features?.advancedAnalytics === true ? 'border-emerald-500 bg-emerald-50/50' : 'border-slate-100 bg-slate-50 hover:bg-slate-100'}`}>
+                                    <label className={`flex items-center justify-between gap-1 px-2 py-2 sm:px-3 sm:py-2.5 rounded-xl border-2 cursor-pointer transition-all ${editingTenant?.features?.biometricEnabled !== false ? 'border-indigo-500 bg-indigo-50/50' : 'border-slate-100 bg-slate-50 hover:bg-slate-100'}`}>
 
-                                        <span className="text-[10px] font-black text-slate-700 uppercase tracking-wide">Analytics+</span>
+                                        <span className="text-[9px] sm:text-[10px] font-bold text-slate-700 whitespace-nowrap">Biometrics</span>
 
-                                        <input type="checkbox" checked={editingTenant?.features?.advancedAnalytics === true} onChange={(e) => editingTenant && setEditingTenant({...editingTenant, features: {...(editingTenant.features || {}), advancedAnalytics: e.target.checked}})} className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500" />
+                                        <input type="checkbox" checked={editingTenant?.features?.biometricEnabled !== false} onChange={(e) => editingTenant && setEditingTenant({...editingTenant, features: {...(editingTenant.features || {}), biometricEnabled: e.target.checked}})} className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 shrink-0" />
+
+                                    </label>
+
+                                    <label className={`flex items-center justify-between gap-1 px-2 py-2 sm:px-3 sm:py-2.5 rounded-xl border-2 cursor-pointer transition-all ${editingTenant?.features?.advancedAnalytics === true ? 'border-emerald-500 bg-emerald-50/50' : 'border-slate-100 bg-slate-50 hover:bg-slate-100'}`}>
+
+                                        <span className="text-[9px] sm:text-[10px] font-bold text-slate-700 whitespace-nowrap">Analytics+</span>
+
+                                        <input type="checkbox" checked={editingTenant?.features?.advancedAnalytics === true} onChange={(e) => editingTenant && setEditingTenant({...editingTenant, features: {...(editingTenant.features || {}), advancedAnalytics: e.target.checked}})} className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500 shrink-0" />
 
                                     </label>
 
@@ -1294,7 +1300,7 @@ export default function SuperAdminTenantModals({
 
                                 <div className="space-y-1.5">
 
-                                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-0.5">Total Hostelars</label>
+                                    <label className="text-[9.5px] sm:text-[10px] font-bold text-gray-500 px-0.5 block">Total hostelars</label>
 
                                     <input
 
@@ -1318,9 +1324,9 @@ export default function SuperAdminTenantModals({
 
                                 <div className="space-y-1.5">
 
-                                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-0.5 flex items-center justify-between">
+                                    <label className="text-[9.5px] sm:text-[10px] font-bold text-gray-500 px-0.5 flex items-center justify-between">
 
-                                        <span>Storage Quota (MB)</span>
+                                        <span>Storage quota (MB)</span>
 
                                     </label>
 
@@ -1354,7 +1360,7 @@ export default function SuperAdminTenantModals({
 
                                     onClick={() => setEditingTenant(null)}
 
-                                    className="flex-1 py-3 rounded-xl bg-slate-50 text-slate-400 font-black uppercase text-[10px] tracking-widest hover:bg-slate-100 transition-colors"
+                                    className="flex-1 py-2.5 sm:py-3 rounded-xl bg-slate-50 text-slate-500 font-bold text-[11px] sm:text-xs hover:bg-slate-100 transition-colors cursor-pointer"
 
                                 >
 
@@ -1366,11 +1372,27 @@ export default function SuperAdminTenantModals({
 
                                     type="submit"
 
-                                    className="flex-1 py-3 rounded-xl bg-blue-600 text-white font-black uppercase text-[10px] tracking-widest shadow-lg shadow-blue-500/20 active:scale-[0.98] hover:bg-blue-700 transition-all"
+                                    disabled={isSavingTenant}
+
+                                    className="flex-1 py-2.5 sm:py-3 rounded-xl bg-blue-600 text-white font-bold text-[11px] sm:text-xs shadow-lg shadow-blue-500/20 active:scale-[0.98] hover:bg-blue-700 disabled:opacity-60 transition-all cursor-pointer flex items-center justify-center gap-1.5"
 
                                 >
 
-                                    Commit Sync
+                                    {isSavingTenant ? (
+
+                                        <>
+
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+
+                                            Saving...
+
+                                        </>
+
+                                    ) : (
+
+                                        "Commit sync"
+
+                                    )}
 
                                 </button>
 

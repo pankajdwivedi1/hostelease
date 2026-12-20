@@ -170,7 +170,7 @@ export default function SuperAdminBillingAndAuditViews({
 
                                         <button 
 
-                                            onClick={handleOpenCreateInvoiceModal}
+                                            onClick={() => handleOpenCreateInvoiceModal?.()}
 
                                             className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 sm:px-4 py-2 rounded-xl text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider sm:tracking-widest active:scale-95 transition-all shadow-md shadow-indigo-500/20 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap"
 

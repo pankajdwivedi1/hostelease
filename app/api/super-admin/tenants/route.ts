@@ -92,6 +92,10 @@ export async function GET(request: NextRequest) {
                     renewalSubmittedAt: bankDetails.renewalSubmittedAt || null,
                     contactName: bankDetails.contactName || null,
                     contactPhone: bankDetails.contactPhone || null,
+                    officialEmail: bankDetails.email || null,
+                    address: bankDetails.address || null,
+                    phone: bankDetails.phone || null,
+                    gstin: bankDetails.gstin || null,
                     totalHostelars: bankDetails.totalHostelars || null,
                     features: bankDetails.features || { smsEnabled: true, biometricEnabled: true, advancedAnalytics: false },
                     storageBytes: bankDetails.lastStorageBytes || null,
@@ -125,6 +129,10 @@ export async function GET(request: NextRequest) {
                 renewalSubmittedAt: stats?.renewalSubmittedAt || null,
                 contactName: stats?.contactName || null,
                 contactPhone: stats?.contactPhone || null,
+                officialEmail: stats?.officialEmail || null,
+                address: stats?.address || null,
+                phone: stats?.phone || null,
+                gstin: stats?.gstin || null,
                 totalHostelars: stats?.totalHostelars || null,
                 features: stats?.features,
                 storageBytes: stats?.storageBytes || 0,
@@ -267,20 +275,25 @@ export async function PATCH(request: NextRequest) {
             updateData.createdAt = createdAt ? new Date(createdAt) : undefined;
         }
 
-        const tenant = await prisma.tenant.update({
-            where: { id },
-            data: updateData
-        });
+        // Run tenant update and adminSettings read in parallel to cut remote DB round-trip latency
+        const hasContactUpdates = contactName !== undefined || contactPhone !== undefined || totalHostelars !== undefined || features !== undefined || storageQuotaMb !== undefined || customPricing !== undefined;
+        const needsSettingsUpdate = Boolean(subscriptionStatus || subscriptionEndDate || hasContactUpdates);
+
+        const [tenant, existingSettings] = await Promise.all([
+            prisma.tenant.update({
+                where: { id },
+                data: updateData
+            }),
+            needsSettingsUpdate
+                ? prisma.adminSettings.findFirst({ where: { tenantId: id } })
+                : Promise.resolve(null),
+        ]);
         clearSubscriptionStatusCache(id);
 
         // Update admin_settings in Railway PostgreSQL
-        const hasContactUpdates = contactName !== undefined || contactPhone !== undefined || totalHostelars !== undefined || features !== undefined || storageQuotaMb !== undefined || customPricing !== undefined;
-        let bankDetails: any = {};
+        let bankDetails: any = (existingSettings?.universityBankDetails as any) || {};
 
-        if (subscriptionStatus || subscriptionEndDate || hasContactUpdates) {
-            const settings = await prisma.adminSettings.findFirst({ where: { tenantId: id } });
-            bankDetails = (settings?.universityBankDetails as any) || {};
-
+        if (needsSettingsUpdate) {
             if (subscriptionStatus || subscriptionEndDate) {
                 delete bankDetails.renewalUtr;
                 delete bankDetails.renewalStatus;
@@ -300,9 +313,9 @@ export async function PATCH(request: NextRequest) {
                 }
             }
 
-            if (settings) {
+            if (existingSettings) {
                 await prisma.adminSettings.update({
-                    where: { id: settings.id },
+                    where: { id: existingSettings.id },
                     data: { universityBankDetails: bankDetails }
                 });
             } else {
@@ -320,6 +333,10 @@ export async function PATCH(request: NextRequest) {
             logoUrl: tenant.logoUrl,
             logo: tenant.logoUrl,
             adminEmail: tenant.adminEmail,
+            officialEmail: bankDetails.email || null,
+            address: bankDetails.address || null,
+            phone: bankDetails.phone || null,
+            gstin: bankDetails.gstin || null,
             isActive: tenant.isActive,
             subscriptionStatus: tenant.subscriptionStatus,
             subscriptionEndDate: tenant.subscriptionEndDate,

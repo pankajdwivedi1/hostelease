@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo } from "react";
-import { FileText, X, Building2, Loader2, Plus, Edit3, CreditCard, Trash2 } from "lucide-react";
+import { FileText, X, Building2, Loader2, Plus, Edit3, CreditCard, Trash2, Lock } from "lucide-react";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 import SubscriptionDateSelector, { useBillingCycleSelection } from "./SubscriptionDateSelector";
 
@@ -15,6 +15,7 @@ export interface SuperAdminInvoiceAndHistoryModalsProps {
   setInvoiceTenantId: (val: string) => void;
   invoiceTenantName: string;
   setInvoiceTenantName: (val: string) => void;
+  invoiceTenantLocked?: boolean;
   invoiceStudentCount: number | string;
   setInvoiceStudentCount: (val: any) => void;
   invoiceRatePerStudentMonth: number | string;
@@ -25,6 +26,8 @@ export interface SuperAdminInvoiceAndHistoryModalsProps {
   setInvoiceBillingType: React.Dispatch<React.SetStateAction<"Verified Payment" | "Complimentary" | "Deferred Billing (On Credit)">>;
   invoiceDate: string;
   setInvoiceDate: (val: string) => void;
+  invoiceTime?: string;
+  setInvoiceTime?: (val: string) => void;
   invoiceExtraDiscountType: "percent" | "amount";
   setInvoiceExtraDiscountType: React.Dispatch<React.SetStateAction<"percent" | "amount">>;
   invoiceExtraDiscountValue: number | string;
@@ -70,6 +73,101 @@ export interface SuperAdminInvoiceAndHistoryModalsProps {
   isDeletingInvoiceId: string | null;
 }
 
+export function resolveInvoiceTenantPricing(
+  tenant: any,
+  paymentSettings: any,
+  months: number
+) {
+  const cp = tenant?.customPricing;
+  const isCustom = Boolean(cp?.enabled);
+  const globalRate = Number(paymentSettings?.pricePerStudentPerMonth || 30);
+  const hasCustomRate =
+    isCustom &&
+    cp?.pricePerStudentPerMonth !== null &&
+    cp?.pricePerStudentPerMonth !== undefined &&
+    Number(cp.pricePerStudentPerMonth) > 0;
+  const ratePerStudentMonth = hasCustomRate
+    ? Number(cp.pricePerStudentPerMonth)
+    : globalRate;
+
+  const globalDiscount =
+    months === 1
+      ? paymentSettings?.discount1Month !== undefined
+        ? Number(paymentSettings.discount1Month)
+        : 0
+      : months === 3
+      ? paymentSettings?.discount3Month !== undefined
+        ? Number(paymentSettings.discount3Month)
+        : 15
+      : months === 6
+      ? paymentSettings?.discount6Month !== undefined
+        ? Number(paymentSettings.discount6Month)
+        : 25
+      : paymentSettings?.discount12Month !== undefined
+      ? Number(paymentSettings.discount12Month)
+      : 30;
+
+  const customDiscountRaw =
+    months === 1
+      ? cp?.discount1Month
+      : months === 3
+      ? cp?.discount3Month
+      : months === 6
+      ? cp?.discount6Month
+      : cp?.discount12Month;
+
+  const hasCustomDiscount =
+    isCustom && customDiscountRaw !== null && customDiscountRaw !== undefined;
+  const discountPercent = hasCustomDiscount
+    ? Number(customDiscountRaw)
+    : globalDiscount;
+
+  return {
+    isCustom,
+    hasCustomRate,
+    hasCustomDiscount,
+    ratePerStudentMonth,
+    discountPercent,
+  };
+}
+
+export function resolveTenantCollegeDetails(tenant: any, billingLogs: any[] = []) {
+  if (!tenant) {
+    return {
+      address: "",
+      email: "",
+      phone: "",
+      contactName: "",
+      contactPhone: "",
+      gstin: "",
+    };
+  }
+
+  const tid = String(tenant._id || tenant.id || "");
+  const slug = String(tenant.slug || "").toLowerCase();
+  const name = String(tenant.name || "").toLowerCase().trim();
+
+  const latestTenantLog = (billingLogs || []).find((log) => {
+    if (log?.tenantId && tid && String(log.tenantId) === tid) return true;
+    if (log?.tenantSlug && slug && String(log.tenantSlug).toLowerCase() === slug) return true;
+    if (log?.tenantName && name) {
+      const logName = String(log.tenantName).toLowerCase().trim();
+      if (logName === name) return true;
+    }
+    return false;
+  });
+
+  const savedDetails = latestTenantLog?.collegeDetails || {};
+  return {
+    address: tenant.address || savedDetails.address || "",
+    email: tenant.officialEmail || tenant.email || savedDetails.email || tenant.adminEmail || "",
+    phone: tenant.phone || savedDetails.phone || "",
+    contactName: tenant.contactName || savedDetails.contactName || "",
+    contactPhone: tenant.contactPhone || savedDetails.contactPhone || "",
+    gstin: tenant.gstin || savedDetails.gstin || "",
+  };
+}
+
 export default function SuperAdminInvoiceAndHistoryModals({
   invoiceModalOpen,
   setInvoiceModalOpen,
@@ -79,6 +177,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
   setInvoiceTenantId,
   invoiceTenantName,
   setInvoiceTenantName,
+  invoiceTenantLocked = false,
   invoiceStudentCount,
   setInvoiceStudentCount,
   invoiceRatePerStudentMonth,
@@ -89,6 +188,8 @@ export default function SuperAdminInvoiceAndHistoryModals({
   setInvoiceBillingType,
   invoiceDate,
   setInvoiceDate,
+  invoiceTime = "",
+  setInvoiceTime,
   invoiceExtraDiscountType,
   setInvoiceExtraDiscountType,
   invoiceExtraDiscountValue,
@@ -161,37 +262,76 @@ export default function SuperAdminInvoiceAndHistoryModals({
     setSelectedHistoryIndex(0);
   }, [selectedTenantKey, setSelectedHistoryIndex]);
 
+  const selectedInvoiceTenant = useMemo(() => {
+    if (!invoiceTenantId && !invoiceTenantName) return null;
+    return (
+      tenants.find((t: any) => {
+        const tid = String(t._id || t.id || t.slug || "");
+        return tid && invoiceTenantId && tid === String(invoiceTenantId);
+      }) ||
+      tenants.find(
+        (t: any) =>
+          t.name &&
+          invoiceTenantName &&
+          t.name.toLowerCase().trim() === invoiceTenantName.toLowerCase().trim()
+      ) ||
+      null
+    );
+  }, [tenants, invoiceTenantId, invoiceTenantName]);
+
+  const selectedInvoiceMonths = invoiceBillingPeriod.includes("1 Month")
+    ? 1
+    : invoiceBillingPeriod.includes("3")
+    ? 3
+    : invoiceBillingPeriod.includes("6")
+    ? 6
+    : invoiceBillingPeriod.includes("2 Year")
+    ? 24
+    : invoiceBillingPeriod.includes("3 Year")
+    ? 36
+    : 12;
+
+  const activeInvoicePricing = useMemo(
+    () =>
+      resolveInvoiceTenantPricing(
+        selectedInvoiceTenant,
+        paymentSettings,
+        selectedInvoiceMonths
+      ),
+    [selectedInvoiceTenant, paymentSettings, selectedInvoiceMonths]
+  );
+
   return (
     <>
             {/* Boss Manual Invoice Generation & Edit Modal */}
 
             {invoiceModalOpen && (
 
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/65 backdrop-blur-md animate-in fade-in">
 
-                    <div className="bg-white rounded-[28px] sm:rounded-[32px] w-full max-w-xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col font-sans border border-slate-100">
+                    <div className="bg-white rounded-2xl sm:rounded-[32px] w-full max-w-xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col font-sans border border-slate-100">
 
                         {/* Modal Header */}
 
-                        <div className="p-5 sm:p-6 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-indigo-50/70 via-white to-blue-50/50">
+                        <div className="p-3.5 sm:p-6 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-indigo-50/70 via-white to-blue-50/50">
 
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-2.5 sm:gap-3">
 
-                                <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
+                                <div className="w-8.5 h-8.5 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
 
-                                    <FileText className="w-5 h-5" />
+                                    <FileText className="w-4 h-4 sm:w-5 sm:h-5" />
 
                                 </div>
 
                                 <div>
 
-                                    <h3 className="text-base sm:text-lg font-black text-gray-900 tracking-tight uppercase">
+                                    <h3 className="text-[13px] sm:text-base font-black text-gray-900 tracking-tight">
 
-                                        {invoiceModalMode === "create" ? "Generate Tenant Invoice" : "Edit Tenant Invoice"}
+                                        {invoiceModalMode === "create" ? "Generate tenant invoice" : "Edit tenant invoice"}
 
                                     </h3>
 
-                                    <p className="text-[10px] sm:text-xs text-gray-500 font-bold">
+                                    <p className="text-[9.5px] sm:text-xs text-gray-500 font-bold">
 
                                         {invoiceModalMode === "create" 
 
@@ -223,83 +363,117 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                         {/* Modal Form */}
 
-                        <div className="overflow-y-auto p-5 sm:p-7 flex-1 custom-scrollbar">
+                        <div className="overflow-y-auto p-3.5 sm:p-7 flex-1 custom-scrollbar">
 
-                            <form id="boss-invoice-form" onSubmit={handleSaveInvoice} className="space-y-4">
+                            <form id="boss-invoice-form" onSubmit={handleSaveInvoice} className="space-y-3 sm:space-y-4">
 
                                 {/* College / Tenant Selection */}
 
                                 <div>
 
-                                    <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                    <label className="block text-[9px] sm:text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1 sm:mb-1.5">
 
                                         College / University (Client) *
 
                                     </label>
 
-                                    <select
+                                    {invoiceTenantLocked ? (
+                                        <div className="w-full border-0 bg-transparent px-0 py-1 sm:border-2 sm:border-indigo-100 sm:rounded-xl sm:px-3.5 sm:py-2.5 sm:bg-indigo-50/40 flex items-center justify-between gap-2">
+                                            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
+                                                <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600 shrink-0" />
+                                                <span className="text-[11px] sm:text-xs font-black text-gray-900 truncate">
+                                                    {selectedInvoiceTenant?.name || invoiceTenantName || invoiceTenantId}
+                                                    {selectedInvoiceTenant?.slug ? ` (${selectedInvoiceTenant.slug})` : ""}
+                                                    {selectedInvoiceTenant
+                                                        ? ` — ${(selectedInvoiceTenant as any).studentCount || 0} Students`
+                                                        : ""}
+                                                </span>
+                                            </div>
+                                            <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[8px] sm:text-[9px] font-bold text-indigo-700 shrink-0">
+                                                <Lock className="w-2.5 h-2.5" />
+                                                Locked
+                                            </span>
+                                        </div>
+                                    ) : (
+                                        <select
 
-                                        required
+                                            required
 
-                                        value={invoiceTenantId}
+                                            value={invoiceTenantId}
 
-                                        onChange={(e) => {
+                                            onChange={(e) => {
 
-                                            const val = e.target.value;
+                                                const val = e.target.value;
 
-                                            setInvoiceTenantId(val);
+                                                setInvoiceTenantId(val);
 
-                                            const matched = tenants.find((t: any) => (t._id || t.id || t.slug) === val);
+                                                const matched = tenants.find((t: any) => String(t._id || t.id || t.slug) === String(val));
 
-                                            if (matched) {
+                                                if (matched) {
 
-                                                setInvoiceTenantName(matched.name);
+                                                    setInvoiceTenantName(matched.name);
 
-                                                if (invoiceModalMode === "create") {
+                                                    const details = resolveTenantCollegeDetails(matched, billingLogs);
+                                                    setInvoiceCollegeAddress(details.address);
+                                                    setInvoiceCollegeEmail(details.email);
+                                                    setInvoiceCollegePhone(details.phone);
+                                                    setInvoiceCollegeCoordinator(details.contactName);
+                                                    setInvoiceCollegeCoordinatorPhone(details.contactPhone);
+                                                    setInvoiceCollegeGstin(details.gstin);
 
-                                                    setInvoiceStudentCount(String((matched as any).studentCount || 500));
+                                                    if (invoiceModalMode === "create") {
+
+                                                        const sc = Number((matched as any).studentCount);
+                                                        setInvoiceStudentCount(String(sc > 0 ? sc : 1));
+                                                        const pricing = resolveInvoiceTenantPricing(
+                                                            matched,
+                                                            paymentSettings,
+                                                            selectedInvoiceMonths
+                                                        );
+                                                        setInvoiceRatePerStudentMonth(String(pricing.ratePerStudentMonth));
+
+                                                    }
 
                                                 }
 
-                                            }
+                                            }}
 
-                                        }}
+                                            className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2.5 text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all cursor-pointer"
 
-                                        className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2.5 text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all cursor-pointer"
+                                        >
 
-                                    >
+                                            <option value="" disabled>-- Select Tenant --</option>
 
-                                        <option value="" disabled>-- Select Tenant --</option>
+                                            {tenants.map((t: any) => {
 
-                                        {tenants.map((t: any) => {
+                                                const tid = t._id || t.id || t.slug;
 
-                                            const tid = t._id || t.id || t.slug;
+                                                return (
 
-                                            return (
+                                                    <option key={tid} value={tid}>
 
-                                                <option key={tid} value={tid}>
+                                                        {t.name} ({t.slug}) — {(t as any).studentCount || 0} Students
 
-                                                    {t.name} ({t.slug}) — {(t as any).studentCount || 0} Students
+                                                    </option>
+
+                                                );
+
+                                            })}
+
+                                            {/* If editing an invoice whose tenantId is not in active tenants list, provide it as an option */}
+
+                                            {invoiceTenantId && !tenants.some((t: any) => (t._id || t.id || t.slug) === invoiceTenantId) && (
+
+                                                <option value={invoiceTenantId}>
+
+                                                    {invoiceTenantName || invoiceTenantId} (Current)
 
                                                 </option>
 
-                                            );
+                                            )}
 
-                                        })}
-
-                                        {/* If editing an invoice whose tenantId is not in active tenants list, provide it as an option */}
-
-                                        {invoiceTenantId && !tenants.some((t: any) => (t._id || t.id || t.slug) === invoiceTenantId) && (
-
-                                            <option value={invoiceTenantId}>
-
-                                                {invoiceTenantName || invoiceTenantId} (Current)
-
-                                            </option>
-
-                                        )}
-
-                                    </select>
+                                        </select>
+                                    )}
 
                                 </div>
 
@@ -307,19 +481,19 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                 {/* College Official Details for Invoice (Snapshot) */}
 
-                                <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-3">
+                                <div className="p-0 bg-transparent border-0 rounded-none sm:p-3.5 sm:bg-slate-50 sm:border sm:border-slate-200/80 sm:rounded-2xl space-y-2.5 sm:space-y-3">
 
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between gap-2">
 
-                                        <label className="text-[10px] font-black text-slate-700 uppercase tracking-widest flex items-center gap-1.5">
+                                        <label className="text-[10px] sm:text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
 
-                                            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                                            <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
 
-                                            <span>College Details on Invoice</span>
+                                            <span>College details on invoice</span>
 
                                         </label>
 
-                                        <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">Prints on Official PDF</span>
+                                        <span className="text-[8.5px] sm:text-[9px] font-semibold text-slate-400 shrink-0">Prints on official PDF</span>
 
                                     </div>
 
@@ -327,9 +501,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                         <div>
 
-                                            <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                            <label className="block text-[9px] sm:text-[10px] font-semibold text-slate-500 mb-0.5 sm:mb-1">
 
-                                                Campus Full Address
+                                                Campus full address
 
                                             </label>
 
@@ -337,13 +511,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 type="text"
 
-                                                placeholder="Oriental Campus, Raisen Road, Bhopal, MP - 462021"
+                                                placeholder="Enter campus full address"
 
                                                 value={invoiceCollegeAddress}
 
                                                 onChange={(e) => setInvoiceCollegeAddress(e.target.value)}
 
-                                                className="w-full border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
+                                                className="w-full border border-slate-200 rounded-xl px-2.5 sm:px-3 py-1.5 text-[10.5px] sm:text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
 
                                             />
 
@@ -353,9 +527,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             <div>
 
-                                                <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                                <label className="block text-[9px] sm:text-[10px] font-semibold text-slate-500 mb-0.5 sm:mb-1">
 
-                                                    Official Email
+                                                    Official email
 
                                                 </label>
 
@@ -363,13 +537,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                     type="email"
 
-                                                    placeholder="pankajdwivedi81@gmail.com"
+                                                    placeholder="official@college.edu"
 
                                                     value={invoiceCollegeEmail}
 
                                                     onChange={(e) => setInvoiceCollegeEmail(e.target.value)}
 
-                                                    className="w-full border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
+                                                    className="w-full border border-slate-200 rounded-xl px-2.5 sm:px-3 py-1.5 text-[10.5px] sm:text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
 
                                                 />
 
@@ -377,9 +551,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             <div>
 
-                                                <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                                <label className="block text-[9px] sm:text-[10px] font-semibold text-slate-500 mb-0.5 sm:mb-1">
 
-                                                    Official Phone / Landline
+                                                    Official phone / landline
 
                                                 </label>
 
@@ -387,13 +561,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                     type="text"
 
-                                                    placeholder="+91 9981414729 / 0755-2529015"
+                                                    placeholder="+91 XXXXXXXXXX / Landline"
 
                                                     value={invoiceCollegePhone}
 
                                                     onChange={(e) => setInvoiceCollegePhone(e.target.value)}
 
-                                                    className="w-full border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
+                                                    className="w-full border border-slate-200 rounded-xl px-2.5 sm:px-3 py-1.5 text-[10.5px] sm:text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
 
                                                 />
 
@@ -401,13 +575,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                         </div>
 
-                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <div className="grid grid-cols-2 gap-2">
 
                                             <div>
 
-                                                <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                                <label className="block text-[9px] sm:text-[10px] font-semibold text-slate-500 mb-0.5 sm:mb-1">
 
-                                                    Coordinator Name
+                                                    Coordinator name
 
                                                 </label>
 
@@ -415,13 +589,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                     type="text"
 
-                                                    placeholder="Dr Pankaj Dwivedi"
+                                                    placeholder="Coordinator full name"
 
                                                     value={invoiceCollegeCoordinator}
 
                                                     onChange={(e) => setInvoiceCollegeCoordinator(e.target.value)}
 
-                                                    className="w-full border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
+                                                    className="w-full border border-slate-200 rounded-xl px-2.5 sm:px-3 py-1.5 text-[10.5px] sm:text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
 
                                                 />
 
@@ -429,9 +603,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             <div>
 
-                                                <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                                <label className="block text-[9px] sm:text-[10px] font-semibold text-slate-500 mb-0.5 sm:mb-1">
 
-                                                    Coordinator Phone
+                                                    Coordinator phone
 
                                                 </label>
 
@@ -439,37 +613,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                     type="text"
 
-                                                    placeholder="7974704918"
+                                                    placeholder="+91 XXXXXXXXXX"
 
                                                     value={invoiceCollegeCoordinatorPhone}
 
                                                     onChange={(e) => setInvoiceCollegeCoordinatorPhone(e.target.value)}
 
-                                                    className="w-full border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
-
-                                                />
-
-                                            </div>
-
-                                            <div>
-
-                                                <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-
-                                                    GSTIN (Optional)
-
-                                                </label>
-
-                                                <input
-
-                                                    type="text"
-
-                                                    placeholder="23AAAAA0000A1Z5"
-
-                                                    value={invoiceCollegeGstin}
-
-                                                    onChange={(e) => setInvoiceCollegeGstin(e.target.value)}
-
-                                                    className="w-full border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-mono font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all uppercase"
+                                                    className="w-full border border-slate-200 rounded-xl px-2.5 sm:px-3 py-1.5 text-[10.5px] sm:text-xs font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none transition-all"
 
                                                 />
 
@@ -483,15 +633,39 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
 
 
-                                {/* Student Count & Rate per Student Month */}
+                                {/* GSTIN & Student Count */}
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div className="grid grid-cols-2 gap-2 sm:gap-3.5">
 
                                     <div>
 
-                                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                        <label className="block text-[9px] sm:text-[10px] font-bold text-gray-500 mb-1">
 
-                                            Student Count (Snapshot) *
+                                            GSTIN (optional)
+
+                                        </label>
+
+                                        <input
+
+                                            type="text"
+
+                                            placeholder="Optional GSTIN"
+
+                                            value={invoiceCollegeGstin}
+
+                                            onChange={(e) => setInvoiceCollegeGstin(e.target.value)}
+
+                                            className="w-full border-2 border-gray-100 rounded-xl px-2.5 sm:px-3.5 py-2 text-[10.5px] sm:text-xs font-mono font-bold text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all uppercase placeholder:normal-case placeholder:font-sans"
+
+                                        />
+
+                                    </div>
+
+                                    <div>
+
+                                        <label className="block text-[9px] sm:text-[10px] font-bold text-gray-500 mb-1">
+
+                                            Student count (snapshot) *
 
                                         </label>
 
@@ -509,25 +683,49 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             onChange={(e) => setInvoiceStudentCount(e.target.value)}
 
-                                            className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2 text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all"
+                                            className="w-full border-2 border-gray-100 rounded-xl px-2.5 sm:px-3.5 py-2 text-[10.5px] sm:text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all"
 
                                         />
 
-                                        <p className="text-[9px] text-gray-400 mt-1">Locks student count in this invoice permanently</p>
+                                        <p className="text-[8px] sm:text-[9px] text-gray-400 mt-0.5 leading-tight">Locks count in this invoice</p>
 
                                     </div>
 
+                                </div>
+
+
+
+                                {/* Rate per Student Month & Subscription Period */}
+
+                                <div className="grid grid-cols-2 gap-2 sm:gap-3.5">
+
                                     <div>
 
-                                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                        <div className="flex items-center justify-between gap-1 mb-1">
 
-                                            Rate / Student / Month (₹) *
+                                            <label className="block text-[9px] sm:text-[10px] font-bold text-gray-500 truncate">
 
-                                        </label>
+                                                <span className="sm:hidden">Rate / mo (₹) *</span>
+
+                                                <span className="hidden sm:inline">Rate / student / month (₹) *</span>
+
+                                            </label>
+
+                                            <span
+                                                className={`text-[7.5px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded border leading-none shrink-0 whitespace-nowrap ${
+                                                    activeInvoicePricing.hasCustomRate
+                                                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                        : "bg-slate-50 text-slate-500 border-slate-200"
+                                                }`}
+                                            >
+                                                {activeInvoicePricing.hasCustomRate ? "Custom rate" : "Global rate"}
+                                            </span>
+
+                                        </div>
 
                                         <div className="relative">
 
-                                            <span className="absolute left-3.5 top-2 text-xs font-black text-gray-400">₹</span>
+                                            <span className="absolute left-2.5 sm:left-3.5 top-2 text-xs font-black text-gray-400">₹</span>
 
                                             <input
 
@@ -537,13 +735,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 required
 
-                                                placeholder="30"
+                                                placeholder={String(activeInvoicePricing.ratePerStudentMonth)}
 
                                                 value={invoiceRatePerStudentMonth}
 
                                                 onChange={(e) => setInvoiceRatePerStudentMonth(e.target.value)}
 
-                                                className="w-full border-2 border-gray-100 rounded-xl pl-8 pr-4 py-2 text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all"
+                                                className="w-full border-2 border-gray-100 rounded-xl pl-6 sm:pl-8 pr-2.5 sm:pr-4 py-2 text-[10.5px] sm:text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all"
 
                                             />
 
@@ -551,19 +749,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                     </div>
 
-                                </div>
-
-
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-
                                     {/* Billing Period */}
 
                                     <div>
 
-                                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                        <label className="block text-[9px] sm:text-[10px] font-bold text-gray-500 mb-1">
 
-                                            Subscription Period *
+                                            Subscription period *
 
                                         </label>
 
@@ -573,7 +765,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             onChange={(e) => setInvoiceBillingPeriod(e.target.value)}
 
-                                            className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2 text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all cursor-pointer"
+                                            className="w-full border-2 border-gray-100 rounded-xl px-2.5 sm:px-3.5 py-2 text-[10.5px] sm:text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all cursor-pointer"
 
                                         >
 
@@ -593,17 +785,21 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                     </div>
 
+                                </div>
 
 
-                                    {/* Date */}
 
-                                    <div>
+                                {/* Merged Payment Date & Time */}
 
-                                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                <div>
 
-                                            Payment Date *
+                                    <label className="block text-[9.5px] sm:text-[11px] font-bold text-gray-500 mb-1">
 
-                                        </label>
+                                        Payment date &amp; time *
+
+                                    </label>
+
+                                    <div className="flex items-center w-full border-2 border-gray-100 rounded-xl bg-white focus-within:border-indigo-500 transition-all overflow-hidden">
 
                                         <input
 
@@ -615,7 +811,25 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             onChange={(e) => setInvoiceDate(e.target.value)}
 
-                                            className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2 text-xs font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all"
+                                            aria-label="Payment date"
+
+                                            className="flex-1 min-w-0 px-2.5 sm:px-3 py-2 text-[10.5px] sm:text-xs font-black text-gray-900 bg-transparent outline-none"
+
+                                        />
+
+                                        <div className="h-5 w-px bg-gray-200 shrink-0" />
+
+                                        <input
+
+                                            type="time"
+
+                                            value={invoiceTime}
+
+                                            onChange={(e) => setInvoiceTime?.(e.target.value)}
+
+                                            aria-label="Select time"
+
+                                            className="w-[100px] sm:w-[125px] shrink-0 px-2 sm:px-3 py-2 text-[10.5px] sm:text-xs font-black text-gray-900 bg-transparent outline-none cursor-pointer"
 
                                         />
 
@@ -631,35 +845,14 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                     const count = Number(invoiceStudentCount) || 0;
 
-                                     const rate = Number(invoiceRatePerStudentMonth) || (paymentSettings.pricePerStudentPerMonth || 30);
+                                    const rate = Number(invoiceRatePerStudentMonth) || activeInvoicePricing.ratePerStudentMonth;
 
-                                    const months = invoiceBillingPeriod.includes("1 Month") ? 1 :
-
-                                        invoiceBillingPeriod.includes("3") ? 3 :
-
-                                        invoiceBillingPeriod.includes("6") ? 6 :
-
-                                        invoiceBillingPeriod.includes("2 Year") ? 24 :
-
-                                        invoiceBillingPeriod.includes("3 Year") ? 36 : 12;
+                                    const months = selectedInvoiceMonths;
 
                                     const gross = count * rate * months;
 
-                                     // 1-to-1 Mapping to Global Subscription Plan Discount Controls (%)
-
-                                     const stdDiscPct = months === 1 
-
-                                         ? (paymentSettings.discount1Month !== undefined ? Number(paymentSettings.discount1Month) : 0)
-
-                                         : months === 3 
-
-                                         ? (paymentSettings.discount3Month !== undefined ? Number(paymentSettings.discount3Month) : 15)
-
-                                         : months === 6 
-
-                                         ? (paymentSettings.discount6Month !== undefined ? Number(paymentSettings.discount6Month) : 25)
-
-                                         : (paymentSettings.discount12Month !== undefined ? Number(paymentSettings.discount12Month) : 30);
+                                    // Use tenant-specific custom discount when enabled, otherwise global setting
+                                    const stdDiscPct = activeInvoicePricing.discountPercent;
 
                                     const stdDiscAmount = Math.round(gross * (stdDiscPct / 100));
 
@@ -673,13 +866,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                     return (
 
-                                        <div className="bg-indigo-50/70 border border-indigo-200/80 p-3.5 rounded-2xl text-[10px] space-y-2 font-sans">
+                                        <div className="p-0 bg-transparent border-0 rounded-none sm:bg-indigo-50/70 sm:border sm:border-indigo-200/80 sm:p-3.5 sm:rounded-2xl text-[9.5px] sm:text-[10px] space-y-2 font-sans">
 
-                                            <div className="flex items-center justify-between text-indigo-900 font-black uppercase tracking-wider text-[9px]">
+                                            <div className="flex items-center justify-between text-indigo-900 font-bold text-[10px]">
 
-                                                <span>📊 Live Plan Calculation</span>
+                                                <span>📊 Live plan calculation</span>
 
-                                                <span className="text-indigo-600 font-bold">{count} Students × ₹{rate} × {months} mo</span>
+                                                <span className="text-indigo-600 font-bold">{count} students × ₹{rate} × {months} mo</span>
 
                                             </div>
 
@@ -687,7 +880,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 <div className="bg-white p-2 rounded-xl border border-indigo-100">
 
-                                                    <span className="text-[8px] text-slate-400 font-bold block uppercase">Gross Subtotal</span>
+                                                    <span className="text-[9px] text-slate-400 font-bold block">Gross subtotal</span>
 
                                                     <span className="font-black text-slate-900">₹{gross.toLocaleString("en-IN")}</span>
 
@@ -695,7 +888,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 <div className="bg-white p-2 rounded-xl border border-indigo-100">
 
-                                                    <span className="text-[8px] text-pink-600 font-bold block uppercase">Plan Disc ({stdDiscPct}%)</span>
+                                                    <span className="text-[9px] text-pink-600 font-bold block">{activeInvoicePricing.hasCustomDiscount ? `Custom disc (${stdDiscPct}%)` : `Plan disc (${stdDiscPct}%)`}</span>
 
                                                     <span className="font-black text-pink-600">-₹{stdDiscAmount.toLocaleString("en-IN")}</span>
 
@@ -703,7 +896,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 <div className="bg-white p-2 rounded-xl border border-indigo-100">
 
-                                                    <span className="text-[8px] text-purple-600 font-bold block uppercase">Extra Concession</span>
+                                                    <span className="text-[9px] text-purple-600 font-bold block">Extra concession</span>
 
                                                     <span className="font-black text-purple-600">-₹{extraAmount.toLocaleString("en-IN")}</span>
 
@@ -711,7 +904,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 <div className="bg-white p-2 rounded-xl border border-indigo-100">
 
-                                                    <span className="text-[8px] text-emerald-600 font-bold block uppercase">Net Total</span>
+                                                    <span className="text-[9px] text-emerald-600 font-bold block">Net total</span>
 
                                                     <span className="font-black text-emerald-700">₹{netCalculated.toLocaleString("en-IN")}</span>
 
@@ -727,11 +920,11 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                     onClick={() => setInvoiceAmount(String(netCalculated))}
 
-                                                    className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all shadow-xs cursor-pointer active:scale-95"
+                                                    className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-bold transition-all shadow-xs cursor-pointer active:scale-95"
 
                                                 >
 
-                                                    ⚡ Apply Calculated Net Amount (₹{netCalculated.toLocaleString("en-IN")})
+                                                    ⚡ Apply calculated net amount (₹{netCalculated.toLocaleString("en-IN")})
 
                                                 </button>
 
@@ -751,9 +944,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                     <div>
 
-                                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                        <label className="block text-[11px] font-bold text-gray-500 mb-1.5">
 
-                                            Final Total Amount (₹) *
+                                            Final total amount (₹) *
 
                                         </label>
 
@@ -771,7 +964,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 required
 
-                                                placeholder="e.g. 23130"
+                                                placeholder="0"
 
                                                 value={invoiceAmount}
 
@@ -793,9 +986,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                         <div className="flex items-center justify-between mb-1.5">
 
-                                            <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest">
+                                            <label className="text-[11px] font-bold text-gray-500">
 
-                                                Extra Discount ({invoiceExtraDiscountType === "amount" ? "Direct ₹" : "% Wise"})
+                                                Extra discount ({invoiceExtraDiscountType === "amount" ? "Direct ₹" : "% wise"})
 
                                             </label>
 
@@ -807,7 +1000,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                     onClick={() => setInvoiceExtraDiscountType("amount")}
 
-                                                    className={`px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                                                    className={`px-2 py-0.5 rounded text-[9px] font-bold transition-all cursor-pointer whitespace-nowrap ${
 
                                                         invoiceExtraDiscountType === "amount"
 
@@ -829,7 +1022,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                     onClick={() => setInvoiceExtraDiscountType("percent")}
 
-                                                    className={`px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                                                    className={`px-2 py-0.5 rounded text-[9px] font-bold transition-all cursor-pointer whitespace-nowrap ${
 
                                                         invoiceExtraDiscountType === "percent"
 
@@ -841,7 +1034,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 >
 
-                                                    % Wise
+                                                    % wise
 
                                                 </button>
 
@@ -865,7 +1058,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                         step="1"
 
-                                                        placeholder="e.g. 11526"
+                                                        placeholder="0"
 
                                                         value={invoiceExtraDiscountValue}
 
@@ -921,9 +1114,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                     <div>
 
-                                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                        <label className="block text-[11px] font-bold text-gray-500 mb-1.5">
 
-                                            UTR / Transaction Ref ID
+                                            UTR / transaction ref ID
 
                                         </label>
 
@@ -937,7 +1130,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             onChange={(e) => setInvoiceUtr(e.target.value)}
 
-                                            className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2 text-xs font-mono font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all uppercase"
+                                            className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2 text-xs font-mono font-black text-gray-900 bg-white focus:border-indigo-500 outline-none transition-all uppercase placeholder:normal-case placeholder:font-sans"
 
                                         />
 
@@ -949,9 +1142,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                     <div>
 
-                                        <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                        <label className="block text-[11px] font-bold text-gray-500 mb-1.5">
 
-                                            Billing Classification
+                                            Billing classification
 
                                         </label>
 
@@ -983,9 +1176,9 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                 <div>
 
-                                    <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+                                    <label className="block text-[11px] font-bold text-gray-500 mb-1.5">
 
-                                        Payment Method / Source
+                                        Payment method / source
 
                                     </label>
 
@@ -1017,13 +1210,13 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                 {/* Payment Proof Screenshot Upload (Cloudflare R2) */}
 
-                                <div className="p-3.5 bg-slate-50 border border-slate-200/70 rounded-2xl space-y-2">
+                                <div className="p-0 bg-transparent border-0 rounded-none sm:p-3.5 sm:bg-slate-50 sm:border sm:border-slate-200/70 sm:rounded-2xl space-y-2">
 
-                                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center justify-between">
+                                    <label className="text-[9.5px] sm:text-[11px] font-bold text-slate-600 flex items-center justify-between gap-2">
 
-                                        <span>📥 Payment Proof Screenshot (Cloudflare R2 CDN)</span>
+                                        <span className="truncate">📥 Payment proof screenshot (Cloudflare R2 CDN)</span>
 
-                                        <span className="text-[8px] text-emerald-600 font-bold">100% Permanent</span>
+                                        <span className="text-[8px] sm:text-[9px] text-emerald-600 font-bold shrink-0 whitespace-nowrap">100% permanent</span>
 
                                     </label>
 
@@ -1057,7 +1250,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                                 }}
 
-                                                className="w-full border border-slate-200 rounded-xl px-2.5 py-1 text-xs bg-white file:mr-3 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[9px] file:uppercase file:font-black file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
+                                                className="w-full border border-slate-200 rounded-xl px-2.5 py-1 text-xs bg-white file:mr-3 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
 
                                             />
 
@@ -1135,7 +1328,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                 onClick={() => setInvoiceModalOpen(false)}
 
-                                className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-black text-[10px] uppercase tracking-wider hover:bg-gray-100 transition-all cursor-pointer"
+                                className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-bold text-xs hover:bg-gray-100 transition-all cursor-pointer"
 
                             >
 
@@ -1151,7 +1344,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                 disabled={isSavingInvoice}
 
-                                className="px-6 py-2.5 rounded-xl bg-indigo-600 text-white font-black text-[10px] uppercase tracking-wider hover:bg-indigo-700 active:scale-95 transition-all shadow-md shadow-indigo-500/20 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                                className="px-6 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs hover:bg-indigo-700 active:scale-95 transition-all shadow-md shadow-indigo-500/20 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
 
                             >
 
@@ -1171,7 +1364,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                         <Plus className="w-3.5 h-3.5" />
 
-                                        Generate Invoice
+                                        Generate invoice
 
                                     </>
 
@@ -1181,7 +1374,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                         <Edit3 className="w-3.5 h-3.5" />
 
-                                        Save Changes
+                                        Save changes
 
                                     </>
 
@@ -1527,13 +1720,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                                             setSelectedSubscriptionTenant(null);
 
-                                            setInvoiceTenantId(tenantToInvoice._id || tenantToInvoice.id || "");
-
-                                            setInvoiceTenantName(tenantToInvoice.name || "");
-
-                                            setInvoiceCollegeEmail(tenantToInvoice.adminEmail || "");
-
-                                            handleOpenCreateInvoiceModal();
+                                            handleOpenCreateInvoiceModal(tenantToInvoice);
 
                                         }}
 

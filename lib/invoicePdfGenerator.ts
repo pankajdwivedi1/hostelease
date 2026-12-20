@@ -15,9 +15,13 @@ export interface CollegeInvoiceDetails {
   contactName?: string;
   contactPhone?: string;
   gstin?: string;
+  campusCode?: string;
+  tenantSlug?: string;
+  sequence?: number;
 }
 
 import { formatDateDDMMYYYY } from "./dateFormat";
+import { formatInvoiceNumber } from "./invoiceNumber";
 
 export function generateOfficialInvoicePDF(
   tx: any,
@@ -36,13 +40,24 @@ export function generateOfficialInvoicePDF(
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-    hour12: true
+    hour12: true,
+    timeZone: "Asia/Kolkata"
   });
   const fullDateTimeStr = `${formattedDate} • ${formattedTime} IST`;
-  const invoiceNo = (tx.id || "tx_invoice")
-    .replace("tx_", "INV-")
-    .replace("dir_", "INV-DIR-")
-    .toUpperCase();
+  const invoiceNo =
+    tx.invoiceNumber ||
+    (fallbackCollegeInfo?.campusCode
+      ? formatInvoiceNumber({
+          campusCode: fallbackCollegeInfo.campusCode,
+          tenantSlug: fallbackCollegeInfo.tenantSlug || tx.tenantSlug,
+          tenantName: tx.collegeDetails?.name || tx.tenantName || fallbackCollegeInfo.name,
+          date: paymentDateObj,
+          sequence: fallbackCollegeInfo.sequence,
+        })
+      : (tx.id || "tx_invoice")
+          .replace("tx_", "INV-")
+          .replace("dir_", "INV-DIR-")
+          .toUpperCase());
 
   // ⚡ 1. Strictly use immutable snapshot saved on Cloudflare R2
   const studentCount = Number(tx.studentCount) > 0 ? Number(tx.studentCount) : 500;
@@ -110,7 +125,7 @@ export function generateOfficialInvoicePDF(
   // Client Details resolution without hardcoded third-party campus defaults
   const clientName = tx.collegeDetails?.name || tx.tenantName || fallbackCollegeInfo?.name || "Campus Administration";
   const clientAddress = tx.collegeDetails?.address || fallbackCollegeInfo?.address || "";
-  const clientEmail = tx.collegeDetails?.email || fallbackCollegeInfo?.email || "";
+  const clientEmail = fallbackCollegeInfo?.email || tx.collegeDetails?.email || "";
   const clientPhone = tx.collegeDetails?.phone || fallbackCollegeInfo?.phone || "";
   const clientCoordinator = tx.collegeDetails?.contactName || fallbackCollegeInfo?.contactName || "";
   const clientCoordinatorPhone = tx.collegeDetails?.contactPhone || fallbackCollegeInfo?.contactPhone || "";

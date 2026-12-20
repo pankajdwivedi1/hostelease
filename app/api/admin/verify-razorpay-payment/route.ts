@@ -11,6 +11,7 @@ import {
 } from "@/lib/billingR2Storage";
 import { calculateSubscriptionPlanAmount, resolveTenantPaymentConfig } from "@/lib/subscriptionPricing";
 import { clearSubscriptionStatusCache } from "@/lib/tenant";
+import { formatInvoiceNumber, getNextTenantInvoiceSequence } from "@/lib/invoiceNumber";
 
 export async function POST(request: NextRequest) {
     try {
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
         // 1. Extend Tenant Subscription in Railway PostgreSQL (Prisma)
         const tenant = await prisma.tenant.findUnique({
             where: { id: tenantId },
-            select: { subscriptionEndDate: true }
+            select: { subscriptionEndDate: true, campusCode: true, slug: true }
         });
 
         const currentEndDate = tenant?.subscriptionEndDate ? new Date(tenant.subscriptionEndDate) : new Date();
@@ -134,13 +135,15 @@ export async function POST(request: NextRequest) {
         const invoiceId = `tx_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
         const billingPeriod = durationMonths === 1 ? "1 Month" : durationMonths === 3 ? "3 Months" : durationMonths === 6 ? "6 Months" : durationMonths === 24 ? "2 Years" : "1 Year";
 
-        const newInvoiceRecord = {
+        const invoiceDateIso = new Date().toISOString();
+        const newInvoiceRecord: any = {
             id: invoiceId,
             tenantId,
+            tenantSlug: tenant?.slug || "",
             tenantName,
             amount: finalPaid,
             utr: razorpay_payment_id,
-            date: new Date().toISOString(),
+            date: invoiceDateIso,
             billingType: "Verified Payment",
             paymentSource: "Online Payment Gateway (Razorpay)",
             billingPeriod: billingPeriod,
@@ -176,6 +179,19 @@ export async function POST(request: NextRequest) {
                 }
             }
         } catch (e) {}
+
+        const invoiceSequence = getNextTenantInvoiceSequence(
+            currentLogs,
+            { tenantId, tenantSlug: tenant?.slug, tenantName },
+            invoiceDateIso
+        );
+        newInvoiceRecord.invoiceNumber = formatInvoiceNumber({
+            campusCode: tenant?.campusCode,
+            tenantSlug: tenant?.slug,
+            tenantName,
+            date: invoiceDateIso,
+            sequence: invoiceSequence,
+        });
 
         const updatedLogs = [newInvoiceRecord, ...currentLogs];
 

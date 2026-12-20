@@ -84,17 +84,23 @@ import {
 
     Laptop,
 
-    Wrench
+    Wrench,
+
+    Search
 
 } from "lucide-react";
 
 import SuperAdminBillingAndAuditViews from "./SuperAdminBillingAndAuditViews";
 import SuperAdminTenantModals from "./SuperAdminTenantModals";
 import SuperAdminSettingsModals from "./SuperAdminSettingsModals";
-import SuperAdminInvoiceAndHistoryModals from "./SuperAdminInvoiceAndHistoryModals";
+import SuperAdminInvoiceAndHistoryModals, {
+    resolveInvoiceTenantPricing,
+    resolveTenantCollegeDetails,
+} from "./SuperAdminInvoiceAndHistoryModals";
 import BossFaceModal from "./BossFaceModal";
 
 import { generateOfficialInvoicePDF } from "@/lib/invoicePdfGenerator";
+import { getExistingInvoiceSequence } from "@/lib/invoiceNumber";
 
 import { formatToDDMMYYYY, formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from "@/lib/dateFormat";
 
@@ -152,6 +158,14 @@ interface Tenant {
 
     contactPhone?: string;
 
+    officialEmail?: string | null;
+
+    address?: string | null;
+
+    phone?: string | null;
+
+    gstin?: string | null;
+
     isDeleted?: boolean;
 
     healthScore?: number;
@@ -182,6 +196,10 @@ interface Tenant {
 
 export default function SuperAdminDashboard() {
     const [tenants, setTenants] = useState<Tenant[]>([]);
+
+    const [campusSearchQuery, setCampusSearchQuery] = useState<string>("");
+
+    const [isSavingTenant, setIsSavingTenant] = useState<boolean>(false);
 
     const [viewMode, setViewMode] = useState<"active" | "recycle" | "audit" | "billing" | "expired">("active");
 
@@ -755,6 +773,8 @@ export default function SuperAdminDashboard() {
 
     const [invoiceTenantName, setInvoiceTenantName] = useState<string>("");
 
+    const [invoiceTenantLocked, setInvoiceTenantLocked] = useState<boolean>(false);
+
     const [invoiceStudentCount, setInvoiceStudentCount] = useState<string>("500");
 
     const [invoiceRatePerStudentMonth, setInvoiceRatePerStudentMonth] = useState<string>("30");
@@ -764,6 +784,8 @@ export default function SuperAdminDashboard() {
     const [invoiceUtr, setInvoiceUtr] = useState<string>("");
 
     const [invoiceDate, setInvoiceDate] = useState<string>("");
+
+    const [invoiceTime, setInvoiceTime] = useState<string>("");
 
     const [invoiceBillingType, setInvoiceBillingType] = useState<"Verified Payment" | "Complimentary" | "Deferred Billing (On Credit)">("Verified Payment");
 
@@ -837,37 +859,48 @@ export default function SuperAdminDashboard() {
 
 
 
-    const handleOpenCreateInvoiceModal = () => {
+    const handleOpenCreateInvoiceModal = (targetTenant?: Tenant) => {
 
         setInvoiceModalMode("create");
 
         setSelectedInvoiceId(null);
 
-        if (tenants.length > 0) {
+        const validTargetTenant =
+            targetTenant && ((targetTenant as any)._id || (targetTenant as any).id || targetTenant.slug)
+                ? targetTenant
+                : null;
+        setInvoiceTenantLocked(Boolean(validTargetTenant));
 
-            const firstT = tenants[0];
+        const selectedT = validTargetTenant || (tenants.length > 0 ? tenants[0] : null);
+        const defaultBillingPeriod = "1 Year";
+        const defaultMonths = 12;
 
-            const tid = (firstT as any)._id || (firstT as any).id || firstT.slug;
+        if (selectedT) {
 
-            const isOgi = firstT.name.toLowerCase().includes("oriental") || firstT.slug.includes("ogi");
+            const tid = (selectedT as any)._id || (selectedT as any).id || selectedT.slug;
+            const details = resolveTenantCollegeDetails(selectedT, billingLogs);
+            const pricing = resolveInvoiceTenantPricing(selectedT, paymentSettings, defaultMonths);
+            const sc = Number((selectedT as any).studentCount);
 
             setInvoiceTenantId(tid);
 
-            setInvoiceTenantName(firstT.name);
+            setInvoiceTenantName(selectedT.name);
 
-            setInvoiceStudentCount(String((firstT as any).studentCount || 500));
+            setInvoiceStudentCount(String(sc > 0 ? sc : 1));
 
-            setInvoiceCollegeAddress((firstT as any).address || (isOgi ? "Oriental Campus, Raisen Road, Bhopal, MP - 462021" : ""));
+            setInvoiceCollegeAddress(details.address);
 
-            setInvoiceCollegeEmail(firstT.adminEmail || (firstT as any).email || (isOgi ? "pankajdwivedi81@gmail.com" : ""));
+            setInvoiceCollegeEmail(details.email);
 
-            setInvoiceCollegePhone((firstT as any).phone || (isOgi ? "+91 9981414729 / 0755-2529015" : ""));
+            setInvoiceCollegePhone(details.phone);
 
-            setInvoiceCollegeCoordinator((firstT as any).contactName || (isOgi ? "Dr Pankaj Dwivedi" : ""));
+            setInvoiceCollegeCoordinator(details.contactName);
 
-            setInvoiceCollegeCoordinatorPhone((firstT as any).contactPhone || (isOgi ? "7974704918" : ""));
+            setInvoiceCollegeCoordinatorPhone(details.contactPhone);
 
-            setInvoiceCollegeGstin((firstT as any).gstin || "");
+            setInvoiceCollegeGstin(details.gstin);
+
+            setInvoiceRatePerStudentMonth(String(pricing.ratePerStudentMonth));
 
         } else {
 
@@ -889,11 +922,11 @@ export default function SuperAdminDashboard() {
 
             setInvoiceCollegeGstin("");
 
+            setInvoiceRatePerStudentMonth(String(paymentSettings.pricePerStudentPerMonth || 30));
+
         }
 
-        setInvoiceRatePerStudentMonth(String(paymentSettings.pricePerStudentPerMonth || 30));
-
-        setInvoiceBillingPeriod("1 Year");
+        setInvoiceBillingPeriod(defaultBillingPeriod);
 
         setInvoiceAmount("");
 
@@ -903,7 +936,16 @@ export default function SuperAdminDashboard() {
 
         setInvoiceUtr("");
 
-        setInvoiceDate(new Date().toISOString().split("T")[0]);
+        const now = new Date();
+        setInvoiceDate(now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+        setInvoiceTime(
+            now.toLocaleTimeString("en-GB", {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+                timeZone: "Asia/Kolkata",
+            })
+        );
 
         setInvoiceBillingType("Verified Payment");
 
@@ -924,6 +966,8 @@ export default function SuperAdminDashboard() {
         setInvoiceModalMode("edit");
 
         setSelectedInvoiceId(log.id);
+
+        setInvoiceTenantLocked(true);
 
         setInvoiceTenantId(log.tenantId || "");
 
@@ -959,7 +1003,17 @@ export default function SuperAdminDashboard() {
 
         setInvoiceUtr(log.utr || "");
 
-        setInvoiceDate(log.date ? new Date(log.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0]);
+        const editDateObj = log.date ? new Date(log.date) : new Date();
+        const safeEditDate = isNaN(editDateObj.getTime()) ? new Date() : editDateObj;
+        setInvoiceDate(safeEditDate.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+        setInvoiceTime(
+            safeEditDate.toLocaleTimeString("en-GB", {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+                timeZone: "Asia/Kolkata",
+            })
+        );
 
         setInvoiceBillingType(log.billingType || "Verified Payment");
 
@@ -971,19 +1025,24 @@ export default function SuperAdminDashboard() {
 
 
 
+        const matchedTenant =
+            tenants.find((t: any) => String(t._id || t.id || t.slug) === String(log.tenantId || "")) ||
+            tenants.find((t: any) => t.name && log.tenantName && t.name.toLowerCase().trim() === String(log.tenantName).toLowerCase().trim()) ||
+            null;
+
         const isOgi = String(log.tenantName || "").toLowerCase().includes("oriental") || log.id === "tx_seed_ogi";
 
-        setInvoiceCollegeAddress(log.collegeDetails?.address || (isOgi ? "Oriental Campus, Raisen Road, Bhopal, MP - 462021" : ""));
+        setInvoiceCollegeAddress(matchedTenant?.address || log.collegeDetails?.address || (isOgi ? "Oriental Campus, Raisen Road, Bhopal, MP - 462021" : ""));
 
-        setInvoiceCollegeEmail(log.collegeDetails?.email || (isOgi ? "pankajdwivedi81@gmail.com" : ""));
+        setInvoiceCollegeEmail(matchedTenant?.officialEmail || log.collegeDetails?.email || matchedTenant?.adminEmail || "");
 
-        setInvoiceCollegePhone(log.collegeDetails?.phone || (isOgi ? "+91 9981414729 / 0755-2529015" : ""));
+        setInvoiceCollegePhone(matchedTenant?.phone || log.collegeDetails?.phone || (isOgi ? "+91 9981414729 / 0755-2529015" : ""));
 
-        setInvoiceCollegeCoordinator(log.collegeDetails?.contactName || "Dr Pankaj Dwivedi");
+        setInvoiceCollegeCoordinator(matchedTenant?.contactName || log.collegeDetails?.contactName || (isOgi ? "Dr Pankaj Dwivedi" : ""));
 
-        setInvoiceCollegeCoordinatorPhone(log.collegeDetails?.contactPhone || "7974704918");
+        setInvoiceCollegeCoordinatorPhone(matchedTenant?.contactPhone || log.collegeDetails?.contactPhone || (isOgi ? "7974704918" : ""));
 
-        setInvoiceCollegeGstin(log.collegeDetails?.gstin || "");
+        setInvoiceCollegeGstin(matchedTenant?.gstin || log.collegeDetails?.gstin || "");
 
         setInvoiceModalOpen(true);
 
@@ -1071,29 +1130,21 @@ export default function SuperAdminDashboard() {
 
 
 
+            const matchedTenant =
+                tenants.find((t: any) => String(t._id || t.id || t.slug) === String(invoiceTenantId)) ||
+                tenants.find((t: any) => t.name && invoiceTenantName && t.name.toLowerCase().trim() === invoiceTenantName.toLowerCase().trim()) ||
+                null;
+
+            const tenantPricing = resolveInvoiceTenantPricing(matchedTenant, paymentSettings, months);
+
             const studentCount = Number(invoiceStudentCount) || 500;
 
-            const ratePerStudentMonth = Number(invoiceRatePerStudentMonth) || (paymentSettings.pricePerStudentPerMonth || 30);
+            const ratePerStudentMonth = Number(invoiceRatePerStudentMonth) || tenantPricing.ratePerStudentMonth;
 
             const grossBase = studentCount * ratePerStudentMonth * months;
 
-
-
-            // 1-to-1 Mapping to Global Subscription Plan Discount Controls (%)
-
-            const stdDiscPct = months === 1 
-
-                ? (paymentSettings.discount1Month !== undefined ? Number(paymentSettings.discount1Month) : 0)
-
-                : months === 3 
-
-                ? (paymentSettings.discount3Month !== undefined ? Number(paymentSettings.discount3Month) : 15)
-
-                : months === 6 
-
-                ? (paymentSettings.discount6Month !== undefined ? Number(paymentSettings.discount6Month) : 25)
-
-                : (paymentSettings.discount12Month !== undefined ? Number(paymentSettings.discount12Month) : 30);
+            // Use tenant-specific custom discount when enabled, otherwise global setting
+            const stdDiscPct = tenantPricing.discountPercent;
 
 
 
@@ -1155,7 +1206,24 @@ export default function SuperAdminDashboard() {
 
                 utr: invoiceUtr,
 
-                date: invoiceDate ? new Date(invoiceDate).toISOString() : new Date().toISOString(),
+                date: (() => {
+                    if (!invoiceDate) return new Date().toISOString();
+                    const timePart = invoiceTime && /^\d{2}:\d{2}/.test(invoiceTime)
+                        ? invoiceTime.slice(0, 5)
+                        : new Date().toLocaleTimeString("en-GB", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              hour12: false,
+                              timeZone: "Asia/Kolkata",
+                          });
+                    const secPart = new Date().toLocaleTimeString("en-GB", {
+                        second: "2-digit",
+                        hour12: false,
+                        timeZone: "Asia/Kolkata",
+                    });
+                    const parsed = new Date(`${invoiceDate}T${timePart}:${secPart}+05:30`);
+                    return isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+                })(),
 
                 billingType: invoiceBillingType,
 
@@ -1227,7 +1295,28 @@ export default function SuperAdminDashboard() {
 
     const handleViewInvoicePDF = (log: any) => {
 
-        generateOfficialInvoicePDF(log, log.collegeDetails);
+        const matchedTenant =
+            tenants.find((t: any) => String(t._id || t.id || t.slug) === String(log.tenantId || "")) ||
+            tenants.find((t: any) => t.name && log.tenantName && t.name.toLowerCase().trim() === String(log.tenantName).toLowerCase().trim()) ||
+            null;
+
+        const mergedCollegeDetails = {
+            ...(log.collegeDetails || {}),
+            ...(matchedTenant?.officialEmail ? { email: matchedTenant.officialEmail } : {}),
+            ...(matchedTenant?.address ? { address: matchedTenant.address } : {}),
+            ...(matchedTenant?.phone ? { phone: matchedTenant.phone } : {}),
+            ...(matchedTenant?.contactName ? { contactName: matchedTenant.contactName } : {}),
+            ...(matchedTenant?.contactPhone ? { contactPhone: matchedTenant.contactPhone } : {}),
+            ...(matchedTenant?.gstin ? { gstin: matchedTenant.gstin } : {}),
+            ...(matchedTenant?.campusCode ? { campusCode: matchedTenant.campusCode } : {}),
+            ...(matchedTenant?.slug ? { tenantSlug: matchedTenant.slug } : {}),
+            sequence: getExistingInvoiceSequence(billingLogs, log),
+        };
+
+        generateOfficialInvoicePDF(
+            { ...log, collegeDetails: mergedCollegeDetails },
+            mergedCollegeDetails
+        );
 
     };
 
@@ -2158,11 +2247,35 @@ export default function SuperAdminDashboard() {
 
         e.preventDefault();
 
-        if (!editingTenant) return;
+        if (!editingTenant || isSavingTenant) return;
 
-
+        setIsSavingTenant(true);
 
         try {
+
+            const originalTenant = tenants.find((t) => t._id === editingTenant._id);
+            const originalLogo = originalTenant?.logoUrl || originalTenant?.logo || null;
+            const nextLogo = editingTenant.logoUrl || editingTenant.logo || null;
+
+            const payload: Record<string, any> = {
+                id: editingTenant._id,
+                name: editingTenant.name,
+                subscriptionStatus: editingTenant.subscriptionStatus,
+                is_active: editingTenant.isActive,
+                subscriptionEndDate: editingTenant.subscriptionEndDate || null,
+                createdAt: editingTenant.createdAt || null,
+                contactName: editingTenant.contactName,
+                contactPhone: editingTenant.contactPhone,
+                totalHostelars: editingTenant.totalHostelars,
+                features: editingTenant.features,
+                storageQuotaMb: editingTenant.storageQuotaMb || 100,
+                customPricing: editingTenant.customPricing || null
+            };
+
+            // Only transmit logoUrl when actually changed/removed to avoid re-uploading large base64 strings
+            if (nextLogo !== originalLogo) {
+                payload.logoUrl = nextLogo;
+            }
 
             const res = await fetch("/api/super-admin/tenants", {
 
@@ -2170,35 +2283,7 @@ export default function SuperAdminDashboard() {
 
                 headers: { "Content-Type": "application/json" },
 
-                body: JSON.stringify({
-
-                    id: editingTenant._id,
-
-                    name: editingTenant.name,
-
-                    logoUrl: editingTenant.logoUrl || editingTenant.logo || null,
-
-                    subscriptionStatus: editingTenant.subscriptionStatus,
-
-                    is_active: editingTenant.isActive,
-
-                    subscriptionEndDate: editingTenant.subscriptionEndDate || null,
-
-                    createdAt: editingTenant.createdAt || null,
-
-                    contactName: editingTenant.contactName,
-
-                    contactPhone: editingTenant.contactPhone,
-
-                    totalHostelars: editingTenant.totalHostelars,
-
-                    features: editingTenant.features,
-
-                    storageQuotaMb: editingTenant.storageQuotaMb || 100,
-
-                    customPricing: editingTenant.customPricing || null
-
-                })
+                body: JSON.stringify(payload)
 
             });
 
@@ -2208,7 +2293,11 @@ export default function SuperAdminDashboard() {
 
                 logAdminAction("CONFIGURE_NODE", `Updated settings and details for university node '${editingTenant.slug}'`);
 
-                
+                setTenants(prev => prev.map(t => t._id === editingTenant._id ? { ...t, ...data.tenant } : t));
+
+                setEditingTenant(null);
+
+                showToast("Campus configuration saved!", "success");
 
                 if (recordBillingEntry && editingTenant.subscriptionStatus === 'active') {
 
@@ -2242,19 +2331,19 @@ export default function SuperAdminDashboard() {
 
                 }
 
+            } else {
 
-
-                setTenants(tenants.map(t => t._id === editingTenant._id ? { ...t, ...data.tenant } : t));
-
-                setEditingTenant(null);
-
-                alert("University Node successfully configured.");
+                showToast(data.error || "Failed to update campus configuration.", "error");
 
             }
 
-        } catch (error) {
+        } catch (error: any) {
 
-            alert("Update failed.");
+            showToast(error?.message || "Failed to update campus configuration.", "error");
+
+        } finally {
+
+            setIsSavingTenant(false);
 
         }
 
@@ -2658,11 +2747,11 @@ export default function SuperAdminDashboard() {
 
             {/* Header */}
 
-            <header className="bg-white/70 backdrop-blur-md border-b border-gray-100 flex flex-col sm:flex-row items-start sm:items-center justify-between px-3 sm:px-8 py-2.5 sm:py-5 sticky top-0 z-40 transition-shadow gap-2.5 sm:gap-0">
+            <header className="bg-white/70 backdrop-blur-md border-b border-gray-100 flex flex-col sm:flex-row items-start sm:items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3.5 sticky top-0 z-40 transition-shadow gap-2.5 sm:gap-0">
 
-                <div className="flex items-center gap-2.5 sm:gap-4 w-full sm:w-auto">
+                <div className="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
 
-                    <div className="w-8 h-8 sm:w-12 sm:h-12 bg-white rounded-lg sm:rounded-2xl flex items-center justify-center shadow-md shadow-gray-200 shrink-0 overflow-hidden border border-gray-100">
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 bg-white rounded-lg sm:rounded-xl flex items-center justify-center shadow-md shadow-gray-200 shrink-0 overflow-hidden border border-gray-100">
 
                         <img src="/logo.jpeg" alt="Hosteleaze Logo" className="w-full h-full object-cover" />
 
@@ -2670,21 +2759,21 @@ export default function SuperAdminDashboard() {
 
                     <div className="min-w-0">
 
-                        <h2 className="text-sm sm:text-xl font-black text-gray-900 uppercase tracking-tight sm:tracking-tighter truncate">Hosteleaze Boss Control</h2>
+                        <h2 className="text-sm sm:text-base font-black text-gray-900 uppercase tracking-tight truncate">Hosteleaze Boss Control</h2>
 
                         <div className="flex items-center gap-1.5 sm:gap-2">
 
                             <div className="flex gap-0.5 shrink-0">
 
-                                <span className="w-1 h-2 sm:w-1 sm:h-3 bg-blue-500 rounded-full animate-bounce"></span>
+                                <span className="w-1 h-2 sm:w-1 sm:h-2.5 bg-blue-500 rounded-full animate-bounce"></span>
 
-                                <span className="w-1 h-2 sm:w-1 sm:h-3 bg-blue-400 rounded-full animate-bounce delay-75"></span>
+                                <span className="w-1 h-2 sm:w-1 sm:h-2.5 bg-blue-400 rounded-full animate-bounce delay-75"></span>
 
-                                <span className="w-1 h-2 sm:w-1 sm:h-3 bg-blue-300 rounded-full animate-bounce delay-150"></span>
+                                <span className="w-1 h-2 sm:w-1 sm:h-2.5 bg-blue-300 rounded-full animate-bounce delay-150"></span>
 
                             </div>
 
-                            <span className="text-[7.5px] sm:text-[10px] text-gray-400 font-black uppercase tracking-wider sm:tracking-widest truncate">SuperAdmin Authorization Active</span>
+                            <span className="text-[7.5px] sm:text-[9px] text-gray-400 font-black uppercase tracking-wider sm:tracking-widest truncate">SuperAdmin Authorization Active</span>
 
                         </div>
 
@@ -2910,9 +2999,9 @@ export default function SuperAdminDashboard() {
 
 
 
-            <div className="px-3 sm:px-8 pt-3 sm:pt-8">
+            <div className="px-3 sm:px-6 pt-3 sm:pt-5">
 
-                <div className="grid grid-cols-6 lg:grid-cols-5 gap-1.5 sm:gap-4">
+                <div className="grid grid-cols-6 lg:grid-cols-5 gap-1.5 sm:gap-3.5">
 
                     {[
 
@@ -2956,7 +3045,7 @@ export default function SuperAdminDashboard() {
 
                     ].map((stat, i) => (
 
-                        <div key={i} className={`bg-white p-1.5 sm:p-7 rounded-xl border-2 border-dotted border-blue-400 hover:border-blue-600 shadow-2xs hover:shadow-xl hover:shadow-blue-500/10 transition-all duration-500 group ${
+                        <div key={i} className={`bg-white p-1.5 sm:p-4 rounded-xl border-2 border-dotted border-blue-400 hover:border-blue-600 shadow-2xs hover:shadow-xl hover:shadow-blue-500/10 transition-all duration-500 group ${
 
                             i < 3 ? 'col-span-2 lg:col-span-1' : 'col-span-3 lg:col-span-1'
 
@@ -2996,19 +3085,19 @@ export default function SuperAdminDashboard() {
 
 
 
-                            {/* Desktop Layout: Spacious Card */}
+                            {/* Desktop Layout: Standard Balanced Card */}
 
                             <div className="hidden sm:block w-full">
 
-                                <div className="flex justify-between items-center mb-4">
+                                <div className="flex justify-between items-center mb-2.5">
 
-                                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center bg-${stat.color}-50 text-${stat.color}-600 group-hover:bg-${stat.color}-600 group-hover:text-white transition-colors`}>
+                                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center bg-${stat.color}-50 text-${stat.color}-600 group-hover:bg-${stat.color}-600 group-hover:text-white transition-colors`}>
 
-                                        <stat.icon className="w-6 h-6" />
+                                        <stat.icon className="w-4.5 h-4.5" />
 
                                     </div>
 
-                                    <div className={`text-[10px] font-black px-2 py-1 rounded-lg bg-${stat.color}-50 text-${stat.color}-600 uppercase tracking-tighter leading-none`}>
+                                    <div className={`text-[9px] font-black px-2 py-0.5 rounded-lg bg-${stat.color}-50 text-${stat.color}-600 uppercase tracking-tighter leading-none`}>
 
                                         {stat.trend}
 
@@ -3018,11 +3107,11 @@ export default function SuperAdminDashboard() {
 
                                 <div>
 
-                                    <h3 className="text-3xl font-black text-gray-900 leading-none tracking-tighter">{stat.value}</h3>
+                                    <h3 className="text-xl font-black text-gray-900 leading-tight tracking-tight truncate">{stat.value}</h3>
 
-                                    <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">{stat.label}</p>
+                                    <p className="text-[9px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">{stat.label}</p>
 
-                                    <p className="text-[9px] text-gray-300 font-medium italic mt-2 truncate">{stat.sub}</p>
+                                    <p className="text-[8.5px] text-gray-300 font-medium italic mt-1 truncate">{stat.sub}</p>
 
                                 </div>
 
@@ -3040,19 +3129,19 @@ export default function SuperAdminDashboard() {
 
             {/* Main Content Area */}
 
-            <main className="px-3 sm:px-8 py-2 sm:py-8 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-8">
+            <main className="px-3 sm:px-6 py-2 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
 
                 
 
                 {/* View Switcher & Header */}
 
-                <div className="lg:col-span-12 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 mb-2 sm:mb-8 mt-2 sm:mt-12 border-t border-gray-100 pt-3 sm:pt-12">
+                <div className="lg:col-span-12 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 mb-2 sm:mb-5 mt-2 sm:mt-6 border-t border-gray-100 pt-3 sm:pt-5">
 
-                    <div className="flex items-center gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2 shrink-0">
 
-                        <Activity className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
+                        <Activity className="w-4 h-4 text-blue-600 shrink-0" />
 
-                        <h2 className="text-base sm:text-xl font-black text-gray-900 uppercase tracking-tight sm:tracking-tighter">Infrastructure Control</h2>
+                        <h2 className="text-base sm:text-sm font-black text-gray-900 uppercase tracking-tight whitespace-nowrap">Infrastructure Control</h2>
 
                     </div>
 
@@ -3232,33 +3321,113 @@ export default function SuperAdminDashboard() {
 
 
 
-                <div className="lg:col-span-12 space-y-4 sm:space-y-6">
+                <div className="lg:col-span-12 space-y-3 sm:space-y-5">
 
-                    <div className="flex items-center justify-between">
+                    {(() => {
+                        const q = campusSearchQuery.trim().toLowerCase();
+                        const filteredTenants = !q
+                            ? tenants
+                            : tenants.filter((t) =>
+                                  [
+                                      t.campusCode || "",
+                                      t.name || "",
+                                      t.slug || "",
+                                      t.officialEmail || "",
+                                      t.adminEmail || "",
+                                      t.contactName || "",
+                                      t.contactPhone || "",
+                                  ].some((f) => f.toLowerCase().includes(q))
+                              );
+                        const isTenantListMode = viewMode !== "billing" && viewMode !== "audit";
+                        const desktopBadgeText =
+                            viewMode === "active"
+                                ? q
+                                    ? `Active Nodes: ${filteredTenants.length}/${tenants.length}`
+                                    : `Total Active Nodes: ${tenants.length}`
+                                : viewMode === "recycle"
+                                ? q
+                                    ? `Deleted Nodes: ${filteredTenants.length}/${tenants.length}`
+                                    : `Deleted Nodes: ${tenants.length}`
+                                : viewMode === "audit"
+                                ? `Audit Records: ${auditLogs.length}`
+                                : viewMode === "expired"
+                                ? q
+                                    ? `Expired Nodes: ${filteredTenants.length}/${tenants.length}`
+                                    : `Expired Nodes: ${tenants.length}`
+                                : `Ledger Transactions: ${billingLogs.length}`;
+                        const mobileBadgeText =
+                            viewMode === "active"
+                                ? q
+                                    ? `Active Nodes: ${filteredTenants.length}/${tenants.length}`
+                                    : `Active Nodes: ${tenants.length}`
+                                : viewMode === "recycle"
+                                ? `Deleted Nodes: ${q ? `${filteredTenants.length}/${tenants.length}` : tenants.length}`
+                                : viewMode === "audit"
+                                ? `Audit Records: ${auditLogs.length}`
+                                : viewMode === "expired"
+                                ? `Expired Nodes: ${q ? `${filteredTenants.length}/${tenants.length}` : tenants.length}`
+                                : `Ledger: ${billingLogs.length}`;
 
-                         <div className="flex items-center gap-2 sm:gap-3">
+                        return (
+                            <>
+                                <div className="flex items-center justify-between gap-2 sm:gap-3">
 
-                            <p className="text-[10.5px] sm:text-[10px] font-black text-gray-400 uppercase tracking-wider sm:tracking-[0.2em]">
+                                    <div className="flex items-center gap-2 sm:gap-3 min-w-0">
 
-                                {viewMode === 'active' ? 'Operational Hub' : viewMode === 'recycle' ? 'Trash Registry' : viewMode === 'audit' ? 'HQ Security Logs' : viewMode === 'expired' ? '⚠️ Expired Subscriptions' : 'Subscription Billing Ledger'}
+                                        {/* Desktop: Section Title */}
+                                        <p className="hidden sm:block text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] whitespace-nowrap">
 
-                            </p>
+                                            {viewMode === 'active' ? 'Operational Hub' : viewMode === 'recycle' ? 'Trash Registry' : viewMode === 'audit' ? 'HQ Security Logs' : viewMode === 'expired' ? '⚠️ Expired Subscriptions' : 'Subscription Billing Ledger'}
 
-                         </div>
+                                        </p>
 
-                         <div className="flex gap-2">
+                                        {/* Mobile: Active Nodes badge moved to left (no Operational Hub, no Total) */}
+                                        <div className="sm:hidden px-2 py-1 bg-white rounded-md border border-gray-100 text-[9.5px] font-black text-gray-500 uppercase tracking-wider whitespace-nowrap shrink-0">
 
-                             <div className="px-2.5 sm:px-3 py-1 bg-white rounded-md sm:rounded-lg border border-gray-100 text-[10px] sm:text-[9px] font-black text-gray-400 uppercase tracking-wider sm:tracking-widest">
+                                            {mobileBadgeText}
 
-                                {viewMode === 'active' ? `Total Active Nodes: ${tenants.length}` : viewMode === 'recycle' ? `Deleted Nodes: ${tenants.length}` : viewMode === 'audit' ? `Audit Records: ${auditLogs.length}` : viewMode === 'expired' ? `Expired Nodes: ${tenants.length}` : `Ledger Transactions: ${billingLogs.length}`}
+                                        </div>
 
-                             </div>
+                                    </div>
 
-                         </div>
+                                    <div className="flex items-center gap-2 min-w-0 shrink-0">
 
-                    </div>
+                                        {isTenantListMode && (
+                                            <div className="relative flex items-center w-[155px] sm:w-56">
+                                                <Search className="w-3 h-3 text-gray-400 absolute left-2.5 pointer-events-none shrink-0" />
+                                                <input
+                                                    type="text"
+                                                    value={campusSearchQuery}
+                                                    onChange={(e) => setCampusSearchQuery(e.target.value)}
+                                                    placeholder="Search Campus"
+                                                    aria-label="Search Campus"
+                                                    className="w-full h-7 sm:h-7.5 pl-7 pr-6 bg-white border border-gray-200 rounded-lg text-[10.5px] sm:text-xs font-semibold text-gray-800 placeholder:text-gray-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+                                                />
+                                                {campusSearchQuery && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setCampusSearchQuery("")}
+                                                        title="Clear search"
+                                                        className="absolute right-1.5 p-0.5 text-gray-400 hover:text-gray-700 cursor-pointer"
+                                                    >
+                                                        <X className="w-3 h-3" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
 
-                    <div className="w-full">
+                                        {/* Desktop: Node Count Badge */}
+                                        <div className="hidden sm:block px-3 py-1 bg-white rounded-lg border border-gray-100 text-[9px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap shrink-0">
+
+                                            {desktopBadgeText}
+
+                                        </div>
+
+                                    </div>
+
+                                </div>
+
+                                <div className="w-full">
 
                         {viewMode === 'billing' || viewMode === 'audit' ? (
                             <SuperAdminBillingAndAuditViews
@@ -3332,7 +3501,27 @@ export default function SuperAdminDashboard() {
 
                                     </div>
 
-                                ) : tenants.map((tenant) => {
+                                ) : filteredTenants.length === 0 ? (
+
+                                    <div className="col-span-full bg-white p-6 sm:p-8 rounded-2xl border border-gray-100 text-center flex flex-col items-center gap-2.5">
+
+                                        <Search className="w-7 h-7 text-gray-200 mx-auto" />
+
+                                        <p className="text-gray-500 text-xs font-bold">
+                                            No campuses match &ldquo;{campusSearchQuery.trim()}&rdquo;
+                                        </p>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => setCampusSearchQuery("")}
+                                            className="px-3 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-[10px] font-bold transition-colors cursor-pointer"
+                                        >
+                                            Clear search
+                                        </button>
+
+                                    </div>
+
+                                ) : filteredTenants.map((tenant) => {
 
                                     const selId = tenant._id;
 
@@ -3364,13 +3553,11 @@ export default function SuperAdminDashboard() {
 
                                     <div key={tenant._id} className="bg-white rounded-xl sm:rounded-xl p-2.5 sm:px-3 sm:py-3.5 shadow-xs sm:shadow-sm border-2 border-dotted border-blue-400 hover:border-blue-600 hover:shadow-2xl hover:shadow-blue-500/10 hover:-translate-y-1 transition-all duration-300 flex flex-col group">
 
-                                        <div className="flex items-start justify-between gap-2 sm:gap-3">
-
-                                            <div className="flex items-start gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+                                        <div className="flex items-start gap-1.5 sm:gap-2 min-w-0 w-full">
 
                                                 {(tenant.logoUrl || tenant.logo) && (
 
-                                                    <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center p-0.5 mt-0.5">
+                                                    <div className="w-5 h-5 sm:w-5.5 sm:h-5.5 rounded-md bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center p-0.5 mt-0.5">
 
                                                         <img src={tenant.logoUrl || tenant.logo || ""} alt={tenant.name} className="w-full h-full object-contain" />
 
@@ -3380,31 +3567,91 @@ export default function SuperAdminDashboard() {
 
                                                 <div className="flex flex-col min-w-0 flex-1">
 
-                                                    {/* College Name: single line so (OGI) stays right next to name */}
+                                                    {/* Row 1: College Name aligned with compact Settings & Delete icons */}
 
-                                                    <h3 
+                                                    <div className="flex items-center justify-between gap-1.5 min-w-0">
 
-                                                        className="font-black text-gray-900 uppercase tracking-tight text-[11px] sm:text-[11px] md:text-[13px] leading-tight truncate whitespace-nowrap"
+                                                        <h3 
 
-                                                        title={tenant.name}
+                                                            className="font-black text-gray-900 uppercase tracking-tight text-[11px] sm:text-[10.5px] leading-tight truncate whitespace-nowrap min-w-0 flex-1"
 
-                                                    >
+                                                            title={tenant.name}
 
-                                                        {tenant.name}
+                                                        >
 
-                                                    </h3>
+                                                            {tenant.name}
+
+                                                        </h3>
+
+                                                        <div className="flex items-center gap-0.5 shrink-0">
+
+                                                            {viewMode === 'active' ? (
+
+                                                                <>
+
+                                                                    <button 
+
+                                                                        onClick={() => setEditingTenant(tenant)} 
+
+                                                                        className="p-0.5 bg-transparent text-slate-500 hover:text-slate-800 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+
+                                                                        title={`Settings for ${tenant.name}`}
+
+                                                                    >
+
+                                                                        <Settings className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+
+                                                                    </button>
+
+                                                                    <button 
+
+                                                                        onClick={() => setSoftDeletingTenant(tenant)} 
+
+                                                                        className="p-0.5 bg-transparent text-red-500/80 hover:text-red-600 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+
+                                                                        title={`Delete ${tenant.name}`}
+
+                                                                    >
+
+                                                                        <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+
+                                                                    </button>
+
+                                                                </>
+
+                                                            ) : (
+
+                                                                <button 
+
+                                                                    onClick={() => setDeletingTenant(tenant)} 
+
+                                                                    className="p-0.5 bg-transparent text-red-500/80 hover:text-red-600 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+
+                                                                    title={`Permanently Delete ${tenant.name}`}
+
+                                                                >
+
+                                                                    <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+
+                                                                </button>
+
+                                                            )}
+
+                                                        </div>
+
+                                                    </div>
 
 
 
-                                                    {/* Row 2: Campus Code + Active Tab + Operational Status */}
+                                                    {/* Row 2: Campus Code + Active Tab + Operational Status + Live Blinking Dot right next to Operational */}
 
-                                                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5 sm:mt-1">
+                                                    <div className="flex items-center gap-1 flex-nowrap overflow-x-auto no-scrollbar mt-0.5 sm:mt-1">
 
                                                         {tenant.campusCode && (
 
                                                             <span
 
-                                                                className="text-[8.5px] sm:text-[6.5px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded border border-emerald-100 bg-emerald-50 text-emerald-600 select-none leading-none shrink-0"
+                                                                className="text-[8.5px] sm:text-[6.5px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded border border-emerald-100 bg-emerald-50 text-emerald-600 select-none leading-none shrink-0 whitespace-nowrap"
 
                                                                 title={`Campus ID: ${tenant.campusCode}`}
 
@@ -3416,7 +3663,7 @@ export default function SuperAdminDashboard() {
 
                                                         )}
 
-                                                        <span className={`text-[8.5px] sm:text-[6.5px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded border select-none leading-none shrink-0 ${
+                                                        <span className={`text-[8.5px] sm:text-[6.5px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded border select-none leading-none shrink-0 whitespace-nowrap ${
 
                                                             tenant.subscriptionStatus === 'trial' ? 'bg-indigo-50 text-indigo-600 border-indigo-100' :
 
@@ -3434,35 +3681,39 @@ export default function SuperAdminDashboard() {
 
                                                         {viewMode === 'active' ? (
 
-                                                            <button
+                                                            <div className="flex items-center gap-1 shrink-0">
 
-                                                                onClick={() => toggleTenantStatus(tenant._id, tenant.isActive)}
+                                                                <button
 
-                                                                className={`shrink-0 text-[8.5px] sm:text-[6.5px] font-black uppercase tracking-wider sm:tracking-widest flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors cursor-pointer leading-none ${tenant.isActive ? 'text-emerald-600 border-emerald-100 bg-emerald-50 hover:bg-emerald-100' : 'text-red-500 border-red-100 bg-red-50 hover:bg-red-100'}`}
+                                                                    onClick={() => toggleTenantStatus(tenant._id, tenant.isActive)}
 
-                                                            >
+                                                                    className={`shrink-0 text-[8.5px] sm:text-[6.5px] font-black uppercase tracking-wider sm:tracking-widest flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors cursor-pointer leading-none whitespace-nowrap ${tenant.isActive ? 'text-emerald-600 border-emerald-100 bg-emerald-50 hover:bg-emerald-100' : 'text-red-500 border-red-100 bg-red-50 hover:bg-red-100'}`}
 
-                                                                <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${tenant.isActive ? 'bg-emerald-500 shadow-emerald-500 shadow-sm' : 'bg-red-500 animate-pulse'}`}></span>
+                                                                >
 
-                                                                {tenant.isActive ? 'OPERATIONAL' : 'OFFLINE'}
+                                                                    <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${tenant.isActive ? 'bg-emerald-500 shadow-emerald-500 shadow-sm' : 'bg-red-500 animate-pulse'}`}></span>
 
-                                                            </button>
+                                                                    {tenant.isActive ? 'OPERATIONAL' : 'OFFLINE'}
+
+                                                                </button>
+
+                                                                {tenant.liveTraffic && tenant.liveTraffic > 0 ? (
+
+                                                                    <span className="inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping shrink-0" title="Live active traffic" />
+
+                                                                ) : null}
+
+                                                            </div>
 
                                                         ) : (
 
-                                                            <span className="shrink-0 text-[8.5px] sm:text-[6.5px] font-black text-red-500/60 uppercase tracking-wider sm:tracking-widest px-1.5 py-0.5 bg-red-50/50 rounded border border-red-100/50 leading-none">
+                                                            <span className="shrink-0 text-[8.5px] sm:text-[6.5px] font-black text-red-500/60 uppercase tracking-wider sm:tracking-widest px-1.5 py-0.5 bg-red-50/50 rounded border border-red-100/50 leading-none whitespace-nowrap">
 
                                                                 Deleted
 
                                                             </span>
 
                                                         )}
-
-                                                        {viewMode === 'active' && tenant.liveTraffic && tenant.liveTraffic > 0 ? (
-
-                                                            <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
-
-                                                        ) : null}
 
                                                     </div>
 
@@ -3518,131 +3769,71 @@ export default function SuperAdminDashboard() {
 
 
 
-                                                    {/* Email */}
+                                                    {/* Row 4: Email on left + Storage Quota bar on right */}
 
-                                                    <p className="text-[10px] sm:text-[8px] text-slate-400 font-bold italic opacity-70 break-all mt-0.5">{tenant.adminEmail}</p>
+                                                    <div className="flex items-center justify-between gap-2 mt-1 min-w-0">
 
-                                                </div>
+                                                        <p className="text-[10px] sm:text-[8px] text-slate-400 font-bold italic opacity-70 truncate min-w-0" title={tenant.officialEmail || tenant.adminEmail}>{tenant.officialEmail || tenant.adminEmail}</p>
 
-                                            </div>
+                                                        {tenant.storageBytes !== null && tenant.storageBytes !== undefined && (() => {
 
+                                                            const quotaMb = tenant.storageQuotaMb || 100;
 
+                                                            const quotaBytes = quotaMb * 1024 * 1024;
 
-                                            {/* Top-right Action Icons: Settings & Trash */}
+                                                            const percent = ((tenant.storageBytes / quotaBytes) * 100);
 
-                                            <div className="flex items-center gap-1 shrink-0">
+                                                            return (
 
-                                                    {viewMode === 'active' ? (
+                                                                <div className="shrink-0 w-[44%] max-w-[140px] space-y-0.5">
 
-                                                        <>
+                                                                    <div className="flex justify-between items-center gap-1 text-[7.5px] sm:text-[6px] font-black uppercase text-slate-400 tracking-wide whitespace-nowrap">
 
-                                                            <button 
+                                                                        <span className="flex items-center gap-0.5">
 
-                                                                onClick={() => setEditingTenant(tenant)} 
+                                                                            <Database className="w-2 h-2 text-indigo-400 shrink-0" />
 
-                                                                className="p-1 bg-transparent text-slate-500 hover:text-slate-800 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                                                                            <span>Storage Quota</span>
 
-                                                                title={`Settings for ${tenant.name}`}
+                                                                        </span>
 
-                                                            >
+                                                                        <span>{percent.toFixed(1)}% of {quotaMb}MB</span>
 
-                                                                <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                                                                    </div>
 
-                                                            </button>
+                                                                    <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden border border-slate-200/50">
 
-                                                            <button 
+                                                                        <div 
 
-                                                                onClick={() => setSoftDeletingTenant(tenant)} 
+                                                                            className={`h-full rounded-full transition-all duration-500 ${
 
-                                                                className="p-1 bg-transparent text-red-500/80 hover:text-red-600 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                                                                                (tenant.storageBytes / quotaBytes) > 0.8 ? 'bg-red-500 animate-pulse' :
 
-                                                                title={`Delete ${tenant.name}`}
+                                                                                (tenant.storageBytes / quotaBytes) > 0.5 ? 'bg-amber-500' :
 
-                                                            >
+                                                                                'bg-blue-500'
 
-                                                                <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                                                                            }`}
 
-                                                            </button>
+                                                                            style={{ width: `${Math.min(100, percent)}%` }}
 
-                                                        </>
+                                                                        ></div>
 
-                                                    ) : (
+                                                                    </div>
 
-                                                        <button 
+                                                                </div>
 
-                                                            onClick={() => setDeletingTenant(tenant)} 
+                                                            );
 
-                                                            className="p-1 bg-transparent text-red-500/80 hover:text-red-600 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-
-                                                            title={`Permanently Delete ${tenant.name}`}
-
-                                                        >
-
-                                                            <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-
-                                                        </button>
-
-                                                    )}
-
-                                            </div>
-
-                                        </div>
-
-                                        <div className="mt-2 sm:mt-2.5 flex flex-col gap-1.5 sm:gap-2 border-t border-slate-100 pt-1.5 sm:pt-2 w-full">
-
-                                            {/* Storage Quota Progress Bar (Shifted above Badges row) */}
-
-                                            {tenant.storageBytes !== null && tenant.storageBytes !== undefined && (() => {
-
-                                                const quotaMb = tenant.storageQuotaMb || 100;
-
-                                                const quotaBytes = quotaMb * 1024 * 1024;
-
-                                                const percent = ((tenant.storageBytes / quotaBytes) * 100);
-
-                                                return (
-
-                                                    <div className="w-full space-y-0.5">
-
-                                                        <div className="flex justify-between items-center text-[8.5px] sm:text-[6.5px] font-black uppercase text-slate-400 tracking-wider">
-
-                                                            <span className="flex items-center gap-1">
-
-                                                                <Database className="w-2 h-2 text-indigo-400 shrink-0" />
-
-                                                                <span>Storage Quota</span>
-
-                                                            </span>
-
-                                                            <span>{percent.toFixed(1)}% of {quotaMb}MB</span>
-
-                                                        </div>
-
-                                                        <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden border border-slate-200/50">
-
-                                                            <div 
-
-                                                                className={`h-full rounded-full transition-all duration-500 ${
-
-                                                                    (tenant.storageBytes / quotaBytes) > 0.8 ? 'bg-red-500 animate-pulse' :
-
-                                                                    (tenant.storageBytes / quotaBytes) > 0.5 ? 'bg-amber-500' :
-
-                                                                    'bg-blue-500'
-
-                                                                }`}
-
-                                                                style={{ width: `${Math.min(100, percent)}%` }}
-
-                                                            ></div>
-
-                                                        </div>
+                                                        })()}
 
                                                     </div>
 
-                                                );
+                                                </div>
 
-                                            })()}
+                                        </div>
+
+                                        <div className="mt-1.5 sm:mt-2 flex flex-col gap-1.5 border-t border-slate-100 pt-1.5 w-full">
 
 
 
@@ -3652,11 +3843,11 @@ export default function SuperAdminDashboard() {
 
                                                 {/* Tab 1: Students */}
 
-                                                <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-blue-50 border border-blue-100 rounded-md h-5.5 sm:h-6" title={`${(tenant.studentCount || 0).toLocaleString()} Students`}>
+                                                <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-blue-50 border border-blue-100 rounded h-4.5 sm:h-[18px]" title={`${(tenant.studentCount || 0).toLocaleString()} Students`}>
 
                                                     <Users className="w-2.5 h-2.5 text-blue-500 shrink-0" />
 
-                                                    <span className="text-[8.5px] sm:text-[6.5px] font-black text-blue-700 truncate">{(tenant.studentCount || 0).toLocaleString()} Students</span>
+                                                    <span className="text-[8.5px] sm:text-[6.5px] font-black text-blue-700 leading-none truncate">{(tenant.studentCount || 0).toLocaleString()} Students</span>
 
                                                 </div>
 
@@ -3674,9 +3865,9 @@ export default function SuperAdminDashboard() {
 
                                                     return (
 
-                                                        <div className={`shrink-0 flex items-center justify-center gap-1 px-1.5 py-0.5 bg-${color}-50 border border-${color}-100 rounded-md h-5.5 sm:h-6`} title={`Health: ${label} ${score}%`}>
+                                                        <div className={`shrink-0 flex items-center justify-center gap-1 px-1.5 py-0.5 bg-${color}-50 border border-${color}-100 rounded h-4.5 sm:h-[18px]`} title={`Health: ${label} ${score}%`}>
 
-                                                            <span className={`text-[8.5px] sm:text-[6.5px] font-black text-${color}-700 whitespace-nowrap`}>{label} {score}%</span>
+                                                            <span className={`text-[8.5px] sm:text-[6.5px] font-black text-${color}-700 leading-none whitespace-nowrap`}>{label} {score}%</span>
 
                                                         </div>
 
@@ -3694,11 +3885,11 @@ export default function SuperAdminDashboard() {
 
                                                         return (
 
-                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-emerald-50 border border-emerald-100 rounded-md h-5.5 sm:h-6">
+                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-emerald-50 border border-emerald-100 rounded h-4.5 sm:h-[18px]">
 
                                                                 <Clock className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
 
-                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-emerald-700 truncate">Unlimited</span>
+                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-emerald-700 leading-none truncate">Unlimited</span>
 
                                                             </div>
 
@@ -3724,11 +3915,11 @@ export default function SuperAdminDashboard() {
 
                                                         return (
 
-                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-rose-50 border border-rose-100 rounded-md h-5.5 sm:h-6" title={`Expired ${Math.abs(daysRemaining)} days ago`}>
+                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-rose-50 border border-rose-100 rounded h-4.5 sm:h-[18px]" title={`Expired ${Math.abs(daysRemaining)} days ago`}>
 
                                                                 <Clock className="w-2.5 h-2.5 text-rose-500 shrink-0" />
 
-                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-rose-700 truncate">Expired ({Math.abs(daysRemaining)}d)</span>
+                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-rose-700 leading-none truncate">Expired ({Math.abs(daysRemaining)}d)</span>
 
                                                             </div>
 
@@ -3738,11 +3929,11 @@ export default function SuperAdminDashboard() {
 
                                                         return (
 
-                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-amber-50 border border-amber-100 rounded-md animate-pulse h-5.5 sm:h-6" title={`${daysRemaining} Days Left`}>
+                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-amber-50 border border-amber-100 rounded animate-pulse h-4.5 sm:h-[18px]" title={`${daysRemaining} Days Left`}>
 
                                                                 <Clock className="w-2.5 h-2.5 text-amber-500 shrink-0" />
 
-                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-amber-700 truncate">{daysRemaining} Days Left</span>
+                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-amber-700 leading-none truncate">{daysRemaining} Days Left</span>
 
                                                             </div>
 
@@ -3752,11 +3943,11 @@ export default function SuperAdminDashboard() {
 
                                                         return (
 
-                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-emerald-50 border border-emerald-100 rounded-md h-5.5 sm:h-6" title={`${daysRemaining} Days Left`}>
+                                                            <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1 py-0.5 bg-emerald-50 border border-emerald-100 rounded h-4.5 sm:h-[18px]" title={`${daysRemaining} Days Left`}>
 
                                                                 <Clock className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
 
-                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-emerald-700 truncate">{daysRemaining} Days Left</span>
+                                                                <span className="text-[8.5px] sm:text-[6.5px] font-black text-emerald-700 leading-none truncate">{daysRemaining} Days Left</span>
 
                                                             </div>
 
@@ -3770,7 +3961,7 @@ export default function SuperAdminDashboard() {
 
                                                 {/* Tab 4: Shifted Marked Items (DNS, Storage MB, Live Traffic) - Text-wise fitted */}
 
-                                                <div className="shrink-0 flex items-center justify-center gap-1 px-1.5 py-0.5 bg-slate-900 text-white rounded-md shadow-2xs h-5.5 sm:h-6 whitespace-nowrap">
+                                                <div className="shrink-0 flex items-center justify-center gap-1 px-1.5 py-0.5 bg-slate-900 text-white rounded shadow-2xs h-4.5 sm:h-[18px] whitespace-nowrap">
 
                                                     {(() => {
 
@@ -3988,9 +4179,9 @@ export default function SuperAdminDashboard() {
 
                                             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 sm:shrink ml-auto sm:ml-0 min-w-0 max-w-[58%] sm:max-w-none sm:w-full">
 
-                                                <div className="flex-1 min-w-0 flex items-center gap-1 sm:gap-2 bg-slate-900 text-white px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-md sm:rounded-xl h-6.5 sm:h-8.5 min-w-0">
+                                                <div className="flex-1 min-w-0 flex items-center gap-1 sm:gap-1.5 bg-slate-900 text-white px-1.5 sm:px-2 rounded h-5.5 sm:h-[22px] min-w-0">
 
-                                                    <Globe className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-blue-400 shrink-0" />
+                                                    <Globe className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-blue-400 shrink-0" />
 
                                                     <a 
 
@@ -4000,7 +4191,7 @@ export default function SuperAdminDashboard() {
 
                                                         rel="noopener noreferrer" 
 
-                                                        className="text-[9px] sm:text-[8.5px] font-bold tracking-tight truncate hover:text-blue-400 hover:underline transition-colors"
+                                                        className="text-[8.5px] sm:text-[7.5px] font-bold tracking-tight leading-none truncate hover:text-blue-400 hover:underline transition-colors"
 
                                                     >
 
@@ -4018,11 +4209,11 @@ export default function SuperAdminDashboard() {
 
                                                         onClick={() => handleImpersonateAdmin(tenant.slug)} 
 
-                                                        className="shrink-0 h-6.5 sm:h-8.5 px-2 sm:px-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md sm:rounded-xl flex items-center justify-center gap-1 sm:gap-1.5 font-black text-[8px] sm:text-[8px] uppercase tracking-wider active:scale-95 transition-all shadow-md shadow-blue-500/10 cursor-pointer whitespace-nowrap"
+                                                        className="shrink-0 h-5.5 sm:h-[22px] px-2 sm:px-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded flex items-center justify-center gap-1 font-black text-[8px] sm:text-[7.5px] uppercase tracking-wider leading-none active:scale-95 transition-all shadow-sm shadow-blue-500/10 cursor-pointer whitespace-nowrap"
 
                                                     >
 
-                                                        <LogIn className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" /> Sign In
+                                                        <LogIn className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Sign In
 
                                                     </button>
 
@@ -4032,7 +4223,7 @@ export default function SuperAdminDashboard() {
 
                                                         onClick={() => handleRestore(tenant._id)} 
 
-                                                        className="shrink-0 h-6.5 sm:h-8.5 px-2 sm:px-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md sm:rounded-xl flex items-center justify-center gap-1 sm:gap-1.5 font-black text-[8px] sm:text-[8px] uppercase tracking-wider active:scale-95 transition-all shadow-md shadow-blue-500/10 cursor-pointer whitespace-nowrap"
+                                                        className="shrink-0 h-5.5 sm:h-[22px] px-2 sm:px-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded flex items-center justify-center gap-1 font-black text-[8px] sm:text-[7.5px] uppercase tracking-wider leading-none active:scale-95 transition-all shadow-sm shadow-blue-500/10 cursor-pointer whitespace-nowrap"
 
                                                     >
 
@@ -4058,6 +4249,10 @@ export default function SuperAdminDashboard() {
 
                         </div>
 
+                            </>
+                        );
+                    })()}
+
                     </div>
 
                 
@@ -4066,101 +4261,107 @@ export default function SuperAdminDashboard() {
 
                 {/* Boss Overrides Section */}
 
-                <div className="lg:col-span-12 mt-4 sm:mt-12">
+                <div className="lg:col-span-12 mt-3 sm:mt-4">
 
-                     <div className="bg-slate-900 rounded-2xl sm:rounded-[48px] p-4 sm:p-12 text-white relative overflow-hidden shadow-2xl shadow-blue-900/40">
+                    <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 rounded-2xl p-3 sm:p-5 text-white relative overflow-hidden border border-slate-700/60 shadow-lg shadow-slate-900/15">
 
-                        {/* Decorative background circle */}
+                        {/* Subtle decorative glow */}
 
-                        <div className="absolute top-0 right-0 w-64 h-64 sm:w-96 sm:h-96 bg-blue-600/10 rounded-full blur-[60px] sm:blur-[100px] -mr-32 -mt-32 sm:-mr-48 sm:-mt-48"></div>
+                        <div className="absolute top-0 right-0 w-48 h-48 bg-blue-500/10 rounded-full blur-[60px] -mr-20 -mt-20 pointer-events-none"></div>
 
-                        <div className="absolute bottom-0 left-0 w-64 h-64 sm:w-96 sm:h-96 bg-indigo-600/10 rounded-full blur-[60px] sm:blur-[100px] -ml-32 -mb-32 sm:-ml-48 -mb-48"></div>
+                        <div className="absolute bottom-0 left-0 w-40 h-40 bg-indigo-500/10 rounded-full blur-[50px] -ml-16 -mb-16 pointer-events-none"></div>
 
 
 
-                        <div className="relative z-10 flex flex-col xl:flex-row items-start sm:items-center justify-between gap-6 sm:gap-12">
+                        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4 lg:gap-8">
 
-                            <div className="w-full xl:max-w-2xl">
+                            <div className="min-w-0 flex-1">
 
-                                <div className="inline-flex items-center gap-1.5 sm:gap-3 px-3 sm:px-5 py-1 sm:py-2 rounded-full bg-blue-500/10 border border-blue-500/20 mb-3 sm:mb-8">
+                                <div className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-400/25 mb-1.5 sm:mb-2">
 
-                                    <ShieldCheck className="w-3 h-3 sm:w-4 sm:h-4 text-blue-400" />
+                                    <ShieldCheck className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-blue-300 shrink-0" />
 
-                                    <span className="text-[7.5px] sm:text-[11px] font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] text-blue-400">Boss Overrides Management</span>
+                                    <span className="text-[8.5px] sm:text-[10px] font-bold text-blue-300">Boss overrides management</span>
 
                                 </div>
 
-                                <h3 className="text-base sm:text-4xl lg:text-5xl font-black tracking-tight uppercase mb-2 sm:mb-6 leading-tight lg:leading-none">Global Network <br className="hidden sm:inline" /> <span className="text-blue-500">Infrastructure.</span></h3>
+                                <h3 className="text-sm sm:text-lg font-bold tracking-tight leading-snug text-white mb-2 sm:mb-0">
 
-                                <p className="text-slate-400 font-medium text-[9.5px] sm:text-base mb-4 sm:mb-10 leading-relaxed max-w-xl">
+                                    Global network <span className="text-blue-400">infrastructure</span>
+
+                                </h3>
+
+                                <p className="hidden sm:block text-slate-300/85 font-normal text-xs mt-1 mb-3 leading-relaxed max-w-xl">
 
                                     Maintain total control over the registration ecosystem. Force system-wide updates, push core maintenance flags, and broadcast alerts across all university nodes simultaneously.
 
                                 </p>
 
+                                <button
 
+                                    type="button"
 
-                                <div className="max-w-xl">
+                                    onClick={() => setShowBroadcastModal(true)}
 
-                                    <button onClick={() => setShowBroadcastModal(true)} className="flex items-center justify-center sm:justify-start gap-2.5 sm:gap-3.5 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 p-3 sm:p-5 rounded-xl sm:rounded-2xl transition-all group w-full cursor-pointer shadow-lg shadow-blue-500/10 active:scale-95">
+                                    className="inline-flex items-center gap-1.5 sm:gap-2.5 bg-blue-600 hover:bg-blue-500 border border-blue-400/30 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-lg sm:rounded-xl transition-all group cursor-pointer shadow-sm shadow-blue-900/30 active:scale-95"
 
-                                        <ArrowUpRight className="w-4 h-4 sm:w-6 sm:h-6 text-blue-400 group-hover:scale-110 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
+                                >
 
-                                        <div className="text-left min-w-0">
+                                    <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
 
-                                            <p className="text-[7.5px] sm:text-[10px] font-black uppercase tracking-wider sm:tracking-widest text-blue-300">System Comms Active</p>
+                                    <div className="text-left leading-tight">
 
-                                            <p className="font-black text-[11px] sm:text-sm text-white">Broadcast Global Platform Alert</p>
+                                        <p className="text-[7.5px] sm:text-[8.5px] font-semibold text-blue-100/80">System comms active</p>
 
-                                        </div>
+                                        <p className="font-bold text-[10.5px] sm:text-xs text-white">Broadcast global platform alert</p>
 
-                                    </button>
+                                    </div>
 
-                                </div>
+                                </button>
 
                             </div>
 
 
 
-                            <div className="w-full xl:w-auto grid grid-cols-1 gap-4">
+                            <div className="w-full lg:w-[300px] xl:w-[320px] shrink-0">
 
-                                <div className="bg-white/5 border border-white/10 p-3.5 sm:p-8 rounded-2xl sm:rounded-[40px] backdrop-blur-xl">
+                                <div className="bg-white/5 border border-white/10 p-2.5 sm:p-3.5 rounded-lg sm:rounded-xl backdrop-blur-sm">
 
-                                    <h4 className="text-[8.5px] sm:text-[11px] font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] text-blue-400 mb-3 sm:mb-6 flex items-center gap-1.5 sm:gap-2">
+                                    <h4 className="text-[9px] sm:text-[10px] font-bold text-blue-300 mb-1.5 sm:mb-2.5 flex items-center gap-1 sm:gap-1.5">
 
-                                        <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                                        <Activity className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
 
-                                        Infrastructure Capacity
+                                        Infrastructure capacity
 
                                     </h4>
 
-                                    <div className="space-y-3 sm:space-y-6">
+                                    <div className="space-y-1.5 sm:space-y-2.5">
 
                                         {[
 
-                                            { label: "Total Network Nodes", val: `${tenants.length}`, color: "blue", percent: Math.min((tenants.length / 50) * 100, 100) },
+                                            { label: "Total network nodes", val: `${tenants.length}`, color: "blue", percent: Math.min((tenants.length / 50) * 100, 100) },
 
-                                            { label: "Active Connections", val: `${tenants.reduce((acc, t) => acc + (t.liveTraffic || 0), 0)}`, color: "emerald", percent: 80 },
+                                            { label: "Active connections", val: `${tenants.reduce((acc, t) => acc + (t.liveTraffic || 0), 0)}`, color: "emerald", percent: 80 },
 
-                                            { label: "Database Persistence", val: `${tenants.reduce((acc, t) => acc + (t.studentCount || 0) + (t.liveTraffic || 0) * 15, 0).toLocaleString()} Rows`, color: "blue", percent: 60 },
+                                            { label: "Database persistence", val: `${tenants.reduce((acc, t) => acc + (t.studentCount || 0) + (t.liveTraffic || 0) * 15, 0).toLocaleString()} rows`, color: "blue", percent: 60 },
 
                                         ].map((stat, i) => (
 
-                                            <div key={i} className="flex flex-col gap-1.5 sm:gap-2">
+                                            <div key={i} className="flex flex-col gap-0.5 sm:gap-1">
 
-                                                <div className="flex justify-between items-end">
+                                                <div className="flex justify-between items-center gap-2">
 
-                                                    <span className="text-[7.5px] sm:text-[9px] font-black text-slate-500 uppercase tracking-widest">{stat.label}</span>
+                                                    <span className="text-[9px] sm:text-[10px] font-medium text-slate-300">{stat.label}</span>
 
-                                                    <span className="text-[9px] sm:text-[11px] font-black text-white">{stat.val}</span>
+                                                    <span className="text-[10px] sm:text-[11px] font-bold text-white tabular-nums">{stat.val}</span>
 
                                                 </div>
 
-                                                <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
+                                                <div className="w-full h-1 sm:h-1.5 bg-white/10 rounded-full overflow-hidden">
 
                                                     <div 
 
-                                                        className={`h-full ${stat.color === 'blue' ? 'bg-blue-500' : 'bg-emerald-400'} transition-all duration-1000 ease-out`} 
+                                                        className={`h-full rounded-full ${stat.color === 'blue' ? 'bg-blue-500' : 'bg-emerald-400'} transition-all duration-1000 ease-out`} 
 
                                                         style={{ width: `${stat.percent}%` }} 
 
@@ -4201,6 +4402,7 @@ export default function SuperAdminDashboard() {
                 editingTenant={editingTenant}
                 setEditingTenant={setEditingTenant}
                 handleUpdateTenant={handleUpdateTenant}
+                isSavingTenant={isSavingTenant}
                 modalBillingType={modalBillingType}
                 setModalBillingType={setModalBillingType}
                 modalBillingPeriod={modalBillingPeriod}
@@ -4265,6 +4467,7 @@ export default function SuperAdminDashboard() {
                 setInvoiceTenantId={setInvoiceTenantId}
                 invoiceTenantName={invoiceTenantName}
                 setInvoiceTenantName={setInvoiceTenantName}
+                invoiceTenantLocked={invoiceTenantLocked}
                 invoiceStudentCount={invoiceStudentCount}
                 setInvoiceStudentCount={setInvoiceStudentCount}
                 invoiceRatePerStudentMonth={invoiceRatePerStudentMonth}
@@ -4275,6 +4478,8 @@ export default function SuperAdminDashboard() {
                 setInvoiceBillingType={setInvoiceBillingType}
                 invoiceDate={invoiceDate}
                 setInvoiceDate={setInvoiceDate}
+                invoiceTime={invoiceTime}
+                setInvoiceTime={setInvoiceTime}
                 invoiceExtraDiscountType={invoiceExtraDiscountType}
                 setInvoiceExtraDiscountType={setInvoiceExtraDiscountType}
                 invoiceExtraDiscountValue={invoiceExtraDiscountValue}

@@ -9,6 +9,7 @@ import {
     listAllInvoicesFromR2,
     OGI_SEED_TRANSACTION
 } from "@/lib/billingR2Storage";
+import { formatInvoiceNumber, getNextTenantInvoiceSequence } from "@/lib/invoiceNumber";
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -27,7 +28,7 @@ async function fetchCollegeDetails(tenantId: string) {
         const instConfig = (tenant.adminSettings?.[0]?.universityBankDetails as any) || {};
         return {
             name: tenant.name || "Oriental Group of Institutes (OGI)",
-            email: instConfig.email || tenant.adminEmail || "pankajdwivedi81@gmail.com",
+            email: instConfig.email || tenant.adminEmail || "",
             phone: instConfig.phone || "+91 9981414729 / 0755-2529015",
             address: instConfig.address || "Oriental Campus, Raisen Road, Bhopal, MP - 462021",
             contactName: instConfig.contactName || "Dr Pankaj Dwivedi",
@@ -114,7 +115,7 @@ export async function GET(request: NextRequest) {
                     collegeDetails: {
                         name: log.collegeDetails?.name || log.tenantName || (isOgi ? "Oriental Group of Institutes (OGI)" : "Partner College"),
                         address: log.collegeDetails?.address || (isOgi ? "Oriental Campus, Raisen Road, Bhopal, MP - 462021" : ""),
-                        email: log.collegeDetails?.email || (isOgi ? "pankajdwivedi81@gmail.com" : ""),
+                        email: log.collegeDetails?.email || "",
                         phone: log.collegeDetails?.phone || (isOgi ? "+91 9981414729 / 0755-2529015" : ""),
                         contactName: log.collegeDetails?.contactName || "Dr Pankaj Dwivedi",
                         contactPhone: log.collegeDetails?.contactPhone || "7974704918",
@@ -161,40 +162,51 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ success: false, error: "Invalid billing type" }, { status: 400 });
         }
 
-        // 1. Fetch current logs from Cloudflare R2 (fallback to Prisma)
+        // 1. Fetch ledger + only missing metadata in parallel to cut sequential round-trips
+        const needStudentCount = Boolean(newRecord.tenantId && !(Number(newRecord.studentCount) > 0));
+        const needCollegeDetails = Boolean(newRecord.tenantId && !newRecord.collegeDetails);
+        const needPlatformSettings = newRecord.standardDiscountPercent === undefined;
+
+        const [r2LogsRes, studentCountRes, fetchedDetailsRes, platformSettingRowRes, tenantMetaRes] = await Promise.all([
+            getBillingLedgerFromR2().catch(() => null),
+            needStudentCount
+                ? prisma.student.count({ where: { tenantId: newRecord.tenantId } }).catch(() => 0)
+                : Promise.resolve(0),
+            needCollegeDetails
+                ? fetchCollegeDetails(newRecord.tenantId).catch(() => null)
+                : Promise.resolve(null),
+            needPlatformSettings
+                ? prisma.platformSetting.findUnique({ where: { id: 'boss_payment_config' } }).catch(() => null)
+                : Promise.resolve(null),
+            newRecord.tenantId
+                ? prisma.tenant.findUnique({
+                    where: { id: newRecord.tenantId },
+                    select: { campusCode: true, slug: true, name: true }
+                }).catch(() => null)
+                : Promise.resolve(null),
+        ]);
+
         let currentLogs: any[] = [];
-        try {
-            const r2Logs = await getBillingLedgerFromR2();
-            if (r2Logs && Array.isArray(r2Logs) && r2Logs.length > 0) {
-                currentLogs = r2Logs;
-            } else {
+        if (r2LogsRes && Array.isArray(r2LogsRes) && r2LogsRes.length > 0) {
+            currentLogs = r2LogsRes;
+        } else {
+            try {
                 const setting = await prisma.platformSetting.findUnique({
                     where: { id: 'super_admin_billing_ledger' }
                 });
                 if (setting?.settings && Array.isArray(setting.settings)) {
                     currentLogs = setting.settings as any[];
                 }
-            }
-        } catch (e) {}
+            } catch (e) {}
+        }
 
         if (currentLogs.length === 0) {
             currentLogs = [OGI_SEED_TRANSACTION];
         }
 
-        // 2. Fetch live college info & student count if not provided
-        let liveStudentCount = 0;
-        let collegeDetails = newRecord.collegeDetails || null;
-
-        if (newRecord.tenantId) {
-            try {
-                const count = await prisma.student.count({ where: { tenantId: newRecord.tenantId } });
-                liveStudentCount = count || 0;
-            } catch (e) {}
-
-            if (!collegeDetails) {
-                collegeDetails = await fetchCollegeDetails(newRecord.tenantId);
-            }
-        }
+        // 2. Resolve live college info & student count
+        const liveStudentCount = Number(studentCountRes) || 0;
+        const collegeDetails = newRecord.collegeDetails || fetchedDetailsRes || null;
 
         const billingPeriod = newRecord.billingPeriod || "1 Year";
         const months = Number(newRecord.months) || (
@@ -209,12 +221,7 @@ export async function POST(request: NextRequest) {
         const ratePerStudentMonth = Number(newRecord.ratePerStudentMonth) || 30;
         const grossBase = studentCount * ratePerStudentMonth * months;
 
-        // Fetch global platform settings for 1-to-1 discount mapping
-        let platformSettings: any = null;
-        try {
-            const row = await prisma.platformSetting.findUnique({ where: { id: 'boss_payment_config' } });
-            if (row?.settings) platformSettings = row.settings;
-        } catch (e) {}
+        const platformSettings: any = platformSettingRowRes?.settings || null;
 
         const defaultPlanDisc = months === 1
             ? (platformSettings?.discount1Month !== undefined ? Number(platformSettings.discount1Month) : 0)
@@ -247,15 +254,36 @@ export async function POST(request: NextRequest) {
         const finalPaid = (newRecord.amount !== undefined && Number(newRecord.amount) >= 0) ? Number(newRecord.amount) : netCalculated;
 
         const invoiceId = newRecord.id || `tx_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+        const invoiceDateIso = newRecord.date || new Date().toISOString();
+        const invoiceSequence = getNextTenantInvoiceSequence(
+            currentLogs,
+            {
+                tenantId: newRecord.tenantId,
+                tenantSlug: tenantMetaRes?.slug || newRecord.tenantSlug,
+                tenantName: newRecord.tenantName || tenantMetaRes?.name || collegeDetails?.name,
+            },
+            invoiceDateIso
+        );
+        const invoiceNumber =
+            newRecord.invoiceNumber ||
+            formatInvoiceNumber({
+                campusCode: tenantMetaRes?.campusCode || newRecord.campusCode,
+                tenantSlug: tenantMetaRes?.slug || newRecord.tenantSlug,
+                tenantName: newRecord.tenantName || tenantMetaRes?.name || collegeDetails?.name,
+                date: invoiceDateIso,
+                sequence: invoiceSequence,
+            });
 
         // 3. Create frozen immutable snapshot
         const updatedRecord = {
             id: invoiceId,
+            invoiceNumber,
             tenantId: newRecord.tenantId,
+            tenantSlug: tenantMetaRes?.slug || newRecord.tenantSlug || "",
             tenantName: newRecord.tenantName || collegeDetails?.name || "University Client",
             amount: finalPaid,
             utr: newRecord.utr || "",
-            date: newRecord.date || new Date().toISOString(),
+            date: invoiceDateIso,
             billingType: newRecord.billingType,
             paymentSource: newRecord.paymentSource || (newRecord.utr ? "Direct Bank / UPI Transfer (UTR Verified)" : "Direct Bank Transfer"),
             billingPeriod: billingPeriod,
@@ -405,6 +433,7 @@ export async function PUT(request: NextRequest) {
 
         const updatedInvoice = {
             ...existing,
+            invoiceNumber: existing.invoiceNumber || updateData.invoiceNumber || undefined,
             tenantId: updateData.tenantId !== undefined ? updateData.tenantId : existing.tenantId,
             tenantName: updateData.tenantName !== undefined ? updateData.tenantName : existing.tenantName,
             amount: finalPaid,
