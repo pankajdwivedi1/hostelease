@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo } from "react";
-import { FileText, X, Building2, Loader2, Plus, Edit3, CreditCard, Trash2, Lock } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { FileText, X, Building2, Loader2, Plus, Edit3, CreditCard, Trash2, Lock, Cloud, List } from "lucide-react";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 import SubscriptionDateSelector, { useBillingCycleSelection } from "./SubscriptionDateSelector";
 
@@ -71,6 +71,8 @@ export interface SuperAdminInvoiceAndHistoryModalsProps {
   handleOpenEditInvoiceModal: (inv: any) => void;
   handleViewInvoicePDF: (inv: any) => void;
   isDeletingInvoiceId: string | null;
+  handleRetrieveAllInvoicesFromR2?: () => void;
+  isRetrievingR2?: boolean;
 }
 
 export function resolveInvoiceTenantPricing(
@@ -231,7 +233,10 @@ export default function SuperAdminInvoiceAndHistoryModals({
   handleOpenEditInvoiceModal,
   handleViewInvoicePDF,
   isDeletingInvoiceId,
+  handleRetrieveAllInvoicesFromR2,
+  isRetrievingR2 = false,
 }: SuperAdminInvoiceAndHistoryModalsProps) {
+  const [showAllHistory, setShowAllHistory] = useState(false);
   const selectedTenantLogs = useMemo(() => {
     if (!selectedSubscriptionTenant) return [];
     const selId = selectedSubscriptionTenant._id || selectedSubscriptionTenant.id;
@@ -260,6 +265,7 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
   useEffect(() => {
     setSelectedHistoryIndex(0);
+    setShowAllHistory(false);
   }, [selectedTenantKey, setSelectedHistoryIndex]);
 
   const selectedInvoiceTenant = useMemo(() => {
@@ -1400,360 +1406,245 @@ export default function SuperAdminInvoiceAndHistoryModals({
 
                 const tenantLogs = selectedTenantLogs;
                 const totalApproved = tenantLogs.reduce((acc: number, curr: any) => acc + (Number(curr.amount) || 0), 0);
-
-
+                const recordsToRender = showAllHistory
+                    ? tenantLogs.map((log: any, idx: number) => ({ log, idx }))
+                    : selectedHistoryLog
+                    ? [{ log: selectedHistoryLog, idx: selectedHistoryIndex }]
+                    : [];
 
                 return (
-
-                    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
-
-                        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
-
+                    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in">
+                        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
                             {/* Header */}
-
-                            <div className="p-4 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-50 via-white to-blue-50/40 shrink-0">
-
-                                <div className="flex items-center gap-3 min-w-0">
-
-                                    <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0 shadow-xs">
-
-                                        <CreditCard className="w-5 h-5 text-blue-600" />
-
-                                    </div>
-
-                                    <div className="min-w-0">
-
-                                        <div className="flex items-center gap-2 flex-wrap">
-
-                                            <h3 className="text-sm sm:text-lg font-black text-slate-900 uppercase tracking-tight truncate">
-
-                                                Subscription History
-
-                                            </h3>
-
-                                            <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-
-                                                {tenantLogs.length} {tenantLogs.length === 1 ? "Record" : "Records"}
-
-                                            </span>
-
+                            <div className="p-2.5 sm:p-3.5 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-blue-50/40 shrink-0 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2">
+                                {/* Top row (mobile): Icon + Title/Tenant + Close X */}
+                                <div className="flex items-start sm:items-center justify-between gap-2 min-w-0">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <div className="w-6.5 h-6.5 sm:w-7.5 sm:h-7.5 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
+                                            <CreditCard className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-blue-600" />
                                         </div>
-
-                                        <p className="text-[10px] sm:text-xs text-slate-500 font-bold truncate mt-0.5">
-
-                                            {selectedSubscriptionTenant.name}
-
-                                        </p>
-
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <h3 className="text-[10px] sm:text-[11px] font-black text-slate-900 uppercase tracking-tight whitespace-nowrap">
+                                                    Subscription History
+                                                </h3>
+                                                <span className="text-[6.5px] sm:text-[7px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 shrink-0 whitespace-nowrap">
+                                                    {tenantLogs.length} {tenantLogs.length === 1 ? "Record" : "Records"}
+                                                </span>
+                                            </div>
+                                            <p className="text-[8px] sm:text-[9px] text-slate-500 font-semibold truncate mt-0.5">
+                                                {selectedSubscriptionTenant.name}
+                                            </p>
+                                        </div>
                                     </div>
-
-                                </div>
-
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <SubscriptionDateSelector
-                                        records={tenantLogs}
-                                        selectedIndex={selectedHistoryIndex}
-                                        onSelectIndex={setSelectedHistoryIndex}
-                                    />
                                     <button
-
                                         type="button"
-
                                         onClick={() => setSelectedSubscriptionTenant(null)}
-
-                                        className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-
+                                        className="sm:hidden w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                        aria-label="Close"
                                     >
-
-                                        <X className="w-4 h-4" />
-
+                                        <X className="w-3 h-3" />
                                     </button>
                                 </div>
 
+                                {/* Controls row (mobile: cleanly stacked below; desktop: right-aligned inline) */}
+                                <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
+                                    {!showAllHistory ? (
+                                        <SubscriptionDateSelector
+                                            records={tenantLogs}
+                                            selectedIndex={selectedHistoryIndex}
+                                            onSelectIndex={setSelectedHistoryIndex}
+                                        />
+                                    ) : (
+                                        <span className="sm:hidden text-[7.5px] font-bold text-slate-400 uppercase tracking-wider">
+                                            All Payments List
+                                        </span>
+                                    )}
+                                    {tenantLogs.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAllHistory((prev) => !prev)}
+                                            className={`h-6 sm:h-6.5 px-2 rounded-lg border text-[7.5px] sm:text-[8px] font-black uppercase tracking-wider flex items-center gap-1 transition-all cursor-pointer active:scale-95 shrink-0 whitespace-nowrap ${
+                                                showAllHistory
+                                                    ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                                                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+                                            }`}
+                                            title={showAllHistory ? "Switch back to single date view" : "View all payments as a list"}
+                                        >
+                                            <List className="w-2.5 h-2.5 shrink-0" />
+                                            <span>{showAllHistory ? "Single View" : `List All (${tenantLogs.length})`}</span>
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedSubscriptionTenant(null)}
+                                        className="hidden sm:flex w-6.5 h-6.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 items-center justify-center transition-colors cursor-pointer shrink-0"
+                                        aria-label="Close"
+                                    >
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
+                                </div>
                             </div>
 
-
-
-                            {/* Body - List of Invoices matching Screenshot 2 */}
-
-                            <div className="p-3.5 sm:p-6 overflow-y-auto space-y-2.5 flex-1">
-
+                            {/* Body - Single or Full List View */}
+                            <div className="p-2.5 sm:p-3.5 overflow-y-auto space-y-1.5 flex-1">
                                 {tenantLogs.length === 0 ? (
-
-                                    <div className="py-12 text-center flex flex-col items-center gap-3">
-
-                                        <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-
-                                            <CreditCard className="w-6 h-6" />
-
+                                    <div className="py-8 text-center flex flex-col items-center gap-1.5">
+                                        <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                                            <CreditCard className="w-4 h-4" />
                                         </div>
-
-                                        <p className="text-slate-500 font-bold text-xs sm:text-sm">No subscription or billing records found for this node.</p>
-
-                                        <p className="text-[10px] text-slate-400">Approved payments, complimentary access, and custom invoices will appear here.</p>
-
+                                        <p className="text-slate-500 font-bold text-[9.5px] sm:text-[10.5px]">No subscription or billing records found for this node.</p>
+                                        <p className="text-[8px] text-slate-400">Approved payments, complimentary access, and custom invoices will appear here.</p>
                                     </div>
-
                                 ) : (
-
-                                    (selectedHistoryLog ? [{ log: selectedHistoryLog, idx: selectedHistoryIndex }] : []).map(({ log, idx }) => (
-
-                                        <div key={log.id || idx} className="bg-slate-50/70 hover:bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 sm:p-3 space-y-2 transition-all shadow-2xs">
-
+                                    recordsToRender.map(({ log, idx }) => (
+                                        <div key={log.id || idx} className="bg-slate-50/70 hover:bg-slate-50 border border-slate-200/80 rounded-xl p-2 sm:p-2.5 space-y-1 transition-all shadow-2xs">
                                             {/* Line 1: Order, College, Date, Proof & Amount */}
-
                                             <div className="flex items-center justify-between gap-1.5">
-
-                                                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-
-                                                    <span className="text-[7.5px] sm:text-[8px] font-black px-1.5 py-0.5 rounded bg-white text-indigo-700 border border-slate-200 shrink-0 shadow-2xs">
-
+                                                <div className="flex items-center gap-1 min-w-0 flex-1">
+                                                    <span className="text-[6.5px] sm:text-[7px] font-black px-1 py-0.5 rounded bg-white text-indigo-700 border border-slate-200 shrink-0">
                                                         #{idx + 1}
-
                                                     </span>
-
-                                                    <span className="font-bold text-slate-900 text-[9.5px] sm:text-xs leading-tight truncate" title={log.tenantName}>
-
+                                                    <span className="font-bold text-slate-900 text-[8.5px] sm:text-[9.5px] leading-tight truncate" title={log.tenantName}>
                                                         {log.tenantName}
-
                                                     </span>
-
                                                     {log.screenshotUrl && (
-
                                                         <a
-
                                                             href={log.screenshotUrl}
-
                                                             target="_blank"
-
                                                             rel="noreferrer"
-
-                                                            className="text-indigo-600 hover:text-indigo-800 text-[7px] bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 shrink-0 font-bold"
-
+                                                            className="text-indigo-600 hover:text-indigo-800 text-[6px] bg-indigo-50 px-1 py-0.5 rounded border border-indigo-200 shrink-0 font-bold"
                                                             title="Proof Screenshot on Cloudflare R2"
-
                                                         >
-
                                                             📷
-
                                                         </a>
-
                                                     )}
-
-                                                    <span className="text-[7px] sm:text-[8px] text-slate-400 font-medium shrink-0">
-
-                                                        ({formatDateDDMMYYYY(log.date)})
-
+                                                    <span className="text-[6.5px] sm:text-[7px] text-slate-400 font-medium shrink-0">
+                                                        {formatDateDDMMYYYY(log.date)}
                                                     </span>
-
                                                 </div>
-
-                                                <div className="text-right shrink-0 font-black text-[11px] sm:text-sm text-slate-900">
-
+                                                <div className="text-right shrink-0 font-black text-[9px] sm:text-[10.5px] text-slate-900">
                                                     {log.amount > 0 ? `₹${log.amount.toLocaleString("en-IN")}` : "₹0"}
-
                                                 </div>
-
                                             </div>
-
-
 
                                             {/* Line 2: Plan Badge, Period, Students, UTR, Discount & Action Buttons */}
-
-                                            <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/50">
-
+                                            <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/50">
                                                 <div className="flex items-center flex-wrap gap-1 min-w-0">
-
-                                                    <span className={`px-1.5 py-0.5 rounded text-[7px] sm:text-[7.5px] font-black uppercase tracking-tight ${
-
+                                                    <span className={`px-1 py-0.5 rounded text-[6px] sm:text-[6.5px] font-black uppercase tracking-tight ${
                                                         log.billingType === 'Verified Payment' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
-
                                                         log.billingType === 'Complimentary' ? 'bg-purple-50 text-purple-600 border border-purple-100' :
-
                                                         'bg-amber-50 text-amber-600 border border-amber-100'
-
                                                     }`}>
-
                                                         {log.billingType}
-
                                                     </span>
-
-                                                    <span className="text-slate-600 font-bold text-[7.5px] sm:text-[8px] bg-white px-1.5 py-0.5 rounded border border-slate-200">
-
+                                                    <span className="text-slate-600 font-bold text-[6.5px] sm:text-[7px] bg-white px-1 py-0.5 rounded border border-slate-200">
                                                         {log.billingPeriod}
-
                                                     </span>
-
-                                                    <span className="text-slate-500 font-bold text-[7.5px] sm:text-[8px]">
-
+                                                    <span className="text-slate-500 font-bold text-[6.5px] sm:text-[7px]">
                                                         {log.studentCount || 500} Std
-
                                                     </span>
-
                                                     {log.utr && log.utr !== "N/A" && (
-
-                                                        <span className="font-mono text-[7px] sm:text-[7.5px] text-slate-500 truncate max-w-[85px]" title={log.utr}>
-
+                                                        <span className="font-mono text-[6px] sm:text-[6.5px] text-slate-500 truncate max-w-[85px]" title={log.utr}>
                                                             UTR:{log.utr}
-
                                                         </span>
-
                                                     )}
-
                                                     {log.extraDiscountAmount && Number(log.extraDiscountAmount) > 0 && (
-
-                                                        <span className="text-[7px] sm:text-[7.5px] text-purple-600 font-black bg-purple-50 px-1 py-0.5 rounded border border-purple-100">
-
+                                                        <span className="text-[6px] sm:text-[6.5px] text-purple-600 font-black bg-purple-50 px-1 py-0.5 rounded border border-purple-100">
                                                             -₹{Number(log.extraDiscountAmount).toLocaleString("en-IN")}
-
                                                         </span>
-
                                                     )}
-
                                                 </div>
-
-                                                
 
                                                 {/* Actions */}
-
                                                 <div className="flex items-center gap-1 shrink-0">
-
                                                     <button
-
                                                         type="button"
-
                                                         onClick={() => handleViewInvoicePDF(log)}
-
-                                                        className="px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[8px] sm:text-[8.5px] font-black uppercase tracking-wider active:scale-95 flex items-center gap-0.5 cursor-pointer shadow-2xs"
-
+                                                        className="px-1.5 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[6.5px] sm:text-[7px] font-black uppercase tracking-wider active:scale-95 flex items-center gap-0.5 cursor-pointer"
                                                         title="View PDF"
-
                                                     >
-
                                                         <FileText className="w-2.5 h-2.5" /> PDF
-
                                                     </button>
-
                                                     <button
-
                                                         type="button"
-
                                                         onClick={() => {
-
                                                             setSelectedSubscriptionTenant(null);
-
                                                             handleOpenEditInvoiceModal(log);
-
                                                         }}
-
-                                                        className="p-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[8px] active:scale-95 cursor-pointer shadow-2xs"
-
+                                                        className="p-0.5 sm:p-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded active:scale-95 cursor-pointer"
                                                         title="Edit"
-
                                                     >
-
                                                         <Edit3 className="w-2.5 h-2.5" />
-
                                                     </button>
-
                                                     <button
-
                                                         type="button"
-
                                                         onClick={() => handleDeleteInvoice(log.id, log.tenantName)}
-
                                                         disabled={isDeletingInvoiceId === log.id}
-
-                                                        className="p-1 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded text-[8px] active:scale-95 disabled:opacity-50 cursor-pointer shadow-2xs"
-
+                                                        className="p-0.5 sm:p-1 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded active:scale-95 disabled:opacity-50 cursor-pointer"
                                                         title="Delete"
-
                                                     >
-
                                                         {isDeletingInvoiceId === log.id ? (
-
                                                             <Loader2 className="w-2.5 h-2.5 animate-spin" />
-
                                                         ) : (
-
                                                             <Trash2 className="w-2.5 h-2.5" />
-
                                                         )}
-
                                                     </button>
-
                                                 </div>
-
                                             </div>
-
                                         </div>
-
                                     ))
-
                                 )}
-
                             </div>
-
-
 
                             {/* Footer */}
-
-                            <div className="p-3.5 sm:p-5 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
-
-                                <div>
-
-                                    <p className="text-[7px] sm:text-[8px] font-black text-slate-400 uppercase tracking-widest">Total Approved Billing</p>
-
-                                    <p className="text-xs sm:text-sm font-black text-slate-900">₹{totalApproved.toLocaleString("en-IN")}</p>
-
+                            <div className="p-2.5 sm:p-3 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0">
+                                <div className="flex items-center justify-between sm:block">
+                                    <p className="text-[6px] sm:text-[6.5px] font-black text-slate-400 uppercase tracking-widest">Total Approved Billing</p>
+                                    <p className="text-[10px] sm:text-[11px] font-black text-slate-900">₹{totalApproved.toLocaleString("en-IN")}</p>
                                 </div>
-
-                                <div className="flex items-center gap-2">
-
+                                <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                    {handleRetrieveAllInvoicesFromR2 && (
+                                        <button
+                                            type="button"
+                                            onClick={handleRetrieveAllInvoicesFromR2}
+                                            disabled={isRetrievingR2}
+                                            className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-black text-[7px] sm:text-[7.5px] uppercase tracking-wider active:scale-95 transition-all shadow-2xs flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                            title="Deep-scan & sync all permanent invoices from Cloudflare R2"
+                                        >
+                                            {isRetrievingR2 ? (
+                                                <>
+                                                    <Loader2 className="w-2.5 h-2.5 animate-spin" /> Syncing...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Cloud className="w-2.5 h-2.5" /> Sync R2
+                                                </>
+                                            )}
+                                        </button>
+                                    )}
                                     <button
-
                                         type="button"
-
                                         onClick={() => {
-
                                             const tenantToInvoice = selectedSubscriptionTenant;
-
                                             setSelectedSubscriptionTenant(null);
-
                                             handleOpenCreateInvoiceModal(tenantToInvoice);
-
                                         }}
-
-                                        className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-[9px] uppercase tracking-wider active:scale-95 transition-all shadow-sm flex items-center gap-1 cursor-pointer"
-
+                                        className="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-black text-[7px] sm:text-[7.5px] uppercase tracking-wider active:scale-95 transition-all shadow-2xs flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                     >
-
-                                        <Plus className="w-3 h-3" /> New Invoice
-
+                                        <Plus className="w-2.5 h-2.5" /> New Invoice
                                     </button>
-
                                     <button
-
                                         type="button"
-
                                         onClick={() => setSelectedSubscriptionTenant(null)}
-
-                                        className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-black text-[9px] uppercase tracking-wider hover:bg-slate-100 transition-all cursor-pointer"
-
+                                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 font-black text-[7px] sm:text-[7.5px] uppercase tracking-wider hover:bg-slate-100 transition-all cursor-pointer"
                                     >
-
                                         Close
-
                                     </button>
-
                                 </div>
-
                             </div>
-
                         </div>
-
                     </div>
-
                 );
 
             })()}

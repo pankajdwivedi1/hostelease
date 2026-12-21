@@ -4521,6 +4521,8 @@ export default function SuperAdminDashboard() {
                 handleOpenEditInvoiceModal={handleOpenEditInvoiceModal}
                 handleViewInvoicePDF={handleViewInvoicePDF}
                 isDeletingInvoiceId={isDeletingInvoiceId}
+                handleRetrieveAllInvoicesFromR2={handleRetrieveAllInvoicesFromR2}
+                isRetrievingR2={isRetrievingR2}
             />
 
 

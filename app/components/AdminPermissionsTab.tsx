@@ -828,6 +828,28 @@ export default function AdminPermissionsTab({
 
                                             )}
 
+                                            {student.studentStatus === 'out' && (
+
+                                              <span className="md:hidden inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+
+                                                <span className="text-[7px] font-black text-amber-600 uppercase tracking-tighter">Status</span>
+
+                                                <button
+
+                                                  onClick={() => handleManualToggle((student._id || student.id)?.toString(), "out")}
+
+                                                  className="py-0.5 px-2 rounded bg-amber-500 text-white text-[7.5px] font-black uppercase tracking-wider hover:bg-amber-600 shadow-2xs transition-all active:scale-95 cursor-pointer leading-tight whitespace-nowrap"
+
+                                                >
+
+                                                  MARK IN
+
+                                                </button>
+
+                                              </span>
+
+                                            )}
+
                                           </div>
 
                                         </div>
@@ -1160,7 +1182,7 @@ export default function AdminPermissionsTab({
 
                                       {student.studentStatus === 'out' && (
 
-                                        <div className="flex items-center gap-1.5 md:gap-2 w-full mt-0.5 md:mt-1 pt-0.5 md:pt-1 border-t border-gray-100">
+                                        <div className="hidden md:flex items-center gap-1.5 md:gap-2 w-full mt-0.5 md:mt-1 pt-0.5 md:pt-1 border-t border-gray-100">
 
                                           <span className="text-[7px] md:text-[10px] font-black text-amber-600 uppercase whitespace-nowrap tracking-tighter w-auto md:w-12 text-left">Status</span>
 
