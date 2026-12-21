@@ -894,6 +894,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
   };
   const seenAttendanceSseRef = useRef<Set<string>>(new Set());
   const seenPermissionSseRef = useRef<Set<string>>(new Set());
+  const attendanceSummaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ⚡ UNIVERSAL NATIVE REAL-TIME EVENT STREAM (Works with MongoDB, Prisma, Supabase, Postgres)
 
@@ -979,9 +980,15 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
               return prev;
             });
 
-            // Refresh attendance summary/counts in the background silently
-
-            fetchAttendanceSummary();
+            // Debounce attendance summary/counts refresh during rapid rush-hour scans
+            // (individual student status is already updated above in 0ms via SSE).
+            if (attendanceSummaryTimerRef.current) {
+              clearTimeout(attendanceSummaryTimerRef.current);
+            }
+            attendanceSummaryTimerRef.current = setTimeout(() => {
+              attendanceSummaryTimerRef.current = null;
+              fetchAttendanceSummary();
+            }, 10_000);
           } catch (err) {
             console.warn("⚠️ Failed to parse SSE gate status event:", err);
           }
@@ -1252,6 +1259,10 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
       }
 
       clearTimeout(reconnectTimeout);
+      if (attendanceSummaryTimerRef.current) {
+        clearTimeout(attendanceSummaryTimerRef.current);
+        attendanceSummaryTimerRef.current = null;
+      }
       window.removeEventListener("focus", handleVisibilityOrFocus);
       window.removeEventListener("pageshow", handleVisibilityOrFocus);
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);

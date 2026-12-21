@@ -5,6 +5,52 @@ import { db, supabase } from "@/lib/dbAdapter";
 import { jsonWithEtag } from "@/lib/etag";
 
 /**
+ * Strips duplicated nested student objects, redundant key aliases, unused PII,
+ * base64 data URLs, and volatile per-minute fields so JSON payloads stay tiny
+ * and ETag / HTTP 304 responses actually hit.
+ */
+function slimGateLiveRecord(record: any, includeOutMeta = false) {
+    if (!record) return record;
+    const rawPic = record.profilePicture || record.photo || record.student?.profilePicture || "";
+    const safePic = typeof rawPic === "string" && !rawPic.startsWith("data:") ? rawPic : "";
+
+    const base: any = {
+        _id: record._id || record.id,
+        id: record.id || record._id,
+        studentId: typeof record.studentId === "object" ? (record.studentId?._id || record.studentId?.id) : record.studentId,
+        studentName: record.studentName || record.name || record.student?.name || "",
+        registrationId: record.registrationId || record.student?.registrationId || "",
+        hostelName: record.hostelName || record.student?.hostelName || "",
+        roomNumber: record.roomNumber || record.student?.roomNumber || "",
+        year: record.year || record.student?.year || "",
+        semester: record.semester || record.student?.semester || "",
+        profilePicture: safePic || undefined,
+        status: record.status,
+        type: record.type,
+        reason: record.reason,
+        checkOutTime: record.checkOutTime,
+        checkOutISTTime: record.checkOutISTTime || record.checkOutIstTime,
+        checkOutISTDate: record.checkOutISTDate || record.checkOutIstDate,
+        checkInTime: record.checkInTime,
+        checkInISTTime: record.checkInISTTime || record.checkInIstTime,
+        checkInISTDate: record.checkInISTDate || record.checkInIstDate,
+        durationMinutes: record.durationMinutes,
+        gateName: record.gateName,
+    };
+
+    if (includeOutMeta) {
+        if (record.permissionId) base.permissionId = record.permissionId;
+        if (record.expectedReturnDate) base.expectedReturnDate = record.expectedReturnDate;
+        if (record.leaveTo) base.leaveTo = record.leaveTo;
+        if (record.leaveFrom) base.leaveFrom = record.leaveFrom;
+        if (record.leaveReason) base.leaveReason = record.leaveReason;
+        if (record.isOverdue) base.isOverdue = true;
+    }
+
+    return base;
+}
+
+/**
  * GET /api/getpass/live
  * 
  * Live dashboard data for the gate desktop screen.
@@ -104,7 +150,7 @@ export async function GET(request: NextRequest) {
             return jsonWithEtag(request, {
                 success: true,
                 minimal: true,
-                recentActivity: miniRecent,
+                recentActivity: miniRecent.map((r: any) => slimGateLiveRecord(r, false)),
                 summary: {
                     totalStudents: totalStudents || 0,
                     glitchFix: (totalStudents || 0) < uniqueStudentsOut ? (uniqueStudentsOut + 10) : (totalStudents || 0),
@@ -285,7 +331,7 @@ export async function GET(request: NextRequest) {
                 }
             }
 
-            return {
+            return slimGateLiveRecord({
                 ...record,
                 type: effectiveType,
                 permissionId: effectivePermId,
@@ -295,9 +341,7 @@ export async function GET(request: NextRequest) {
                 leaveReason: genuineReason,
                 reason: genuineReason || (isLeave ? "Home Leave" : record.reason),
                 isOverdue,
-                currentDurationMinutes: durationMinutes,
-                currentDurationText: durationText,
-            };
+            }, true);
         });
 
         // ⚡ ASYNC AUTO-HEAL: Update the gate pass record in the database so history & subsequent calls retain correct type
@@ -353,10 +397,10 @@ export async function GET(request: NextRequest) {
                         }
                     }
                 }
-                return {
+                return slimGateLiveRecord({
                     ...p,
                     durationMinutes: mins
-                };
+                }, false);
             });
 
         return jsonWithEtag(request, {

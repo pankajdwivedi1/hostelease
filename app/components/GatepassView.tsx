@@ -539,11 +539,29 @@ export default function GatepassView({
     const profileCache = useRef<Map<string, { student: any; lastOuting: any; ts: number }>>(new Map());
     const hydratedLiveCacheRef = useRef<LiveData | null>(null);
     const liveFetchInFlightRef = useRef<boolean>(false);
+    const lastLiveSyncAtRef = useRef<number>(0);
+    const liveReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
     const LIVE_DATA_CACHE_KEY = "cached_gatepass_live_v1";
     const LIVE_CACHE_MAX_AGE_MS = 48 * 60 * 60 * 1000; // 48 hours for still-outside continuity
 
     const getISTDateKey = (ms: number) => new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const enrichOutDuration = (rec: any, nowMs: number) => {
+        const outMs = rec?.checkOutTime ? new Date(rec.checkOutTime).getTime() : NaN;
+        if (isNaN(outMs)) return rec;
+        const mins = Math.max(0, Math.round((nowMs - outMs) / 60000));
+        const hrs = Math.floor(mins / 60);
+        const remMins = mins % 60;
+        const text = mins <= 0
+            ? "Just now"
+            : hrs >= 24
+                ? `${Math.floor(hrs / 24)}d ${hrs % 24}h ${remMins}m`
+                : hrs > 0
+                    ? `${hrs}h ${remMins}m`
+                    : `${remMins}m`;
+        return { ...rec, currentDurationMinutes: mins, currentDurationText: text };
+    };
 
     const compactLiveRecord = (r: any) => ({
         ...r,
@@ -572,21 +590,7 @@ export default function GatepassView({
             if (Date.now() - cachedTs > LIVE_CACHE_MAX_AGE_MS) return null;
 
             const nowMs = Date.now();
-            const hydratedOut = cachedData.currentlyOut.map((rec: any) => {
-                const outMs = rec?.checkOutTime ? new Date(rec.checkOutTime).getTime() : NaN;
-                if (isNaN(outMs)) return rec;
-                const mins = Math.max(0, Math.round((nowMs - outMs) / 60000));
-                const hrs = Math.floor(mins / 60);
-                const remMins = mins % 60;
-                const text = mins <= 0
-                    ? "Just now"
-                    : hrs >= 24
-                        ? `${Math.floor(hrs / 24)}d ${hrs % 24}h ${remMins}m`
-                        : hrs > 0
-                            ? `${hrs}h ${remMins}m`
-                            : `${remMins}m`;
-                return { ...rec, currentDurationMinutes: mins, currentDurationText: text };
-            });
+            const hydratedOut = cachedData.currentlyOut.map((rec: any) => enrichOutDuration(rec, nowMs));
 
             const sameISTDay = getISTDateKey(cachedTs) === getISTDateKey(nowMs);
             return {
@@ -952,14 +956,22 @@ export default function GatepassView({
         try {
             const tenantSlug = resolveGateTenantSlug();
             const res = await fetch(`/api/getpass/live?minimal=${isMinimal}&tenant=${encodeURIComponent(tenantSlug)}`);
+            if (res.status === 304) {
+                lastLiveSyncAtRef.current = Date.now();
+                return;
+            }
             if (!res.ok) return;
             const data = await res.json();
+            lastLiveSyncAtRef.current = Date.now();
 
             if (data.success) {
                 // ⚡ SMART MERGE: Keep prev currentlyOut ONLY in minimal heartbeat mode (which intentionally omits currentlyOut).
                 // In canonical FULL sync (!data.minimal), always trust server's currentlyOut (including empty []).
+                const nowMs = Date.now();
                 setLiveData(prev => {
-                    const incomingOut = Array.isArray(data.currentlyOut) ? data.currentlyOut : [];
+                    const incomingOut = Array.isArray(data.currentlyOut)
+                        ? data.currentlyOut.map((rec: any) => enrichOutDuration(rec, nowMs))
+                        : [];
                     const prevOut = prev?.currentlyOut || [];
                     const effectiveOut = data.minimal
                         ? ((incomingOut.length > 0 || !prevOut.length) ? incomingOut : prevOut)
@@ -1220,10 +1232,23 @@ export default function GatepassView({
         // Keep local IndexedDB student roster synchronized with live gate events
         updateLocalStudentStatusInCache(studentId, isCheckOut ? "out" : "in", regId).catch(() => {});
 
-        // 🔄 Silently re-sync with canonical server state in the background
-        setTimeout(() => {
-            fetchLiveData(false);
-        }, 500);
+        // 🔄 Debounced background reconciliation (SSE already updates the UI in 0ms).
+        // Avoids firing a full /api/getpass/live download on every single rush-hour scan.
+        const elapsedSinceSync = Date.now() - lastLiveSyncAtRef.current;
+        if (elapsedSinceSync >= 60_000) {
+            if (!liveReconcileTimerRef.current) {
+                liveReconcileTimerRef.current = setTimeout(() => {
+                    liveReconcileTimerRef.current = null;
+                    fetchLiveData(false);
+                }, 3_000);
+            }
+        } else {
+            if (liveReconcileTimerRef.current) clearTimeout(liveReconcileTimerRef.current);
+            liveReconcileTimerRef.current = setTimeout(() => {
+                liveReconcileTimerRef.current = null;
+                fetchLiveData(false);
+            }, 30_000);
+        }
     }, [playSuccessChime, speakStatus, fetchLiveData]);
 
     // Persist latest canonical or optimistic live snapshot for instant next startup
@@ -1384,6 +1409,10 @@ export default function GatepassView({
             return () => {
                 isDisposed = true;
                 if (reconnectTimer) clearTimeout(reconnectTimer);
+                if (liveReconcileTimerRef.current) {
+                    clearTimeout(liveReconcileTimerRef.current);
+                    liveReconcileTimerRef.current = null;
+                }
                 if (devSyncTimer) clearInterval(devSyncTimer);
                 if (eventSource) {
                     eventSource.close();
