@@ -2733,13 +2733,15 @@ export const db = {
                     andConditions.push({
                         wardenStatus: 'pending',
                         status: 'pending',
-                        deanStatus: { notIn: ['rejected', 'cancelled', 'expired'] }
+                        deanStatus: { notIn: ['rejected', 'cancelled', 'expired'] },
+                        toDateTime: { gt: new Date() }
                     });
                 } else if (filters.status === 'pending' && filters.pendingRole === 'dean') {
                     andConditions.push({
                         deanStatus: 'pending',
                         status: { notIn: ['rejected', 'cancelled', 'expired'] },
-                        wardenStatus: { notIn: ['rejected', 'cancelled', 'expired'] }
+                        wardenStatus: { notIn: ['rejected', 'cancelled', 'expired'] },
+                        toDateTime: { gt: new Date() }
                     });
                 } else {
                     andConditions.push({ status: filters.status });
