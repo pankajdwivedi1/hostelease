@@ -116,6 +116,13 @@ export async function POST(request: NextRequest) {
         where: { studentId: canonicalStudentId },
         orderBy: { createdAt: "desc" },
         take: 50,
+        select: {
+          status: true,
+          wardenStatus: true,
+          deanStatus: true,
+          fromDateTime: true,
+          toDateTime: true,
+        },
       });
 
       const conflictingPermission = existingPermissions.find((p) => {
@@ -194,6 +201,9 @@ export async function POST(request: NextRequest) {
         conflict: false as const,
         permission: mapPermissionToCamelCase(created),
       };
+    }, {
+      maxWait: 10000,
+      timeout: 15000,
     });
 
     if (txResult.conflict) {

@@ -5277,6 +5277,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 }
             />
 
+            <ParentConsentVideoModal
+                url={activeConsentVideoUrl}
+                onClose={() => setActiveConsentVideoUrl(null)}
+            />
+
             <footer className={`${showProfile ? 'hidden sm:block' : ''} mt-3 sm:mt-auto py-2 sm:py-6 border-t border-gray-100/50`}>
                 <div className="flex flex-col items-center gap-0.5 sm:gap-1.5 text-center px-4">
                     <p className="text-[8.5px] sm:text-[11px] font-bold tracking-widest text-gray-400/80 uppercase">
