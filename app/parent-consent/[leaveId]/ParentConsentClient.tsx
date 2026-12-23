@@ -134,7 +134,7 @@ export default function ParentConsentClient({
     const chunksRef = useRef<Blob[]>([]);
     const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-    // Clean up streams & audio context on unmount
+    // Clean up streams & audio context ONLY on unmount
     useEffect(() => {
         setIsMobile(isMobileDevice());
         return () => {
@@ -143,11 +143,6 @@ export default function ParentConsentClient({
                     try { track.stop(); } catch {}
                 });
                 streamRef.current = null;
-            }
-            if (stream) {
-                stream.getTracks().forEach(track => {
-                    try { track.stop(); } catch {}
-                });
             }
             if (timerRef.current) {
                 clearInterval(timerRef.current);
@@ -159,7 +154,7 @@ export default function ParentConsentClient({
                 audioContextRef.current.close().catch(() => {});
             }
         };
-    }, [stream]);
+    }, []);
 
     // Sync the stream with the video element whenever stream or recordingState changes
     useEffect(() => {
@@ -328,8 +323,8 @@ export default function ParentConsentClient({
         try {
             let mediaRecorder: MediaRecorder;
             const recorderOptions: MediaRecorderOptions = {
-                videoBitsPerSecond: 800000, // 800 kbps: Super fast ~1.8 MB file size for instant 5-10s upload!
-                audioBitsPerSecond: 64000,  // 64 kbps: Crisp clear voice
+                videoBitsPerSecond: 450000, // 450 kbps: Crisp face video at ~1.3 MB for fast direct R2 upload
+                audioBitsPerSecond: 48000,  // 48 kbps: Clear voice audio
             };
             if (selectedMimeType) {
                 recorderOptions.mimeType = selectedMimeType;
@@ -489,7 +484,8 @@ export default function ParentConsentClient({
         await startCamera();
     };
 
-    // Upload video file to server with live percentage progress tracking
+    // Upload video directly to Cloudflare R2 via presigned URL (0 Railway RAM/bandwidth, real 0–100% progress)
+    // with automatic fallback to /api/parent-consent/upload if R2 CORS is not yet configured.
     const handleUpload = async () => {
         if (chunksRef.current.length === 0) return;
 
@@ -499,76 +495,154 @@ export default function ParentConsentClient({
 
         try {
             const { mimeType, fileExt } = pickConsentMimeType();
-
-            const videoBlob = new Blob(chunksRef.current, { type: mimeType });
-            const videoFile = new File([videoBlob], `consent_${leaveId}.${fileExt}`, { type: mimeType });
-
-            const formData = new FormData();
-            formData.append("leaveId", leaveId);
-            formData.append("video", videoFile);
+            const normalizedContentType = mimeType.includes("mp4") || fileExt === "mp4" ? "video/mp4" : "video/webm";
+            const videoBlob = new Blob(chunksRef.current, { type: normalizedContentType });
+            const query = typeof window !== "undefined" ? window.location.search : "";
 
             console.log("Uploading optimized video size:", (videoBlob.size / 1024 / 1024).toFixed(2), "MB");
 
-            await new Promise<void>((resolve, reject) => {
-                const xhr = new XMLHttpRequest();
-                const query = typeof window !== "undefined" ? window.location.search : "";
-                const endpoint = `/api/parent-consent/upload${query}`;
-                xhr.open("POST", endpoint, true);
+            // 1. Primary path: Direct Browser -> Cloudflare R2 (1 hop, bypasses Railway completely)
+            let directSucceeded = false;
+            try {
+                const tPresign = performance.now();
+                const presignRes = await fetch(`/api/parent-consent/presign${query}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        leaveId,
+                        contentType: normalizedContentType,
+                        fileExt,
+                    }),
+                });
+                const presignMs = Math.round(performance.now() - tPresign);
 
-                let processingInterval: NodeJS.Timeout | null = null;
+                if (presignRes.ok) {
+                    const presignData = await presignRes.json();
+                    if (presignData?.uploadUrl && presignData?.publicUrl) {
+                        const putContentType = presignData.contentType || normalizedContentType;
+                        const tPut = performance.now();
 
-                xhr.upload.onprogress = (event) => {
-                    if (event.lengthComputable) {
-                        // Stage 1 (0% to 75%): Real network bytes transferred from mobile to server
-                        const uploadRatio = event.loaded / event.total;
-                        const realProgress = Math.round(uploadRatio * 75);
-                        setUploadProgress(realProgress);
+                        await new Promise<void>((resolve, reject) => {
+                            const xhr = new XMLHttpRequest();
+                            xhr.open("PUT", presignData.uploadUrl, true);
+                            xhr.timeout = 120000;
+                            xhr.setRequestHeader("Content-Type", putContentType);
 
-                        // When all bytes leave mobile socket, start smooth cloud processing progression (75% -> 95%)
-                        if (uploadRatio >= 1.0 && !processingInterval) {
-                            let currentProc = 75;
-                            processingInterval = setInterval(() => {
-                                currentProc += 3;
-                                if (currentProc >= 95) {
-                                    if (processingInterval) clearInterval(processingInterval);
-                                    setUploadProgress(95);
-                                } else {
-                                    setUploadProgress(currentProc);
+                            xhr.upload.onprogress = (event) => {
+                                if (event.lengthComputable) {
+                                    // Real byte progress straight to Cloudflare R2 (0% -> 90%)
+                                    const pct = Math.min(90, Math.max(1, Math.round((event.loaded / event.total) * 90)));
+                                    setUploadProgress(pct);
                                 }
-                            }, 200);
-                        }
-                    }
-                };
+                            };
 
-                xhr.onload = () => {
-                    if (processingInterval) clearInterval(processingInterval);
-                    if (xhr.status >= 200 && xhr.status < 300) {
+                            xhr.onload = () => {
+                                if (xhr.status >= 200 && xhr.status < 300) {
+                                    setUploadProgress(94);
+                                    resolve();
+                                } else {
+                                    reject(new Error(`Direct R2 PUT failed (${xhr.status})`));
+                                }
+                            };
+                            xhr.onerror = () => reject(new Error("Direct R2 network/CORS error"));
+                            xhr.ontimeout = () => reject(new Error("Direct R2 upload timed out"));
+                            xhr.send(videoBlob);
+                        });
+                        const r2PutMs = Math.round(performance.now() - tPut);
+
+                        // Save R2 URL in DB via lightweight JSON call (~200 bytes)
+                        const tConfirm = performance.now();
+                        const confirmRes = await fetch(`/api/parent-consent/confirm${query}`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                leaveId,
+                                consentUrl: presignData.publicUrl,
+                            }),
+                        });
+                        const confirmMs = Math.round(performance.now() - tConfirm);
+                        console.log(`⚡ [Direct R2 Upload] presign=${presignMs}ms, r2Put=${r2PutMs}ms, confirm=${confirmMs}ms, size=${(videoBlob.size / 1024 / 1024).toFixed(2)}MB`);
+
+                        if (!confirmRes.ok) {
+                            const errJson = await confirmRes.json().catch(() => ({}));
+                            throw new Error(errJson?.error || "Failed to confirm consent upload");
+                        }
+
                         setUploadProgress(100);
-                        setTimeout(() => resolve(), 300);
-                    } else {
-                        let errMsg = "Upload failed";
-                        try {
-                            const res = JSON.parse(xhr.responseText);
-                            errMsg = res.error || errMsg;
-                        } catch (e) {}
-                        if (xhr.status === 413) {
-                            errMsg = "वीडियो का आकार बहुत बड़ा है। कृपया छोटा वीडियो रिकॉर्ड करें। (Video is too large to upload.)";
-                        }
-                        reject(new Error(errMsg));
+                        await new Promise((r) => setTimeout(r, 150));
+                        directSucceeded = true;
                     }
-                };
+                }
+            } catch (directErr) {
+                console.warn("Direct R2 upload unavailable, falling back to server upload:", directErr);
+                setUploadProgress(0);
+            }
 
-                xhr.onerror = () => {
-                    if (processingInterval) clearInterval(processingInterval);
-                    reject(new Error("नेटवर्क त्रुटि। कृपया इंटरनेट कनेक्शन जांचें। (Network error. Please check your internet connection.)"));
-                };
-                xhr.ontimeout = () => {
-                    if (processingInterval) clearInterval(processingInterval);
-                    reject(new Error("अपलोड टाइमआउट। कृपया पुनः प्रयास करें। (Upload timed out. Please retry.)"));
-                };
+            // 2. Automatic zero-error fallback via server proxy (used if R2 CORS isn't added yet)
+            if (!directSucceeded) {
+                const videoFile = new File([videoBlob], `consent_${leaveId}.${fileExt}`, { type: normalizedContentType });
+                const formData = new FormData();
+                formData.append("leaveId", leaveId);
+                formData.append("video", videoFile);
 
-                xhr.send(formData);
-            });
+                await new Promise<void>((resolve, reject) => {
+                    const xhr = new XMLHttpRequest();
+                    const endpoint = `/api/parent-consent/upload${query}`;
+                    xhr.open("POST", endpoint, true);
+
+                    let processingInterval: NodeJS.Timeout | null = null;
+
+                    xhr.upload.onprogress = (event) => {
+                        if (event.lengthComputable) {
+                            const uploadRatio = event.loaded / event.total;
+                            const realProgress = Math.round(uploadRatio * 75);
+                            setUploadProgress(realProgress);
+
+                            if (uploadRatio >= 1.0 && !processingInterval) {
+                                let currentProc = 75;
+                                processingInterval = setInterval(() => {
+                                    currentProc += 3;
+                                    if (currentProc >= 95) {
+                                        if (processingInterval) clearInterval(processingInterval);
+                                        setUploadProgress(95);
+                                    } else {
+                                        setUploadProgress(currentProc);
+                                    }
+                                }, 200);
+                            }
+                        }
+                    };
+
+                    xhr.onload = () => {
+                        if (processingInterval) clearInterval(processingInterval);
+                        if (xhr.status >= 200 && xhr.status < 300) {
+                            setUploadProgress(100);
+                            setTimeout(() => resolve(), 300);
+                        } else {
+                            let errMsg = "Upload failed";
+                            try {
+                                const res = JSON.parse(xhr.responseText);
+                                errMsg = res.error || errMsg;
+                            } catch (e) {}
+                            if (xhr.status === 413) {
+                                errMsg = "वीडियो का आकार बहुत बड़ा है। कृपया छोटा वीडियो रिकॉर्ड करें। (Video is too large to upload.)";
+                            }
+                            reject(new Error(errMsg));
+                        }
+                    };
+
+                    xhr.onerror = () => {
+                        if (processingInterval) clearInterval(processingInterval);
+                        reject(new Error("नेटवर्क त्रुटि। कृपया इंटरनेट कनेक्शन जांचें। (Network error. Please check your internet connection.)"));
+                    };
+                    xhr.ontimeout = () => {
+                        if (processingInterval) clearInterval(processingInterval);
+                        reject(new Error("अपलोड टाइमआउट। कृपया पुनः प्रयास करें। (Upload timed out. Please retry.)"));
+                    };
+
+                    xhr.send(formData);
+                });
+            }
 
             setRecordingState("success");
         } catch (err: any) {
@@ -588,23 +662,18 @@ export default function ParentConsentClient({
     };
 
     return (
-        <div className="min-h-screen bg-gradient-to-tr from-slate-900 via-indigo-950 to-slate-900 text-slate-100 flex flex-col items-center justify-center p-2 sm:p-4 py-2.5 sm:py-6">
+        <div className="h-[100dvh] overflow-hidden sm:h-auto sm:min-h-screen sm:overflow-visible bg-gradient-to-tr from-slate-900 via-indigo-950 to-slate-900 text-slate-100 flex flex-col items-center justify-start sm:justify-center px-3 pt-1 pb-2 sm:p-4 sm:py-6">
             
             {/* Header branding */}
-            <div className="text-center mb-2 sm:mb-4 max-w-lg w-full">
-                <div className="inline-flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 sm:py-1 rounded-full text-indigo-400 text-[10px] sm:text-xs font-black uppercase tracking-wider mb-1 sm:mb-2">
-                    <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> Secure Parent Consent Portal
+            <div className="text-center mb-1.5 sm:mb-4 max-w-xl w-full shrink-0">
+                <div className="inline-flex items-center justify-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-indigo-300 text-[9.5px] sm:text-xs font-black uppercase tracking-wider leading-tight">
+                    <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-indigo-400" />
+                    <span>Secure Parent Consent Hostel Outing Approval</span>
                 </div>
-                <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white leading-tight">
-                    Hostel Outing Approval
-                </h1>
-                <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5 font-semibold">
-                    अभिभावक वीडियो सहमति सत्यापन पोर्टल
-                </p>
             </div>
 
-            {/* Main card */}
-            <div className="bg-slate-950/40 backdrop-blur-md border border-slate-800/80 w-full max-w-xl rounded-2xl sm:rounded-3xl p-3 sm:p-5 md:p-6 shadow-2xl space-y-2.5 sm:space-y-4">
+            {/* Main card (borderless on mobile, framed card on desktop) */}
+            <div className="w-full max-w-xl space-y-2 sm:bg-slate-950/40 sm:backdrop-blur-md sm:border sm:border-slate-800/80 sm:rounded-3xl sm:p-5 md:p-6 sm:shadow-2xl sm:space-y-4">
 
                 {recordingState === "success" ? (
                     <div className="text-center py-10 space-y-6 flex flex-col items-center">
@@ -638,9 +707,9 @@ export default function ParentConsentClient({
                             </div>
                         )}
 
-                        <div className="space-y-2 sm:space-y-3">
+                        <div className="space-y-1.5 sm:space-y-3">
                             {/* Dynamic bilingual text container (no outer card border/bg) */}
-                            <div className="space-y-1.5 sm:space-y-3 py-0.5 sm:py-1">
+                            <div className="space-y-1 sm:space-y-3 py-0 sm:py-1">
                                 <div className="flex flex-row justify-between items-center w-full gap-2 text-slate-300">
                                     <span className="font-extrabold text-indigo-400 text-[13px] sm:text-[15px] whitespace-nowrap">
                                         📜 Read script aloud / जोर से पढ़ें
@@ -654,26 +723,28 @@ export default function ParentConsentClient({
 
                                 {/* Hindi Script */}
                                 <div className="leading-relaxed text-[15px] text-slate-100 text-justify">
-                                    <span className="text-[13px] sm:text-sm font-black text-indigo-400 block mb-0.5">हिंदी में:</span>
-                                    "नमस्कार। मेरा नाम <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{parentName}</span> है। मैं अपने पुत्र/पुत्री <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{studentName}</span> को दिनांक <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{startDate}</span> से दिनांक <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{endDate}</span> तक अवकाश लेने की अनुमति देता/देती हूँ। इस अवधि के दौरान मेरे बच्चे की जिम्मेदारी मेरी होगी। अतः मेरे बच्चे का अवकाश स्वीकृत करें। धन्यवाद।"
+                                    <span className="text-[13px] sm:text-sm font-black text-indigo-400 mr-1.5">हिंदी में:</span>
+                                    "नमस्कार। मेरा नाम <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{parentName}</span> है। मैं अपने पुत्र/पुत्री <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{studentName}</span> को दिनांक <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{startDate}</span> से दिनांक <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{endDate}</span> तक अवकाश लेने की अनुमति देता/देती हूँ। अतः मेरे बच्चे का अवकाश स्वीकृत करें। धन्यवाद।"
                                 </div>
 
                                 <div className="h-px bg-slate-800/30 my-0.5" />
 
                                 {/* English Script */}
                                 <div className="leading-relaxed text-[15px] text-slate-300 text-justify">
-                                    <span className="text-[13px] sm:text-sm font-black text-indigo-400 block mb-0.5">In English:</span>
-                                    "Namaskar. My name is <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{parentName}</span>. I grant permission for my son/daughter <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{studentName}</span> to take leave from <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{startDate}</span> to <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{endDate}</span>. I will be responsible for my child during this period. Please approve my child's leave. Thank you."
+                                    <span className="text-[13px] sm:text-sm font-black text-indigo-400 mr-1.5">In English:</span>
+                                    "Namaskar. My name is <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{parentName}</span>. I grant permission for my son/daughter <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{studentName}</span> to take leave from <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{startDate}</span> to <span className="text-indigo-300 font-bold border-b border-indigo-500/30 pb-0.5">{endDate}</span>. Please approve my child's leave. Thank you."
                                 </div>
                             </div>
 
-                            {/* ⏱️ Recording Notice Banner (Red Pen Area) */}
-                            <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg sm:rounded-xl p-2 sm:p-2.5 text-center text-[13px] sm:text-[15px] text-amber-200/90 font-medium shadow-sm leading-snug sm:leading-relaxed">
+                            {/* ⏱️ Recording Notice Banner */}
+                            <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg sm:rounded-xl p-1.5 sm:p-2.5 text-center text-[10px] sm:text-[11px] text-amber-200/90 font-medium shadow-sm leading-snug sm:leading-relaxed">
                                 ⏱️ <span className="font-bold text-amber-300">Recording Limit: 24 Seconds</span>, Ensure that your face is clearly visible during the recording | <span className="font-bold text-amber-300">रिकॉर्डिंग समय सीमा: 24 सेकंड है</span>, ध्यान दें कि रिकॉर्डिंग के दौरान आपका चेहरा साफ़-साफ़ दिखाई दे।
                             </div>
 
-                            {/* Camera / Recording Card Container (Matches Add Student Profile Photo Dimensions) */}
-                            <div className="space-y-2 sm:space-y-3 border-2 border-dashed border-slate-700/80 p-2 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col items-center justify-center bg-slate-900/40 transition-all min-h-[100px] sm:min-h-[160px] w-full max-w-[260px] sm:max-w-[320px] mx-auto shadow-md">
+                            {/* Camera / Recording Card Container (Widens in review mode for side-by-side layout) */}
+                            <div className={`space-y-1.5 sm:space-y-3 border-2 border-dashed border-slate-700/80 p-1.5 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col items-center justify-center bg-slate-900/40 transition-all min-h-[90px] sm:min-h-[160px] w-full mx-auto shadow-md ${
+                                recordingState === "review" ? "max-w-full sm:max-w-[460px]" : "max-w-[260px] sm:max-w-[320px]"
+                            }`}>
                                 
                                 {/* Initial State: Before camera is opened (Screenshot 2 structure) */}
                                 {recordingState === "idle" && !stream && (
@@ -737,7 +808,7 @@ export default function ParentConsentClient({
                                                     <button
                                                         type="button"
                                                         onClick={() => startRecording()}
-                                                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 shadow-md active:scale-95 cursor-pointer"
+                                                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 shadow-md active:scale-95 cursor-pointer whitespace-nowrap"
                                                     >
                                                         <Video className="w-3.5 h-3.5" />
                                                         <span>START RECORDING</span>
@@ -766,10 +837,10 @@ export default function ParentConsentClient({
                                     </div>
                                 )}
 
-                                {/* Video Review State */}
+                                {/* Video Review State (Video left + Voice badge & actions stacked on right) */}
                                 {recordingState === "review" && videoUrl && (
-                                    <div className="flex flex-col items-center gap-3 w-full">
-                                        <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-slate-700 bg-black shadow-md">
+                                    <div className="flex flex-row items-center gap-1.5 sm:gap-3 w-full">
+                                        <div className="relative w-[66%] shrink-0 aspect-square max-h-[215px] sm:max-h-none sm:w-[58%] sm:aspect-[4/3] rounded-xl sm:rounded-2xl overflow-hidden border border-slate-700 bg-black shadow-md">
                                             <video
                                                 ref={videoPlaybackRef}
                                                 src={videoUrl}
@@ -785,30 +856,31 @@ export default function ParentConsentClient({
                                             />
                                         </div>
 
-                                        {/* 🎙️ Voice Verified Indicator Badge */}
-                                        {isVoiceVerified && (
-                                            <div className="w-full bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-2.5 py-1.5 flex items-center justify-center gap-1.5 text-emerald-400 text-[10px] font-bold shadow-sm">
-                                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                                <span>आवाज़ सत्यापित (Voice & Sound Recorded)</span>
-                                            </div>
-                                        )}
+                                        <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5 sm:gap-2">
+                                            {/* 🎙️ Voice Verified Indicator Badge */}
+                                            {isVoiceVerified && (
+                                                <div className="w-full bg-emerald-500/10 border border-emerald-500/30 rounded-lg sm:rounded-xl px-1 py-1 flex items-center justify-center gap-1 text-emerald-400 text-[7.5px] sm:text-[9.5px] font-bold leading-tight text-center shadow-sm">
+                                                    <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                                    <span>आवाज़ सत्यापित<br className="sm:hidden" /> <span className="hidden sm:inline">(Voice Recorded)</span><span className="sm:hidden">(Verified)</span></span>
+                                                </div>
+                                            )}
 
-                                        <div className="flex items-center justify-center gap-1.5 sm:gap-2 w-full">
                                             <button
                                                 type="button"
                                                 onClick={handleRetry}
-                                                className="flex-1 px-2 sm:px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[9px] sm:text-[10px] font-black uppercase whitespace-nowrap rounded-xl transition-all border border-slate-700 flex items-center justify-center gap-1 cursor-pointer"
+                                                className="w-full px-1 sm:px-2 py-1.5 sm:py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[7.5px] sm:text-[9.5px] font-black uppercase whitespace-nowrap rounded-lg sm:rounded-xl transition-all border border-slate-700 flex items-center justify-center gap-1 cursor-pointer"
                                             >
-                                                <RefreshCw className="w-3 h-3 shrink-0" />
+                                                <RefreshCw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                                                 <span>Record Again</span>
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={handleUpload}
-                                                className="flex-1 px-2 sm:px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[9px] sm:text-[10px] font-black uppercase whitespace-nowrap rounded-xl transition-all flex items-center justify-center gap-1 shadow-md active:scale-95 cursor-pointer"
+                                                className="w-full px-1.5 sm:px-2 py-1.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-[8.5px] sm:text-[9.5px] font-black uppercase whitespace-nowrap rounded-lg sm:rounded-xl transition-all flex items-center justify-center gap-1 shadow-md active:scale-95 cursor-pointer"
                                             >
-                                                <UploadCloud className="w-3 h-3 shrink-0" />
-                                                <span>Submit Consent</span>
+                                                <UploadCloud className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                                <span className="sm:hidden">Submit</span>
+                                                <span className="hidden sm:inline">Submit Consent</span>
                                             </button>
                                         </div>
                                     </div>
@@ -865,10 +937,10 @@ export default function ParentConsentClient({
                             </div>
 
                             {recordingState === "review" && (
-                                <div className="p-3.5 bg-indigo-500/10 border border-indigo-500/20 rounded-2xl text-[11px] text-indigo-200 leading-relaxed max-w-md mx-auto text-center mt-2 flex flex-col gap-1 shadow-sm">
+                                <div className="p-2 sm:p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl sm:rounded-2xl text-[10px] sm:text-[11px] text-indigo-200 leading-snug sm:leading-relaxed max-w-md mx-auto text-center mt-1 sm:mt-2 flex flex-col gap-0.5 sm:gap-1 shadow-sm">
                                     <span className="font-bold text-indigo-300">📢 आवाज नहीं आने पर सलाह (Audio Tip):</span>
                                     <span>यदि आपको आवाज नहीं आ रही है, तो कृपया सुनिश्चित करें कि आपका मोबाइल <strong>साइलेंट मोड (Silent Mode)</strong> पर न हो और फोन की आवाज बढ़ाएं।</span>
-                                    <span className="text-[10px] text-indigo-400 opacity-90">(If you cannot hear your voice, please check that your device is <strong>not on Silent/Vibrate Mode</strong> and increase your volume.)</span>
+                                    <span className="text-[9px] sm:text-[10px] text-indigo-400 opacity-90">(If you cannot hear your voice, please check that your device is <strong>not on Silent/Vibrate Mode</strong> and increase your volume.)</span>
                                 </div>
                             )}
 
@@ -878,7 +950,7 @@ export default function ParentConsentClient({
             </div>
             
             {/* Trust badge footer */}
-            <div className="mt-8 text-center text-slate-600 text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5">
+            <div className="mt-2 sm:mt-8 text-center text-slate-600 text-[8.5px] sm:text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5 shrink-0">
                 🛡️ End-to-End Secure File Transmission
             </div>
         </div>
