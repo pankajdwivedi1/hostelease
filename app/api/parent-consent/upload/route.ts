@@ -153,9 +153,20 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      await db.permissions.update(leaveId, {
+      const updatedPerm = await db.permissions.update(leaveId, {
         parentConsentUrl: consentUrl,
         parentStatus: "approved",
+      });
+      const { broadcastPermissionUpdate } = await import("@/lib/eventEmitter");
+      broadcastPermissionUpdate({
+        tenantId: student?.tenantId || undefined,
+        permissionId: leaveId,
+        studentId: String(student?.id || student?._id || updatedPerm?.studentId || permission?.studentId || ""),
+        status: updatedPerm?.status || permission?.status || "pending",
+        wardenStatus: updatedPerm?.wardenStatus || permission?.wardenStatus,
+        deanStatus: updatedPerm?.deanStatus || permission?.deanStatus,
+        parentStatus: "approved",
+        parentConsentUrl: consentUrl,
       });
     } catch (updateErr) {
       console.error("Failed to update permission with db.permissions.update:", updateErr);

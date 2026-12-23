@@ -84,6 +84,7 @@ export interface PermissionUpdateEvent {
     wardenStatus?: string;
     deanStatus?: string;
     parentStatus?: string;
+    parentConsentUrl?: string;
     timestamp: number;
 }
 

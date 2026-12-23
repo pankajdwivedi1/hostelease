@@ -2,6 +2,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
  * Cloudflare R2 configuration
@@ -57,6 +58,29 @@ export async function uploadConsentToR2(
 
   const base = (process.env.R2_PUBLIC_URL || R2_PHOTOS_PUBLIC_BASE).replace(/\/$/, "");
   return `${base}/${key}`;
+}
+
+export async function createConsentPresignedUpload(
+  key: string,
+  contentType: string,
+  expiresInSeconds = 300
+): Promise<{ uploadUrl: string; publicUrl: string; key: string; contentType: string }> {
+  const client = getR2Client();
+  const bucket = process.env.R2_BUCKET_NAME || "hosteleaze-consent";
+
+  // Sign only Bucket, Key, and ContentType so browsers never hit SignatureDoesNotMatch
+  // on optional Cache-Control headers during direct PUT uploads.
+  const command = new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    ContentType: contentType,
+  });
+
+  const uploadUrl = await getSignedUrl(client, command, { expiresIn: expiresInSeconds });
+  const base = (process.env.R2_PUBLIC_URL || R2_PHOTOS_PUBLIC_BASE).replace(/\/$/, "");
+  const publicUrl = `${base}/${key}`;
+
+  return { uploadUrl, publicUrl, key, contentType };
 }
 
 export async function uploadPhotoToR2(

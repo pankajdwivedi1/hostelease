@@ -1745,7 +1745,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                         ...(data.status !== undefined ? { status: data.status } : {}),
                                         ...(data.wardenStatus !== undefined ? { wardenStatus: data.wardenStatus } : {}),
                                         ...(data.deanStatus !== undefined ? { deanStatus: data.deanStatus } : {}),
-                                        ...(data.parentStatus !== undefined ? { parentStatus: data.parentStatus } : {})
+                                        ...(data.parentStatus !== undefined ? { parentStatus: data.parentStatus } : {}),
+                                        ...(data.parentConsentUrl !== undefined ? { parentConsentUrl: data.parentConsentUrl } : {}),
                                     };
                                 }
                                 return p;
