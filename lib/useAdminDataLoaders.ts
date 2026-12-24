@@ -335,9 +335,10 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     const activeHostelFilter = targetHostel !== undefined ? targetHostel : hostelFilter;
     const targetSlug = getActiveTenantSlug();
     const tenantKeys = getTenantCacheKeys(targetSlug);
+    const pageSize = typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches ? 8 : 5;
     let hydratedCache = false;
 
-    // ⚡ STALE-WHILE-REVALIDATE: Show cached initial 5 rows at 0ms while ALWAYS fetching live DB below
+    // ⚡ STALE-WHILE-REVALIDATE: Show cached initial rows at 0ms while ALWAYS fetching live DB below
     if (
       !fetchAll &&
       targetOffset === 0 &&
@@ -353,7 +354,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setPermissions(parsed.slice(0, 5));
+            setPermissions(parsed.slice(0, pageSize));
             if (cachedTotal) setTotalPermissionsCount(Number(cachedTotal) || parsed.length);
             hydratedCache = true;
           }
@@ -368,7 +369,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     }
 
     try {
-      const limitQuery = fetchAll ? '' : '&limit=5';
+      const limitQuery = fetchAll ? '' : `&limit=${pageSize}`;
       const offsetQuery = !fetchAll && targetOffset > 0 ? `&offset=${targetOffset}` : '';
       const excludeInactiveQuery = status === "all" ? '&excludeInactive=true' : '';
       const url = new URL(`/api/permissions?light=true&status=${status}${limitQuery}${offsetQuery}${excludeInactiveQuery}`, window.location.origin);

@@ -5028,8 +5028,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             />
 
                             {latestPermission && latestPermission.status !== 'cancelled' ? (
-                                <div className="space-y-2.5 sm:space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
-                                    <div className="lg:col-span-5">
+                                <div className="space-y-2.5 sm:space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[368px_minmax(0,1fr)] lg:gap-5 lg:items-start">
+                                    <div className="min-w-0">
                                         <StudentLatestStatusCard
                                             latestPermission={latestPermission}
                                             studentProfile={studentProfile}
@@ -5045,7 +5045,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                             prefetchedVideoUrls={prefetchedVideoUrls}
                                         />
                                     </div>
-                                    <div className="lg:col-span-7">
+                                    <div className="min-w-0">
                                         <StudentHomeInfoSection
                                             studentProfile={studentProfile}
                                             mobileProfileTab={mobileProfileTab}

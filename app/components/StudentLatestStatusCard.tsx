@@ -94,18 +94,18 @@ export default function StudentLatestStatusCard({
 
                                     return (
                                         <div className="bg-white p-3 rounded-2xl border border-gray-200 shadow-sm mb-4 animate-in fade-in slide-in-from-bottom-2 duration-500 font-outfit">
-                                            <div className="flex items-center justify-between mb-2 border-b border-gray-100 pb-1.5 gap-2">
-                                                <h3 className="text-[9px] sm:text-[9.5px] font-bold text-gray-400 uppercase tracking-wider">Active Request Status</h3>
-                                                <div className="flex items-center gap-1.5 shrink-0">
+                                            <div className="flex items-center justify-between mb-2 border-b border-gray-100 pb-1.5 gap-1.5 flex-wrap sm:flex-nowrap">
+                                                <h3 className="text-[8.5px] sm:text-[9px] font-bold text-gray-400 uppercase tracking-wider whitespace-nowrap shrink-0">Active Request</h3>
+                                                <div className="flex items-center gap-1 shrink-0">
                                                     {/* ✏️ Option B: Edit Leave Button (Visible strictly before approval & before expiry) */}
                                                     {!isParentView && studentProfile?.studentStatus !== 'out' && !isCancelled && !isRejected && !isLeaveExpired && !isApproved && (
                                                         <button
                                                             type="button"
                                                             onClick={() => openStudentEditLeaveModal(latestPermission)}
-                                                            className="px-2 py-0.5 rounded-md text-[9px] sm:text-[9.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 hover:border-blue-300 transition-all flex items-center gap-1 cursor-pointer"
+                                                            className="px-1.5 py-0.5 rounded-md text-[8px] sm:text-[8.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 hover:border-blue-300 transition-all flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
                                                             title="Edit Leave Details (Before Approval)"
                                                         >
-                                                            <span className="text-[10px]">✏️</span> Edit Leave
+                                                            <span className="text-[9px]">✏️</span> Edit Leave
                                                         </button>
                                                     )}
                                                     {/* 🗑️ Option A: Remove Leave Button (Visible strictly before approval & before expiry when student is in campus) */}
@@ -114,13 +114,13 @@ export default function StudentLatestStatusCard({
                                                             type="button"
                                                             disabled={isRemovingLeave}
                                                             onClick={() => handleRemoveLeave(latestPermission._id || latestPermission.id || "")}
-                                                            className="px-2 py-0.5 rounded-md text-[9px] sm:text-[9.5px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 hover:border-rose-300 transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                                            className="px-1.5 py-0.5 rounded-md text-[8px] sm:text-[8.5px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 hover:border-rose-300 transition-all flex items-center gap-0.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                                                             title="Remove this unapproved leave request permanently"
                                                         >
-                                                            <span className="text-[10px]">🗑️</span> {isRemovingLeave ? 'Removing...' : 'Remove Leave'}
+                                                            <span className="text-[9px]">🗑️</span> {isRemovingLeave ? 'Removing...' : 'Remove Leave'}
                                                         </button>
                                                     )}
-                                                    <div className={`px-2 py-0.5 rounded-md text-[9px] sm:text-[9.5px] font-black uppercase tracking-wider ${
+                                                    <div className={`px-1.5 py-0.5 rounded-md text-[8px] sm:text-[8.5px] font-black uppercase tracking-wider whitespace-nowrap ${
                                                         isApproved ? 'bg-green-100 text-green-700 border border-green-200' :
                                                         isRejected ? 'bg-red-100 text-red-700 border border-red-200' :
                                                         isCancelled ? 'bg-slate-100 text-slate-600 border border-slate-200' :
@@ -131,10 +131,10 @@ export default function StudentLatestStatusCard({
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div className="flex flex-col md:flex-row gap-2 md:gap-4 items-stretch">
+                                            <div className="flex flex-col md:flex-row lg:flex-col gap-2 md:gap-4 lg:gap-2 items-stretch">
                                                 {/* Left Side: Student Info & Approvals */}
-                                                <div className="w-full md:w-auto shrink-0 flex flex-row md:flex-col items-stretch md:items-start justify-between md:justify-start gap-2">
-                                                    <div className="flex flex-col justify-between gap-1.5 bg-gray-50/80 p-2 md:p-2.5 rounded-lg border border-gray-100 flex-1 md:flex-initial md:w-fit shrink-0">
+                                                <div className="w-full md:w-auto lg:w-full shrink-0 flex flex-row md:flex-col items-stretch md:items-start justify-between md:justify-start gap-2">
+                                                    <div className="flex flex-col justify-between gap-1.5 bg-gray-50/80 p-2 md:p-2.5 rounded-lg border border-gray-100 flex-1 md:flex-initial md:w-fit lg:w-full shrink-0">
                                                         <div className="flex items-start md:items-center gap-1.5 md:gap-2">
                                                             <div className="w-4 h-4 md:w-5 md:h-5 rounded-md bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 mt-0.5 md:mt-0">
                                                                 <svg className="w-3 h-3 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
@@ -323,13 +323,13 @@ export default function StudentLatestStatusCard({
                                                     </div>
                                                 </div>
 
-                                                {/* Vertical Separator */}
-                                                <div className="hidden md:block w-[1px] md:w-[2px] bg-blue-100/50 my-1 rounded-full"></div>
+                                                {/* Vertical Separator (tablet only; stacked on mobile & desktop) */}
+                                                <div className="hidden md:block lg:hidden w-[1px] md:w-[2px] bg-blue-100/50 my-1 rounded-full"></div>
 
-                                                {/* Right Side: Reason Message */}
-                                                <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
-                                                    <div className="bg-gray-50/50 p-2 md:p-4 rounded-lg border border-gray-100 h-full flex items-center justify-center">
-                                                        <p className="text-[8.5px] md:text-xs text-gray-600 font-medium leading-relaxed italic text-justify">
+                                                {/* Reason Message & WhatsApp Button (side-by-side on mobile, stacked on tablet/desktop) */}
+                                                <div className="flex-1 min-w-0 flex flex-row md:flex-col items-stretch justify-between gap-1.5 md:gap-2">
+                                                    <div className="flex-1 min-w-0 bg-gray-50/50 p-2 md:p-4 lg:p-2.5 rounded-lg border border-gray-100 md:h-full lg:h-auto flex items-center justify-center">
+                                                        <p className="text-[8.5px] md:text-xs text-gray-600 font-medium leading-relaxed italic text-center md:text-justify">
                                                             "{latestPermission.reason}"
                                                         </p>
                                                     </div>
@@ -347,9 +347,9 @@ export default function StudentLatestStatusCard({
                                                                 const phone = studentProfile.parentPhone ? (studentProfile.parentPhone.startsWith('91') ? studentProfile.parentPhone : '91' + studentProfile.parentPhone) : '';
                                                                 window.open(`https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(text)}`, "_blank");
                                                             }}
-                                                            className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-black text-[9px] md:text-xs uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5 border border-emerald-500/20"
+                                                            className="shrink-0 w-auto md:w-full px-2.5 md:px-0 py-1.5 md:py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[9.5px] md:text-xs tracking-wide shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1 md:gap-1.5 border border-emerald-500/20 whitespace-nowrap cursor-pointer"
                                                         >
-                                                            <span>💬</span> Share WhatsApp Video Consent
+                                                            <span>💬</span> Share consent
                                                         </button>
                                                     )}
                                                 </div>

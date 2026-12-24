@@ -3278,7 +3278,19 @@ export default function AdminDashboard({
     const rightFrom = parseFlexibleDate(right.fromDateTime)?.getTime() || 0;
     return rightFrom - leftFrom;
   }), [filteredPermissions]);
-  const permissionPageSize = 5;
+  const [permissionPageSize, setPermissionPageSize] = useState<number>(5);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    setPermissionPageSize(mq.matches ? 8 : 5);
+    const onChange = () => {
+      setPermissionPageSize(mq.matches ? 8 : 5);
+      setPermissionPage(0);
+      fetchPermissionsRef.current(undefined, true, false, undefined, 0);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const hasClientPermissionFilter = Boolean(
     searchQuery.trim() ||
     statusFilter !== "all" ||

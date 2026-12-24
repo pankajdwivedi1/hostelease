@@ -566,11 +566,11 @@ export default function AdminPermissionsTab({
 
 
 
-                  <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-3.5">
+                  <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-4 lg:gap-2.5">
 
                     {(isPermissionsLoading && permissions.length === 0) ? (
 
-                      <div className="lg:col-span-2 flex flex-col items-center justify-center py-12 gap-3 bg-white/40 rounded-2xl border border-gray-100 shadow-sm animate-pulse">
+                      <div className="lg:col-span-4 flex flex-col items-center justify-center py-12 gap-3 bg-white/40 rounded-2xl border border-gray-100 shadow-sm animate-pulse">
 
                         <div className="h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600"></div>
 
@@ -580,7 +580,7 @@ export default function AdminPermissionsTab({
 
                     ) : filteredPermissions.length === 0 ? (
 
-                      <p className="lg:col-span-2 text-secondary text-center py-8">No permissions found</p>
+                      <p className="lg:col-span-4 text-secondary text-center py-8">No permissions found</p>
 
                     ) : (
 
@@ -618,9 +618,9 @@ export default function AdminPermissionsTab({
 
                         return (
 
-                          <div key={permission._id} className="rounded-lg border border-solid border-[#9CA3AF] bg-filler p-2 md:p-3">
+                          <div key={permission._id} className="rounded-lg border border-solid border-[#9CA3AF] bg-filler p-2 md:p-3 lg:p-2.5">
 
-                            <div className="flex flex-row items-start md:items-stretch gap-2 md:gap-4">
+                            <div className="flex flex-row items-start md:items-stretch gap-2 md:gap-4 lg:gap-2">
 
                               {allowBulkPermissionManagement && (
 
@@ -656,11 +656,11 @@ export default function AdminPermissionsTab({
 
                               )}
 
-                              <div className="flex-1 min-w-0 flex flex-col md:flex-row gap-2 md:gap-4 lg:gap-2.5 items-stretch">
+                              <div className="flex-1 min-w-0 flex flex-col md:flex-row lg:flex-col gap-2 md:gap-4 lg:gap-2 items-stretch">
 
-                                {/* Left Side: Student Info & Approvals */}
+                                {/* Left Side: Student Info & Approvals (Full width on desktop) */}
 
-                                <div className="w-full md:w-[390px] lg:w-[295px] shrink-0 flex flex-row md:flex-col gap-1 md:gap-2.5">
+                                <div className="w-full md:w-[390px] lg:w-full shrink-0 flex flex-row md:flex-col gap-1 md:gap-2.5 lg:gap-2">
 
                                   <div className="flex flex-col flex-1 min-w-0 md:w-full">
 
@@ -736,7 +736,7 @@ export default function AdminPermissionsTab({
 
                                         </div>
 
-                                        <div className="flex flex-col md:flex-row lg:flex-wrap md:items-center gap-0.5 md:gap-1.5 lg:gap-x-1 lg:gap-y-0 mt-0.5 text-[8px] sm:text-[9px] md:text-[10px] lg:text-[9.5px] text-secondary font-medium md:whitespace-nowrap lg:whitespace-normal">
+                                        <div className="flex flex-col md:flex-row lg:flex-wrap md:items-center gap-0.5 md:gap-1.5 lg:gap-x-1 lg:gap-y-0 mt-0.5 text-[8px] sm:text-[9px] md:text-[10px] lg:text-[8.5px] text-secondary font-medium md:whitespace-nowrap lg:whitespace-normal">
 
                                           <span className="whitespace-nowrap leading-tight">
 
@@ -794,7 +794,7 @@ export default function AdminPermissionsTab({
 
                                       return (
 
-                                        <div className="mt-1.5 flex items-center gap-1 flex-wrap shrink-0 md:pl-[56px] lg:pl-[44px]">
+                                        <div className="mt-1.5 flex items-center gap-1 flex-wrap shrink-0 md:pl-[56px] lg:pl-0">
 
                                           <div className="flex items-center flex-wrap gap-1 w-full max-w-full">
 
@@ -864,9 +864,9 @@ export default function AdminPermissionsTab({
 
                                   {/* Permissions Block under name */}
 
-                                  <div className="pl-0 md:pl-[56px] lg:pl-[44px] shrink-0 md:w-full">
+                                  <div className="pl-0 md:pl-[56px] lg:pl-0 shrink-0 md:w-full">
 
-                                    <div className="flex flex-col items-start gap-1 md:gap-1.5 origin-top-left border border-gray-200 rounded-md p-1 sm:p-1.5 md:p-2 bg-white/40 shadow-sm w-full max-w-[155px] sm:max-w-[185px] md:max-w-[255px] lg:max-w-[248px]">
+                                    <div className="flex flex-col items-start gap-1 md:gap-1.5 lg:gap-1 origin-top-left border border-gray-200 rounded-md p-1 sm:p-1.5 md:p-2 lg:p-1.5 bg-white/40 shadow-sm w-full max-w-[155px] sm:max-w-[185px] md:max-w-[255px] lg:max-w-none">
 
                                       {/* Row 1: PARENT */}
 
@@ -942,17 +942,17 @@ export default function AdminPermissionsTab({
 
                                         </div>
 
-                                        <div className="shrink-0 flex items-center gap-1 sm:gap-1.5 md:gap-2.5">
+                                        <div className="shrink-0 flex items-center gap-1 sm:gap-1.5 md:gap-2.5 lg:gap-1.5">
 
-                                          <div className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 rounded-md border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.parentStatus === "allowed" ? "border-green-300 !bg-green-50 text-green-600 shadow-sm" : "border-gray-200 text-gray-400"} cursor-default`}>
+                                          <div className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 lg:w-[18px] lg:h-[18px] rounded-md lg:rounded border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.parentStatus === "allowed" ? "border-green-300 !bg-green-50 text-green-600 shadow-sm" : "border-gray-200 text-gray-400"} cursor-default`}>
 
-                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4 lg:w-2.5 lg:h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
 
                                           </div>
 
-                                          <div className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 rounded-md border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.parentStatus === "rejected" ? "border-red-500 !bg-red-50 text-red-600 shadow-sm" : "border-gray-200 text-gray-400"} cursor-default`}>
+                                          <div className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 lg:w-[18px] lg:h-[18px] rounded-md lg:rounded border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.parentStatus === "rejected" ? "border-red-500 !bg-red-50 text-red-600 shadow-sm" : "border-gray-200 text-gray-400"} cursor-default`}>
 
-                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4 lg:w-2.5 lg:h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
 
                                           </div>
 
@@ -964,7 +964,7 @@ export default function AdminPermissionsTab({
 
                                       {/* Row 2: WARDEN */}
 
-                                      <div className="flex items-center justify-between w-full mt-0.5 gap-0.5 sm:gap-1">
+                                      <div className="flex items-center justify-between w-full mt-0.5 lg:mt-0 gap-0.5 sm:gap-1">
 
                                         <span className="w-8 sm:w-10 md:w-12 shrink-0 inline-block text-[7.5px] sm:text-[8.5px] md:text-[10px] font-black text-secondary uppercase whitespace-nowrap tracking-tighter text-left">
 
@@ -1018,7 +1018,7 @@ export default function AdminPermissionsTab({
 
                                         </div>
 
-                                        <div className="shrink-0 flex items-center gap-1 sm:gap-1.5 md:gap-2.5">
+                                        <div className="shrink-0 flex items-center gap-1 sm:gap-1.5 md:gap-2.5 lg:gap-1.5">
 
                                           <button
 
@@ -1034,11 +1034,11 @@ export default function AdminPermissionsTab({
 
                                             disabled={(userType !== "warden" && userType !== "admin" && userType !== "superadmin") || isLeaveExpired || isCancelled}
 
-                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 rounded-md border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.wardenStatus === "allowed" ? "border-green-300 !bg-green-50 text-green-600 shadow-sm" : "border-gray-200 text-gray-400 hover:border-green-300 hover:bg-green-50/50"} ${(userType !== "warden" && userType !== "admin" && userType !== "superadmin") || isLeaveExpired || isCancelled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 lg:w-[18px] lg:h-[18px] rounded-md lg:rounded border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.wardenStatus === "allowed" ? "border-green-300 !bg-green-50 text-green-600 shadow-sm" : "border-gray-200 text-gray-400 hover:border-green-300 hover:bg-green-50/50"} ${(userType !== "warden" && userType !== "admin" && userType !== "superadmin") || isLeaveExpired || isCancelled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
 
                                           >
 
-                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4 lg:w-2.5 lg:h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
 
                                           </button>
 
@@ -1056,11 +1056,11 @@ export default function AdminPermissionsTab({
 
                                             disabled={(userType !== "warden" && userType !== "admin" && userType !== "superadmin") || isLeaveExpired || isCancelled}
 
-                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 rounded-md border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.wardenStatus === "rejected" ? "border-red-500 !bg-red-50 text-red-600 shadow-sm" : "border-gray-200 text-gray-400 hover:border-red-300 hover:bg-red-50/50"} ${(userType !== "warden" && userType !== "admin" && userType !== "superadmin") || isLeaveExpired || isCancelled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 lg:w-[18px] lg:h-[18px] rounded-md lg:rounded border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.wardenStatus === "rejected" ? "border-red-500 !bg-red-50 text-red-600 shadow-sm" : "border-gray-200 text-gray-400 hover:border-red-300 hover:bg-red-50/50"} ${(userType !== "warden" && userType !== "admin" && userType !== "superadmin") || isLeaveExpired || isCancelled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
 
                                           >
 
-                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4 lg:w-2.5 lg:h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
 
                                           </button>
 
@@ -1072,7 +1072,7 @@ export default function AdminPermissionsTab({
 
                                       {/* Row 3: DEAN */}
 
-                                      <div className="flex items-center justify-between w-full mt-0.5 gap-0.5 sm:gap-1">
+                                      <div className="flex items-center justify-between w-full mt-0.5 lg:mt-0 gap-0.5 sm:gap-1">
 
                                         <span className="w-8 sm:w-10 md:w-12 shrink-0 inline-block text-[7.5px] sm:text-[8.5px] md:text-[10px] font-black text-secondary uppercase whitespace-nowrap tracking-tighter text-left">
 
@@ -1126,7 +1126,7 @@ export default function AdminPermissionsTab({
 
                                         </div>
 
-                                        <div className="shrink-0 flex items-center gap-1 sm:gap-1.5 md:gap-2.5">
+                                        <div className="shrink-0 flex items-center gap-1 sm:gap-1.5 md:gap-2.5 lg:gap-1.5">
 
                                           <button
 
@@ -1142,11 +1142,11 @@ export default function AdminPermissionsTab({
 
                                             disabled={(userType !== "admin" && userType !== "superadmin" && userType !== "dean") || isLeaveExpired || isCancelled}
 
-                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 rounded-md border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.deanStatus === "allowed" ? "border-green-600 !bg-green-500 text-white shadow-md scale-105" : "border-gray-200 text-gray-400 hover:border-green-300 hover:bg-green-50/50"} ${((userType !== "admin" && userType !== "superadmin" && userType !== "dean") || isLeaveExpired || isCancelled) ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 lg:w-[18px] lg:h-[18px] rounded-md lg:rounded border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.deanStatus === "allowed" ? "border-green-600 !bg-green-500 text-white shadow-md scale-105" : "border-gray-200 text-gray-400 hover:border-green-300 hover:bg-green-50/50"} ${((userType !== "admin" && userType !== "superadmin" && userType !== "dean") || isLeaveExpired || isCancelled) ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
 
                                           >
 
-                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4 lg:w-2.5 lg:h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
 
                                           </button>
 
@@ -1164,11 +1164,11 @@ export default function AdminPermissionsTab({
 
                                             disabled={(userType !== "admin" && userType !== "superadmin" && userType !== "dean") || isLeaveExpired || isCancelled}
 
-                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 rounded-md border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.deanStatus === "rejected" ? "border-red-500 !bg-red-50 text-red-600 shadow-sm" : "border-gray-200 text-gray-400 hover:border-red-300 hover:bg-red-50/50"} ${((userType !== "admin" && userType !== "superadmin" && userType !== "dean") || isLeaveExpired || isCancelled) ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-7 md:h-7 lg:w-[18px] lg:h-[18px] rounded-md lg:rounded border flex items-center justify-center transition-all bg-white shadow-2xs ${permission.deanStatus === "rejected" ? "border-red-500 !bg-red-50 text-red-600 shadow-sm" : "border-gray-200 text-gray-400 hover:border-red-300 hover:bg-red-50/50"} ${((userType !== "admin" && userType !== "superadmin" && userType !== "dean") || isLeaveExpired || isCancelled) ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
 
                                           >
 
-                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                                            <svg className="w-2 h-2 sm:w-2.5 sm:h-2.5 md:w-4 md:h-4 lg:w-2.5 lg:h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
 
                                           </button>
 
@@ -1210,19 +1210,19 @@ export default function AdminPermissionsTab({
 
 
 
-                                {/* Vertical Separator */}
+                                {/* Vertical Separator (tablet only; stacked on mobile & desktop) */}
 
-                                <div className="hidden md:block w-[1px] md:w-[2px] bg-blue-500/20 my-1 rounded-full"></div>
+                                <div className="hidden md:block lg:hidden w-[1px] md:w-[2px] bg-blue-500/20 my-1 rounded-full"></div>
 
 
 
-                                {/* Right Side: Reason Message */}
+                                {/* Reason Message & Applied On (below approvals on desktop) */}
 
-                                <div className="flex-1 min-w-0 flex flex-col justify-center">
+                                <div className="flex-1 min-w-0 flex flex-col justify-center lg:justify-end">
 
-                                  <div className="bg-white/40 p-2 md:p-3 lg:p-2.5 rounded-lg border border-gray-100 h-full flex flex-wrap lg:flex-col items-center lg:items-stretch justify-between gap-2">
+                                  <div className="bg-white/40 p-2 md:p-3 lg:p-2 rounded-lg border border-gray-100 h-full lg:h-auto flex flex-wrap lg:flex-col items-center lg:items-stretch justify-between gap-2 lg:gap-1.5">
 
-                                    <p className="text-[10px] md:text-xs lg:text-[11px] text-foreground/90 font-medium leading-relaxed italic text-justify lg:text-left break-words">
+                                    <p className="text-[10px] md:text-xs lg:text-[10px] text-foreground/90 font-medium leading-relaxed italic text-justify lg:text-left break-words">
 
                                       "{permission.reason}"
 
@@ -1230,7 +1230,7 @@ export default function AdminPermissionsTab({
 
                                     {permission.createdAt && (
 
-                                      <span className="ml-auto lg:ml-0 lg:self-end lg:mt-auto inline-flex items-center max-w-full shrink-0 px-2 lg:px-1.5 py-0.5 rounded-md border border-dotted border-blue-500 bg-blue-50/70 text-[8.5px] md:text-[10px] lg:text-[9px] font-bold text-blue-700 whitespace-nowrap animate-pulse">
+                                      <span className="ml-auto lg:ml-0 lg:self-end lg:mt-0 inline-flex items-center max-w-full shrink-0 px-2 lg:px-1.5 py-0.5 rounded-md border border-dotted border-blue-500 bg-blue-50/70 text-[8.5px] md:text-[10px] lg:text-[8.5px] font-bold text-blue-700 whitespace-nowrap animate-pulse">
 
                                         Applied on: {formatToDDMMYYYY(permission.createdAt, true).replace(", ", " @ ")}
 
