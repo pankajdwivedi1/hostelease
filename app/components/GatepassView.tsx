@@ -1044,12 +1044,12 @@ export default function GatepassView({
 
         sendHeartbeat(true);
 
-        // Self-heal heartbeat if dev/Railway server restarts while Gate terminal remains open
+        // Self-heal heartbeat if dev/Railway server restarts while Gate terminal remains open (10 min interval cuts ~85% idle traffic)
         const keepaliveTimer = setInterval(() => {
             if (typeof document === "undefined" || document.visibilityState === "visible") {
                 sendHeartbeat(false);
             }
-        }, 90000);
+        }, 600000);
 
         const handleWake = () => {
             if (typeof document === "undefined" || document.visibilityState === "visible") {

@@ -161,6 +161,24 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ error: "Failed to persist camera attendance record" }, { status: 500 });
             }
 
+            // Real-time SSE push to all open Admin/Warden/Dean dashboards and the student's own dashboard
+            try {
+                const { broadcastAttendanceMarked } = await import("@/lib/eventEmitter");
+                broadcastAttendanceMarked({
+                    tenantId: currentTenantId,
+                    studentId: student.id,
+                    name: student.name,
+                    hostelName: student.hostelName,
+                    roomNumber: student.roomNumber,
+                    date: today,
+                    istTime,
+                    istDate,
+                    status: "present",
+                    verificationMethod: "warden-camera",
+                    faceMatchPercentage: pct,
+                });
+            } catch {}
+
             return NextResponse.json({
                 success: true,
                 alreadyMarked: false,
@@ -223,6 +241,27 @@ export async function POST(request: NextRequest) {
         if (attendanceRecords.length > 0) {
             // ⚡ BULK INSERT: Send all records to DB in one single trip
             await db.attendance.markBulk(attendanceRecords);
+
+            // Real-time SSE push (skip emitting per-row if massive bulk batch > 100 to avoid burst traffic)
+            if (attendanceRecords.length <= 100) {
+                try {
+                    const { broadcastAttendanceMarked } = await import("@/lib/eventEmitter");
+                    for (const rec of attendanceRecords) {
+                        broadcastAttendanceMarked({
+                            tenantId: currentTenantId,
+                            studentId: rec.studentId,
+                            name: rec.name,
+                            hostelName: rec.hostelName,
+                            roomNumber: rec.roomNumber,
+                            date: today,
+                            istTime,
+                            istDate,
+                            status: "present",
+                            verificationMethod: rec.faceMatchStatus || "manual-override",
+                        });
+                    }
+                } catch {}
+            }
         }
 
         return NextResponse.json({ success: true, count: attendanceRecords.length });

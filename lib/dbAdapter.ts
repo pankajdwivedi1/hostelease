@@ -15,7 +15,7 @@ const filterStudentForPrisma = (raw: any, isUpdate = false) => {
         'permanentAddress', 'homeState', 'erpInformation', 'erpId', 'joiningDate',
         'branch', 'collegeName', 'year', 'semester', 'section', 'floorNumber',
         'localGuardianAddress', 'localGuardianPhoneNumber', 'deviceId',
-        'registrationId', 'isProfileLocked', 'faceDescriptor', 'thumbImpressionId',
+        'registrationId', 'isProfileLocked', 'faceDescriptor', 'faceDescriptor512', 'thumbImpressionId',
         'attendanceMode', 'deviceResetCount', 'lastCheckInLocation',
         'webAuthnCredentials', 'dynamicFields', 'deviceHistory', 'supabaseId',
         'authProvider', 'createdByErpId'
@@ -368,6 +368,9 @@ export const mapStudentToCamelCase = (s: any) => {
         deviceId: security?.device_id !== undefined ? security.device_id : (s.device_id || s.deviceId),
         isProfileLocked: security?.is_profile_locked !== undefined ? security.is_profile_locked : (s.is_profile_locked || s.isProfileLocked),
         faceDescriptor: security?.face_descriptor !== undefined ? security.face_descriptor : (s.face_descriptor || s.faceDescriptor),
+        ...(Array.isArray(s.face_descriptor_512 || s.faceDescriptor512) && (s.face_descriptor_512 || s.faceDescriptor512).length === 512
+            ? { faceDescriptor512: s.face_descriptor_512 || s.faceDescriptor512 }
+            : {}),
         attendanceMode: security?.attendance_mode !== undefined ? security.attendance_mode : (s.attendance_mode || s.attendanceMode),
         webAuthnCredentials: security?.web_authn_credentials !== undefined ? security.web_authn_credentials : (s.web_authn_credentials || s.webAuthnCredentials),
         deviceResetCount: security?.device_reset_count !== undefined ? security.device_reset_count : (s.device_reset_count || s.deviceResetCount),
@@ -918,6 +921,7 @@ export const db = {
                     const mapped: any = mapStudentToCamelCase(s);
                     if (mapped && options.minimal) {
                         delete mapped.faceDescriptor;
+                        delete mapped.faceDescriptor512;
                         delete mapped.webAuthnCredentials;
                         delete mapped.deviceHistory;
                     }
@@ -980,6 +984,7 @@ export const db = {
             const mapped: any = mapStudentToCamelCase(student);
             if (mapped && options.minimal) {
                 delete mapped.faceDescriptor;
+                delete mapped.faceDescriptor512;
                 delete mapped.webAuthnCredentials;
                 delete mapped.deviceHistory;
             }
@@ -1045,6 +1050,7 @@ export const db = {
             const mappedFast: any = mapStudentToCamelCase(student);
             if (mappedFast && options.minimal) {
                 delete mappedFast.faceDescriptor;
+                delete mappedFast.faceDescriptor512;
                 delete mappedFast.webAuthnCredentials;
                 delete mappedFast.deviceHistory;
             }

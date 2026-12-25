@@ -22,30 +22,47 @@ export async function GET(request: NextRequest) {
       getTenantFromRequest().catch(() => null),
     ]);
 
-    const students = await prisma.student.findMany({
-      where: {
-        tenantId
-      },
-      select: {
-        id: true,
-        name: true,
-        registrationId: true,
-        erpId: true,
-        erpInformation: true,
-        hostelName: true,
-        roomNumber: true,
-        profilePicture: true,
-        studentStatus: true,
-        fatherNumber: true,
-        motherNumber: true,
-        collegeName: true,
-        branch: true,
-        year: true,
-        semester: true,
-        dynamicFields: true,
-        faceDescriptor: true
+    const baseSelect = {
+      id: true,
+      name: true,
+      registrationId: true,
+      erpId: true,
+      erpInformation: true,
+      hostelName: true,
+      roomNumber: true,
+      profilePicture: true,
+      studentStatus: true,
+      fatherNumber: true,
+      motherNumber: true,
+      collegeName: true,
+      branch: true,
+      year: true,
+      semester: true,
+      dynamicFields: true,
+      faceDescriptor: true,
+    };
+
+    let students: any[];
+    try {
+      students = await prisma.student.findMany({
+        where: { tenantId },
+        select: {
+          ...baseSelect,
+          faceDescriptor512: true,
+        },
+      });
+    } catch (colErr: any) {
+      // Safe fallback if add_face_descriptor_512.sql hasn't been applied on Railway yet (zero 500 errors)
+      const msg = String(colErr?.message || "");
+      if (msg.includes("face_descriptor_512") || colErr?.code === "P2022") {
+        students = await prisma.student.findMany({
+          where: { tenantId },
+          select: baseSelect,
+        });
+      } else {
+        throw colErr;
       }
-    });
+    }
 
     // Map to clean client model
     const gallery = students.map((s) => {
@@ -53,6 +70,9 @@ export async function GET(request: NextRequest) {
       const pic = typeof s.profilePicture === "string" && !s.profilePicture.startsWith("data:")
         ? s.profilePicture
         : null;
+      const vec512 = Array.isArray(s.faceDescriptor512) && s.faceDescriptor512.length === 512
+        ? s.faceDescriptor512
+        : undefined;
       return {
         id: s.id,
         name: s.name,
@@ -70,7 +90,8 @@ export async function GET(request: NextRequest) {
         branch: s.branch || "",
         year: s.year || "",
         semester: s.semester || "",
-        faceDescriptor: s.faceDescriptor
+        faceDescriptor: s.faceDescriptor,
+        ...(vec512 ? { faceDescriptor512: vec512 } : {}),
       };
     });
 

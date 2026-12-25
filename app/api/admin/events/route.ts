@@ -210,11 +210,22 @@ export async function GET(request: NextRequest) {
                 safeEnqueue(`event: new_permission\ndata: ${JSON.stringify(data)}\n\n`);
             };
 
-            // Staff-only: real-time student attendance marks
+            // Attendance marks: staff see their tenant/hostel; students & parents only see their own attendance status
             const onAttendanceMarked = (data: AttendanceMarkedEvent) => {
-                if (!isStaff || !matchesSubscriberTenant(data?.tenantId, effectiveTenantId)) return;
-                if (!matchesWardenHostel(session, data?.hostelName)) return;
-                safeEnqueue(`event: attendance_marked\ndata: ${JSON.stringify(data)}\n\n`);
+                if (!matchesSubscriberTenant(data?.tenantId, effectiveTenantId)) return;
+                if (isStaff) {
+                    if (!matchesWardenHostel(session, data?.hostelName)) return;
+                    safeEnqueue(`event: attendance_marked\ndata: ${JSON.stringify(data)}\n\n`);
+                    return;
+                }
+                if (isStudentOrParent && matchesOwnStudent(ownScope, data?.studentId, null)) {
+                    safeEnqueue(`event: attendance_marked\ndata: ${JSON.stringify({
+                        studentId: data.studentId,
+                        date: data.date,
+                        istTime: data.istTime,
+                        status: data.status || "present",
+                    })}\n\n`);
+                }
             };
 
             function cleanup() {
@@ -228,10 +239,10 @@ export async function GET(request: NextRequest) {
                 gateEventEmitter.off("gate_status_change", onGateStatusChange);
                 gateEventEmitter.off("gate_settings_update", onGateSettingsUpdate);
                 gateEventEmitter.off("permission_update", onPermissionUpdate);
+                gateEventEmitter.off("attendance_marked", onAttendanceMarked);
                 if (isStaff) {
                     gateEventEmitter.off("hostel_activity", onHostelActivity);
                     gateEventEmitter.off("new_permission", onNewPermission);
-                    gateEventEmitter.off("attendance_marked", onAttendanceMarked);
                 }
                 try {
                     controller.close();
@@ -244,10 +255,10 @@ export async function GET(request: NextRequest) {
             gateEventEmitter.on("gate_status_change", onGateStatusChange);
             gateEventEmitter.on("gate_settings_update", onGateSettingsUpdate);
             gateEventEmitter.on("permission_update", onPermissionUpdate);
+            gateEventEmitter.on("attendance_marked", onAttendanceMarked);
             if (isStaff) {
                 gateEventEmitter.on("hostel_activity", onHostelActivity);
                 gateEventEmitter.on("new_permission", onNewPermission);
-                gateEventEmitter.on("attendance_marked", onAttendanceMarked);
             }
 
             // Heartbeat ping every 45s (keeps connection alive with zero wasted requests)

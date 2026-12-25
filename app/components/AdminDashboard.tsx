@@ -1862,10 +1862,11 @@ export default function AdminDashboard({
         setAddStudentForm(prev => ({ 
           ...prev, 
           [fieldId]: dataUrl, 
-          faceDescriptor: res.descriptor 
+          faceDescriptor: res.descriptor,
+          ...(res.fivePoints ? { faceFivePoints: res.fivePoints, faceFivePointsDims: res.fivePointsDims } : {}),
         }));
         stopWardenCamera();
-        showToast(`✅ Photo accepted! Sharpness: ${res.score}% (128-D Vector Ready)`, "success");
+        showToast(`✅ Photo accepted! Sharpness: ${res.score}% (${res.fivePoints ? "128-D + 512-D Ready" : "128-D Vector Ready"})`, "success");
       }
     }
   };

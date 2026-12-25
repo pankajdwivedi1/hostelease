@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const tenantId = await getCurrentTenantId();
-    const { firebaseUID, supabase_id, name, email, phoneNumber, hostelName, roomNumber, profilePicture, fatherName, fatherNumber, motherName, motherNumber, permanentAddress, homeState, erpInformation, joiningDate, branch, collegeName, year, semester, section, localGuardianAddress, localGuardianPhoneNumber, dob, category, deviceId, faceDescriptor, floorNumber } = body;
+    const { firebaseUID, supabase_id, name, email, phoneNumber, hostelName, roomNumber, profilePicture, fatherName, fatherNumber, motherName, motherNumber, permanentAddress, homeState, erpInformation, joiningDate, branch, collegeName, year, semester, section, localGuardianAddress, localGuardianPhoneNumber, dob, category, deviceId, faceDescriptor, faceDescriptor512, faceFivePoints, faceFivePointsDims, floorNumber } = body;
 
     // ✅ NEW: Input validation & sanitization
     const validation = validateStudentRegistration(body);
@@ -325,7 +325,30 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const student = await db.students.save(firebaseUID, updateData);
+    // Best-effort 512-D ArcFace MobileFaceNet extraction (never blocks enrollment if unavailable)
+    let resolvedFaceDescriptor512: number[] | undefined;
+    if (
+      Array.isArray(faceDescriptor512) &&
+      faceDescriptor512.length === 512 &&
+      faceDescriptor512.every((v: any) => typeof v === "number" && Number.isFinite(v))
+    ) {
+      resolvedFaceDescriptor512 = faceDescriptor512;
+    } else if (profilePicture && faceFivePoints) {
+      try {
+        const { extractArcFace512Server } = await import("@/lib/serverArcFace");
+        const vec = await extractArcFace512Server(profilePicture, faceFivePoints, faceFivePointsDims);
+        if (vec && vec.length === 512) {
+          resolvedFaceDescriptor512 = vec;
+        }
+      } catch (arcErr: any) {
+        console.warn("⚠️ [Enrollment ArcFace 512-D] Skipped:", arcErr?.message || arcErr);
+      }
+    }
+
+    const student = await db.students.save(firebaseUID, {
+      ...updateData,
+      ...(resolvedFaceDescriptor512 ? { faceDescriptor512: resolvedFaceDescriptor512 } : {}),
+    });
 
     // ✅ NEW: Auto-complete active field enforcements for newly registered/onboarded students
     try {

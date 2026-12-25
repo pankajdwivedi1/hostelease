@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
     try {
         const body = await req.json();
-        const { studentId, registrationId, email, firebaseUID, profilePicture, faceDescriptor } = body;
+        const { studentId, registrationId, email, firebaseUID, profilePicture, faceDescriptor, faceDescriptor512, faceFivePoints, faceFivePointsDims } = body;
 
         if (!studentId && !registrationId && !email && !firebaseUID) {
             return NextResponse.json({ success: false, error: "Registration ID, Email, or Student ID is required" }, { status: 400 });
@@ -99,6 +99,24 @@ export async function POST(req: NextRequest) {
             email: student.email,
             phoneNumber: student.phoneNumber
         };
+        if (
+            Array.isArray(faceDescriptor512) &&
+            faceDescriptor512.length === 512 &&
+            faceDescriptor512.every((v: any) => typeof v === "number" && Number.isFinite(v))
+        ) {
+            updatePayload.faceDescriptor512 = faceDescriptor512;
+        } else if (faceFivePoints) {
+            // Best-effort 512-D ArcFace generation on Railway server (0 MB download on student phone)
+            try {
+                const { extractArcFace512Server } = await import("@/lib/serverArcFace");
+                const vec = await extractArcFace512Server(profilePicture, faceFivePoints, faceFivePointsDims);
+                if (vec && vec.length === 512) {
+                    updatePayload.faceDescriptor512 = vec;
+                }
+            } catch (arcErr: any) {
+                console.warn("⚠️ [Retake ArcFace 512-D] Skipped:", arcErr?.message || arcErr);
+            }
+        }
 
         const studentIdToUpdate = student._id || student.id;
         const updated = await db.students.update(studentIdToUpdate, updatePayload);

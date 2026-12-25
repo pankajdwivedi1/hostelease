@@ -18,6 +18,15 @@ import {
 import { loadPhoneDetector, detectMobilePhone } from "@/lib/objectDetection";
 import { loadBiometricGalleryWithSync, updateLocalStudentStatusInCache } from "@/lib/localFaceGallery";
 import { initClientMiniFASNet, checkLivenessClient } from "@/lib/clientMiniFASNet";
+import {
+    averageAndNormalize512,
+    calculateArcFaceScore,
+    cosineSimilarity512,
+    extractArcFace512,
+    initClientArcFace,
+    isClientArcFaceReady,
+    normalizeDescriptor512,
+} from "@/lib/clientArcFace";
 import { playGateChime, playGateWarningBuzz, speakGateStatus, warmupGateVoices } from "@/lib/gatepassAudio";
 import { fastEuclideanDistance, normalizeDescriptorVector } from "@/lib/attendanceCameraPad";
 
@@ -40,6 +49,7 @@ interface IdentifiedStudent {
     year: string;
     semester: string;
     faceDescriptor: number[];
+    faceDescriptor512?: number[];
 }
 
 interface ActiveFaceBox {
@@ -490,15 +500,50 @@ export default function GateCameraScanner({
 
     // States
     const [gallery, setGallery] = useState<IdentifiedStudent[]>([]);
-    const indexedGallery = useMemo(() => {
-        const list: { student: IdentifiedStudent; vec: Float32Array }[] = [];
+    const [arcFaceReady, setArcFaceReady] = useState(false);
+    const arcEmbedBufferRef = useRef<Array<{ vec: Float32Array; ts: number }>>([]);
+    const galleryIndexes = useMemo(() => {
+        const list128: { student: IdentifiedStudent; vec: Float32Array }[] = [];
+        const list512: { student: IdentifiedStudent; vec: Float32Array }[] = [];
+        const only128: { student: IdentifiedStudent; vec: Float32Array }[] = [];
         for (let i = 0; i < gallery.length; i++) {
-            const vec = normalizeDescriptorVector(gallery[i]?.faceDescriptor);
-            if (vec) list.push({ student: gallery[i], vec });
+            const st = gallery[i];
+            const vec512 = normalizeDescriptor512(st?.faceDescriptor512);
+            const vec128 = normalizeDescriptorVector(st?.faceDescriptor);
+            if (vec512) list512.push({ student: st, vec: vec512 });
+            if (vec128) {
+                list128.push({ student: st, vec: vec128 });
+                if (!vec512) only128.push({ student: st, vec: vec128 });
+            }
         }
-        return list;
+        return {
+            list128,
+            list512,
+            only128,
+            allHave512: list512.length > 0 && only128.length === 0,
+        };
     }, [gallery]);
+    const indexedGallery = galleryIndexes.list128;
+    const arcFaceReadyRef = useRef(arcFaceReady);
+    arcFaceReadyRef.current = arcFaceReady;
+    const galleryIndexesRef = useRef(galleryIndexes);
+    galleryIndexesRef.current = galleryIndexes;
+
     const [isCameraActive, setIsCameraActive] = useState(false);
+
+    // Lazily warm ArcFace 512-D (w600k_mbf.onnx) only after camera opens AND 512-D vectors exist
+    useEffect(() => {
+        if (!isCameraActive || galleryIndexes.list512.length === 0) return;
+        if (isClientArcFaceReady()) {
+            setArcFaceReady(true);
+            return;
+        }
+        let alive = true;
+        const t = setTimeout(() => {
+            initClientArcFace().then((ok) => { if (alive && ok) setArcFaceReady(true); }).catch(() => {});
+        }, 150);
+        return () => { alive = false; clearTimeout(t); };
+    }, [isCameraActive, galleryIndexes.list512.length]);
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [facingMode, setFacingMode] = useState<"environment" | "user">("user");
 
@@ -886,6 +931,7 @@ export default function GateCameraScanner({
                         faceLockStartTimeRef.current = null;
                         setUnrecognizedWarning(null);
                     }
+                    arcEmbedBufferRef.current = [];
                     setActiveFaceBox(null);
                     setSpoofWarning(null);
                     setMatchedStudent(null);
@@ -975,34 +1021,78 @@ export default function GateCameraScanner({
                     }
                 }
 
-                const liveVec = normalizeDescriptorVector(detection.descriptor);
-
                 let bestMatch: IdentifiedStudent | null = null;
                 let minDistance = 999.0;
                 let secondMinDistance = 999.0;
+                let currentScore = 0;
+                let isEligibleMatch = false;
 
-                // ⚡ Instant In-Memory 1:N Float32Array Euclidean comparison (< 1ms)
-                if (liveVec) {
-                    for (let i = 0; i < indexedGallery.length; i++) {
-                        const entry = indexedGallery[i];
-                        const dist = fastEuclideanDistance(liveVec, entry.vec);
-                        if (dist < minDistance) {
-                            secondMinDistance = minDistance;
-                            minDistance = dist;
-                            bestMatch = entry.student;
-                        } else if (dist < secondMinDistance) {
-                            secondMinDistance = dist;
+                // ⚡ Primary: 512-D ArcFace MobileFaceNet (w600k_mbf.onnx) cosine matching (< 2 ms for 2,000 students)
+                const gIdx = galleryIndexesRef.current;
+                const use512 = arcFaceReadyRef.current && gIdx.list512.length > 0 && Boolean(detection.landmarks);
+                if (use512) {
+                    const live512 = await extractArcFace512(video, detection.landmarks);
+                    if (live512) {
+                        const bNow = Date.now();
+                        const buf = arcEmbedBufferRef.current;
+                        if (buf.length > 0 && bNow - buf[buf.length - 1].ts > 1600) buf.length = 0;
+                        buf.push({ vec: live512, ts: bNow });
+                        if (buf.length > 3) buf.shift();
+                        const qVec = averageAndNormalize512(buf.map((item) => item.vec)) || live512;
+
+                        let bestCos = -1;
+                        let secondBestCos = -1;
+                        let cand: IdentifiedStudent | null = null;
+                        for (let i = 0; i < gIdx.list512.length; i++) {
+                            const entry = gIdx.list512[i];
+                            const cos = cosineSimilarity512(qVec, entry.vec);
+                            if (cos > bestCos) {
+                                secondBestCos = bestCos;
+                                bestCos = cos;
+                                cand = entry.student;
+                            } else if (cos > secondBestCos) {
+                                secondBestCos = cos;
+                            }
+                        }
+                        const score512 = cand ? calculateArcFaceScore(bestCos) : 0;
+                        const margin512Ok = gIdx.list512.length <= 1 || bestCos >= 0.58 || bestCos - secondBestCos >= 0.08;
+                        if (cand && bestCos >= 0.42 && score512 >= 90 && margin512Ok) {
+                            bestMatch = cand;
+                            minDistance = Number((1 - bestCos).toFixed(4));
+                            currentScore = score512;
+                            isEligibleMatch = true;
+                        } else if (gIdx.allHave512) {
+                            currentScore = score512;
+                            isEligibleMatch = false;
                         }
                     }
                 }
 
-                const currentScore = calculateScore(minDistance);
-                const marginGap = secondMinDistance - minDistance;
-                const isEligibleMatch = (
-                    bestMatch !== null &&
-                    currentScore >= 85 &&
-                    (marginGap >= 0.010 || minDistance <= 0.40)
-                );
+                // Seamless 128-D fallback for students missing faceDescriptor512 (or while ArcFace warms up)
+                if (!bestMatch && !(use512 && gIdx.allHave512)) {
+                    const liveVec = normalizeDescriptorVector(detection.descriptor);
+                    const list128 = use512 ? gIdx.only128 : gIdx.list128;
+                    if (liveVec) {
+                        for (let i = 0; i < list128.length; i++) {
+                            const entry = list128[i];
+                            const dist = fastEuclideanDistance(liveVec, entry.vec);
+                            if (dist < minDistance) {
+                                secondMinDistance = minDistance;
+                                minDistance = dist;
+                                bestMatch = entry.student;
+                            } else if (dist < secondMinDistance) {
+                                secondMinDistance = dist;
+                            }
+                        }
+                    }
+                    currentScore = calculateScore(minDistance);
+                    const marginGap = secondMinDistance - minDistance;
+                    isEligibleMatch = (
+                        bestMatch !== null &&
+                        currentScore >= 85 &&
+                        (marginGap >= 0.010 || minDistance <= 0.40)
+                    );
+                }
 
                 if (isEligibleMatch && bestMatch) {
                     // 🛡️ High-Confidence Match Found! Perform Ultra-Fast Anti-Spoof Checks
@@ -1084,7 +1174,7 @@ export default function GateCameraScanner({
                 );
 
                 if (isVerified && bestMatch) {
-                    const score = calculateScore(minDistance);
+                    const score = currentScore;
                     setMatchedStudent(bestMatch);
                     setMatchScore(score);
                     faceLockStartTimeRef.current = null;

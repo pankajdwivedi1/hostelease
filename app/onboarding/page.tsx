@@ -101,6 +101,8 @@ export default function OnboardingPage() {
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [processingImage, setProcessingImage] = useState<string | null>(null);
   const [faceDescriptor, setFaceDescriptor] = useState<Float32Array | null>(null);
+  const [faceFivePoints, setFaceFivePoints] = useState<Array<[number, number]> | null>(null);
+  const [faceFivePointsDims, setFaceFivePointsDims] = useState<{ width: number; height: number } | null>(null);
   const [isCapturingDescriptor, setIsCapturingDescriptor] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isCameraStarting, setIsCameraStarting] = useState(false);
@@ -767,6 +769,7 @@ export default function OnboardingPage() {
           category: formData.category,
           deviceId: currentDeviceId,
           faceDescriptor: faceDescriptor ? Array.from(faceDescriptor) : undefined,
+          ...(faceFivePoints ? { faceFivePoints, faceFivePointsDims } : {}),
           dynamicFields: Object.keys(formData).reduce((acc: any, key) => {
             const coreKeys = [
               'firebaseUID', 'supabase_id', 'name', 'email', 'phoneNumber',
@@ -775,7 +778,8 @@ export default function OnboardingPage() {
               'motherNumber', 'homePinCode', 'homeState', 'branch',
               'collegeName', 'year', 'semester', 'section', 'floorNumber',
               'localGuardianAddress', 'localGuardianPhoneNumber', 'dob',
-              'category', 'deviceId', 'faceDescriptor', 'id', '_id',
+              'category', 'deviceId', 'faceDescriptor', 'faceDescriptor512',
+              'faceFivePoints', 'faceFivePointsDims', 'id', '_id',
               'createdAt', 'updatedAt', 'studentStatus', 'registrationId',
               'tenantId', 'supabaseId', 'authProvider', 'isProfileLocked',
               'deviceHistory', 'deviceResetCount', 'permissions', 'webAuthnCredentials',
@@ -1198,6 +1202,8 @@ export default function OnboardingPage() {
         const dataUrl = res.dataUrl || canvas.toDataURL("image/jpeg", 0.90);
         setCapturedImage(dataUrl);
         setFaceDescriptor(res.descriptor as any);
+        setFaceFivePoints(res.fivePoints || null);
+        setFaceFivePointsDims(res.fivePointsDims || null);
         handleChange("profilePicture", dataUrl);
         stopCamera();
         setFaceError(null);
@@ -1674,6 +1680,8 @@ export default function OnboardingPage() {
                             onClick={() => {
                               setCapturedImage(null);
                               setFaceDescriptor(null);
+                              setFaceFivePoints(null);
+                              setFaceFivePointsDims(null);
                               setFaceError(null);
                               handleChange("profilePicture", "");
                             }}

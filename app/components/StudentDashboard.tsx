@@ -1268,8 +1268,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     const fetchSystemSettings = async (isManualPull = false) => {
         try {
-            // ⚡ FAST HYDRATION: Read from localStorage first for instant 0ms UI paint
-            let hasFreshSettingsCache = false;
+            // ⚡ FAST HYDRATION: Read from localStorage first for instant 0ms UI paint,
+            // then ALWAYS revalidate in the background from live DB so F5/refresh never stays stuck for 1 hour.
             if (typeof window !== 'undefined') {
                 try {
                     const localCached = localStorage.getItem("cached_sys_settings_v1");
@@ -1285,15 +1285,10 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             if (data.prioritizeAssignedHostel !== undefined) setPrioritizeAssignedHostel(data.prioritizeAssignedHostel);
                             if (data.enforceMandatoryPush !== undefined) setEnforceMandatoryPush(data.enforceMandatoryPush === true);
                             if (data.enableVideoVoiceCall !== undefined) setEnableVideoVoiceCall(data.enableVideoVoiceCall !== false);
-                            if (parsed.ts && (Date.now() - parsed.ts < 60 * 60 * 1000)) {
-                                hasFreshSettingsCache = true;
-                            }
                         }
                     }
                 } catch {}
             }
-
-            if (!isManualPull && hasFreshSettingsCache) return;
 
             // ⚡ FRESH BACKGROUND NETWORK FETCH: Always sync latest settings from DB via shared live bootstrap
             const boot = await getSharedBootstrap(tenantFromUrl || undefined, isManualPull);
@@ -1715,21 +1710,25 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         if (data.startTime && data.endTime) {
                             setAttendanceWindow({ start: data.startTime, end: data.endTime });
                         }
+                        const mergedSettingsData = {
+                            ...(settingsCacheRef.current?.data || {}),
+                            ...(data.enableVideoVoiceCall !== undefined ? { enableVideoVoiceCall: data.enableVideoVoiceCall !== false } : {}),
+                            ...(data.startTime && data.endTime ? { startTime: data.startTime, endTime: data.endTime } : {}),
+                        };
+                        settingsCacheRef.current = { data: mergedSettingsData, ts: Date.now() };
+                        setSettingsVersion(v => v + 1);
                         if (typeof window !== "undefined") {
                             try {
                                 const cached = localStorage.getItem("cached_sys_settings_v1");
-                                if (cached) {
-                                    const parsed = JSON.parse(cached);
-                                    if (parsed?.data) {
-                                        if (data.enableVideoVoiceCall !== undefined) parsed.data.enableVideoVoiceCall = (data.enableVideoVoiceCall !== false);
-                                        if (data.startTime && data.endTime) {
-                                            parsed.data.startTime = data.startTime;
-                                            parsed.data.endTime = data.endTime;
-                                        }
-                                        parsed.ts = Date.now();
-                                        localStorage.setItem("cached_sys_settings_v1", JSON.stringify(parsed));
-                                    }
-                                }
+                                const parsed = cached ? JSON.parse(cached) : { data: {} };
+                                const base = parsed?.data && typeof parsed.data === "object" ? parsed.data : {};
+                                localStorage.setItem(
+                                    "cached_sys_settings_v1",
+                                    JSON.stringify({
+                                        data: { ...base, ...mergedSettingsData },
+                                        ts: Date.now(),
+                                    })
+                                );
                             } catch (_) {}
                         }
                     } catch (err) {}
@@ -1787,6 +1786,24 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             } catch (e) {}
                             return updated;
                         });
+                    } catch (err) {}
+                });
+
+                es.addEventListener("attendance_marked", (event: MessageEvent) => {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (!data || !data.studentId) return;
+                        const myId = studentProfileRef.current?._id || studentProfileRef.current?.id;
+                        if (myId && String(data.studentId) !== String(myId)) return;
+                        const todayIST = new Date().toLocaleDateString("en-IN", {
+                            timeZone: "Asia/Kolkata",
+                            year: "numeric",
+                            month: "2-digit",
+                            day: "2-digit",
+                        }).split("/").reverse().join("-");
+                        if (!data.date || data.date === todayIST) {
+                            setIsAttendanceMarked(true);
+                        }
                     } catch (err) {}
                 });
 

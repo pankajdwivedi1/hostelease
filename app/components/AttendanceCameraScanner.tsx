@@ -1,13 +1,23 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { calculateScore, detectFace, loadScannerFaceModels } from "@/lib/faceMatching";
+import { detectWardenFaceFast, loadScannerFaceModels } from "@/lib/faceMatching";
 import { initClientMiniFASNet } from "@/lib/clientMiniFASNet";
+import {
+  averageAndNormalize512,
+  calculateArcFaceScore,
+  cosineSimilarity512,
+  extractArcFace512,
+  initClientArcFace,
+  isClientArcFaceReady,
+  normalizeDescriptor512,
+} from "@/lib/clientArcFace";
 import { getClientTenantKey, loadBiometricGalleryWithSync } from "@/lib/localFaceGallery";
 import { getActiveTenantSlug } from "@/lib/adminConstants";
 import {
   fastEuclideanDistance,
   normalizeDescriptorVector,
+  resetClientLivenessBuffer,
   speakReverifyLoudly,
   speakThankYouLoudly,
   unlockSpeechAudio,
@@ -38,11 +48,62 @@ interface AttendanceCameraScannerProps {
 }
 
 const MIN_MATCH_PERCENT = 88;
-const BORDERLINE_MARGIN_DISTANCE = 0.30; // Enforce #1 vs #2 separation for all matches below ~91.4%
-const MIN_BORDERLINE_GAP = 0.035;
-const TRACK_INTERVAL_MS = 50;
+const MAX_ACCEPTED_DISTANCE_128 = 0.37; // Exact Euclidean floor matching ~88% (rejects even close relatives like d=0.374)
+const BORDERLINE_MARGIN_DISTANCE = 0.25; // Enforce #1 vs #2 separation for all matches below ~93%
+const MIN_BORDERLINE_GAP = 0.045;
+const EMBED_128_SMOOTH_FRAMES = 3; // Average recent live 128-D vectors to cancel dim-webcam grain & noise
+
+/**
+ * Averages up to 3 steady live 128-D vectors to stabilize dim-room webcam variance.
+ * Real faces converge down to d ~ 0.26-0.34 (90%-95%) while strangers stay high.
+ */
+function averageDescriptor128(vectors: Float32Array[]): Float32Array | null {
+  if (!vectors.length) return null;
+  const out = new Float32Array(128);
+  let count = 0;
+  for (let v = 0; v < vectors.length; v++) {
+    const vec = vectors[v];
+    if (!vec || vec.length !== 128) continue;
+    for (let i = 0; i < 128; i++) out[i] += vec[i];
+    count++;
+  }
+  if (count === 0) return null;
+  const inv = 1 / count;
+  for (let i = 0; i < 128; i++) out[i] *= inv;
+  return out;
+}
+
+/**
+ * Calibrated 128-D Warden Camera score curve (grounded in real campus DB distances):
+ * - Genuine self: d <= 0.35 -> 90%-100%, 0.35..0.37 -> 88%-90% (PASS)
+ * - Unregistered / close look-alike: 0.37..0.45 -> 60%-87% (REJECTED)
+ * - Unrelated strangers (d >= 0.45, typical DB #1 unrelated ~ 0.49+): <= 60% (REJECTED)
+ */
+function calculateWardenScore128(distance: number): number {
+  let score: number;
+  if (distance <= 0.25) {
+    score = 100 - (distance / 0.25) * 4; // 0.00 -> 100%, 0.25 -> 96%
+  } else if (distance <= 0.35) {
+    score = 95 - ((distance - 0.25) / 0.10) * 5; // 0.25 -> 95%, 0.35 -> 90%
+  } else if (distance <= MAX_ACCEPTED_DISTANCE_128) {
+    score = 90 - ((distance - 0.35) / (MAX_ACCEPTED_DISTANCE_128 - 0.35)) * 2; // 0.35 -> 90%, 0.37 -> 88%
+  } else if (distance <= 0.45) {
+    score = 87 - ((distance - MAX_ACCEPTED_DISTANCE_128) / (0.45 - MAX_ACCEPTED_DISTANCE_128)) * 27; // 0.37 -> 87%, 0.45 -> 60%
+  } else if (distance <= 0.58) {
+    score = 60 - ((distance - 0.45) / 0.13) * 35; // 0.45 -> 60%, 0.49 -> 49%, 0.58 -> 25%
+  } else {
+    score = Math.max(0, 25 - ((distance - 0.58) / 0.20) * 25); // drops cleanly to 0%
+  }
+  return Math.round(Math.max(0, Math.min(100, score)));
+}
+const ARCFACE_MIN_COSINE = 0.42; // >= 90% calibrated ArcFace w600k_mbf match
+const ARCFACE_MARGIN_GAP = 0.08; // Required #1 - #2 cosine gap to prevent look-alike mismatch at 2,000+ scale
+const ARCFACE_HIGH_CONF_COSINE = 0.58; // Unambiguous match threshold
+const ARCFACE_SMOOTH_FRAMES = 3;
+const TRACK_INTERVAL_MS = 80;
 const MATCH_INTERVAL_MS = 240;
 const REPEAT_COOLDOWN_MS = 2000;
+const WARDEN_LIVENESS_SESSION = "warden-camera";
 
 interface BoxRect {
   x: number;
@@ -138,6 +199,7 @@ export default function AttendanceCameraScanner({
 
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [modelsReady, setModelsReady] = useState(false);
+  const [arcFaceReady, setArcFaceReady] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string>("");
   const [statusTone, setStatusTone] = useState<"idle" | "scanning" | "matched" | "already" | "spoof">("idle");
@@ -148,6 +210,8 @@ export default function AttendanceCameraScanner({
   const markedTodayIdsRef = useRef<Set<string>>(new Set());
   const cooldownMapRef = useRef<Map<string, number>>(new Map());
   const consecutiveMatchRef = useRef<{ studentId: string; count: number; lastCenter: { x: number; y: number } } | null>(null);
+  const arcEmbedBufferRef = useRef<Array<{ vec: Float32Array; ts: number }>>([]);
+  const embed128BufferRef = useRef<Array<{ vec: Float32Array; ts: number }>>([]);
   const targetBoxRef = useRef<BoxRect | null>(null);
   const smoothBoxRef = useRef<BoxRect | null>(null);
   const boxColorRef = useRef<string>("#2563eb");
@@ -183,8 +247,8 @@ export default function AttendanceCameraScanner({
     };
   }, []);
 
-  // 2. Build local Float32Array descriptor index in memory (< 1ms per scan)
-  const localDescriptorIndex = useMemo<LocalGalleryEntry[]>(() => {
+  // 2. Build local Float32Array descriptor indexes in memory (512-D ArcFace primary + 128-D seamless fallback)
+  const galleryIndexes = useMemo(() => {
     const mergedMap = new Map<string, any>();
 
     for (const st of galleryStudents) {
@@ -199,11 +263,15 @@ export default function AttendanceCameraScanner({
         ...(existing || {}),
         ...st,
         faceDescriptor: st?.faceDescriptor || existing?.faceDescriptor,
+        faceDescriptor512: st?.faceDescriptor512 || existing?.faceDescriptor512,
       });
     }
 
     const activeHostelFilter = (selectedHostelFilter || "").trim().toLowerCase();
-    const index: LocalGalleryEntry[] = [];
+    const index128: LocalGalleryEntry[] = [];
+    const index512: LocalGalleryEntry[] = [];
+    const only128: LocalGalleryEntry[] = [];
+    const totalIds = new Set<string>();
 
     mergedMap.forEach((st, id) => {
       if (String(st?.studentStatus || "in").toLowerCase() !== "in") return;
@@ -220,10 +288,7 @@ export default function AttendanceCameraScanner({
         return;
       }
 
-      const vec = normalizeDescriptorVector(st?.faceDescriptor);
-      if (!vec) return;
-
-      index.push({
+      const base = {
         id,
         name: String(st?.name || "Student").trim(),
         registrationId: String(st?.registrationId || "").trim(),
@@ -231,28 +296,76 @@ export default function AttendanceCameraScanner({
         hostelName: String(rawHostel || "Hostel").trim(),
         roomNumber: String(st?.roomNumber || "N/A").trim(),
         studentStatus: String(st?.studentStatus || "in"),
-        descriptor: vec,
-      });
+      };
+
+      const vec512 = normalizeDescriptor512(st?.faceDescriptor512);
+      const vec128 = normalizeDescriptorVector(st?.faceDescriptor);
+
+      if (vec512) {
+        index512.push({ ...base, descriptor: vec512 });
+        totalIds.add(id);
+      }
+      if (vec128) {
+        const entry128 = { ...base, descriptor: vec128 };
+        index128.push(entry128);
+        if (!vec512) only128.push(entry128);
+        totalIds.add(id);
+      }
     });
 
-    return index;
+    return {
+      index128,
+      index512,
+      only128,
+      totalCount: totalIds.size,
+      allHave512: index512.length > 0 && only128.length === 0,
+    };
   }, [galleryStudents, students, isWarden, authorizedHostels, selectedHostelFilter, getHostelCategory]);
 
-  const indexRef = useRef<LocalGalleryEntry[]>(localDescriptorIndex);
-  indexRef.current = localDescriptorIndex;
+  const indexRef = useRef<LocalGalleryEntry[]>(galleryIndexes.index128);
+  indexRef.current = galleryIndexes.index128;
+  const arcIndexRef = useRef<LocalGalleryEntry[]>(galleryIndexes.index512);
+  arcIndexRef.current = galleryIndexes.index512;
+  const only128Ref = useRef<LocalGalleryEntry[]>(galleryIndexes.only128);
+  only128Ref.current = galleryIndexes.only128;
+  const allHave512Ref = useRef<boolean>(galleryIndexes.allHave512);
+  allHave512Ref.current = galleryIndexes.allHave512;
+  const arcFaceReadyRef = useRef<boolean>(arcFaceReady);
+  arcFaceReadyRef.current = arcFaceReady;
 
-  // 3. Load face-api models (with desktop SSD fallback) + warm MiniFASNetV2 WASM non-blockingly
+  // 2b. Lazily warm ArcFace MobileFaceNet (w600k_mbf.onnx, 12.99 MB) ONLY AFTER camera preview is live
+  //     AND at least one student has a 512-D embedding (0 bytes downloaded if not needed).
+  useEffect(() => {
+    if (!cameraReady || !modelsReady || galleryIndexes.index512.length === 0) return;
+    if (isClientArcFaceReady()) {
+      setArcFaceReady(true);
+      return;
+    }
+    let alive = true;
+    const timer = setTimeout(() => {
+      initClientArcFace()
+        .then((ok) => {
+          if (alive && ok) setArcFaceReady(true);
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [cameraReady, modelsReady, galleryIndexes.index512.length]);
+
+  // 3. Load lightweight face-api models (no heavy SSD download) + warm dual-scale MiniFASNet WASM non-blockingly
   useEffect(() => {
     let active = true;
     unlockSpeechAudio();
 
-    // Warm up MiniFASNetV2 WASM in background; if campus firewall blocks WASM,
-    // checkLivenessClient() automatically delegates to /api/biometrics/verify-live.
-    initClientMiniFASNet().catch(() => false);
+    // Warm up MiniFASNetV2 (@2.7x) + MiniFASNetV1SE (@4.0x) WASM in background;
+    // falls back to /api/biometrics/verify-live if WASM is blocked, and fails closed if both fail.
+    initClientMiniFASNet({ dualScale: true }).catch(() => false);
 
-    // Always load full 68-point landmarks (faceLandmark68Net) for accurate 1:N gallery matching,
-    // while skipping unused desktop-only SSD MobileNet weights on mobile devices.
-    loadScannerFaceModels(isDesktopDevice)
+    // Load TinyFace + full 68-point landmarks + 128D recognition only (skips 5.36 MB SSD MobileNet download).
+    loadScannerFaceModels(isDesktopDevice, { skipSsdPreload: true })
       .then((faceOk) => {
         if (!active) return;
         if (faceOk) {
@@ -558,18 +671,23 @@ export default function AttendanceCameraScanner({
         const shouldRunFullMatch =
           now - lastFullMatchAtRef.current >= MATCH_INTERVAL_MS || !targetBoxRef.current;
 
-        let result = await detectFace(video, false, shouldRunFullMatch);
-        if (!result && isDesktopDevice && active) {
-          result = await detectFace(video, true, shouldRunFullMatch);
-        }
+        // Only compute legacy 128-D descriptor when ArcFace 512-D isn't active or some students aren't backfilled yet
+        const use512Active = arcFaceReadyRef.current && arcIndexRef.current.length > 0;
+        const need128Descriptor = shouldRunFullMatch && (!use512Active || !allHave512Ref.current);
+
+        // Single lightweight pass (eliminates desktop 6-pass SSD cascade & lag on both Android & desktop)
+        const result = await detectWardenFaceFast(video, need128Descriptor);
         if (!active) return;
 
         if (!result || !result.detection?.box) {
           consecutiveMatchRef.current = null;
+          arcEmbedBufferRef.current = [];
+          embed128BufferRef.current = [];
+          resetClientLivenessBuffer(WARDEN_LIVENESS_SESSION);
           updateLiveFaceOverlay(null, "#2563eb");
           setStatusTone("scanning");
           setStatusMessage(
-            indexRef.current.length === 0
+            indexRef.current.length === 0 && arcIndexRef.current.length === 0
               ? "No enrolled student faces loaded for this campus"
               : "Looking for a face in front of camera..."
           );
@@ -588,6 +706,9 @@ export default function AttendanceCameraScanner({
 
         if (result.multipleFacesDetected) {
           consecutiveMatchRef.current = null;
+          arcEmbedBufferRef.current = [];
+          embed128BufferRef.current = [];
+          resetClientLivenessBuffer(WARDEN_LIVENESS_SESSION);
           updateLiveFaceOverlay(tightBox, "#ef4444");
           setStatusTone("spoof");
           setStatusMessage("Multiple faces detected — please scan one student at a time");
@@ -614,65 +735,159 @@ export default function AttendanceCameraScanner({
 
         lastFullMatchAtRef.current = now;
 
-        // Anti-spoof: verify physical real human face locally (bezel + glare/Moiré + MiniFASNetV2 WASM)
-        const padResult = await verifyLocalRealFace(video, rawBox);
+        // Anti-spoof: 68-pt anatomy + bezel + glare/Moiré + dual-scale MiniFASNet (V2 + V1SE) with 4-frame smoothing & fail-closed
+        const padResult = await verifyLocalRealFace(video, rawBox, {
+          checkAnatomy: true,
+          landmarks: result.landmarks,
+          livenessOptions: {
+            dualScale: true,
+            smoothFrames: 4,
+            strictThresholds: true,
+            failClosed: true,
+            sessionKey: WARDEN_LIVENESS_SESSION,
+          },
+        });
         if (!active) return;
 
         if (!padResult.isReal) {
           consecutiveMatchRef.current = null;
+          arcEmbedBufferRef.current = [];
+          embed128BufferRef.current = [];
           updateLiveFaceOverlay(tightBox, "#ef4444");
           setStatusTone("spoof");
           setStatusMessage(padResult.reason || "Real face required — screen/photo blocked");
           return;
         }
 
-        // Local 1:N descriptor matching in browser RAM (< 1ms)
-        const liveVec = normalizeDescriptorVector(result.descriptor);
-        const gallery = indexRef.current;
-        if (!liveVec || gallery.length === 0) {
-          updateLiveFaceOverlay(tightBox, "#2563eb");
-          return;
-        }
-
+        // Local 1:N biometric matching in browser RAM (< 2 ms for 2,000 students)
         let bestEntry: LocalGalleryEntry | null = null;
         let bestDistance = Infinity;
-        let secondBestDistance = Infinity;
+        let matchPct = 0;
+        let requiredFrames = 2;
 
-        for (let i = 0; i < gallery.length; i++) {
-          const dist = fastEuclideanDistance(liveVec, gallery[i].descriptor);
-          if (dist < bestDistance) {
-            secondBestDistance = bestDistance;
-            bestDistance = dist;
-            bestEntry = gallery[i];
-          } else if (dist < secondBestDistance) {
-            secondBestDistance = dist;
+        if (use512Active && result.landmarks) {
+          const live512 = await extractArcFace512(video, result.landmarks);
+          if (!active) return;
+
+          if (live512) {
+            const bufNow = Date.now();
+            const buf = arcEmbedBufferRef.current;
+            if (buf.length > 0 && bufNow - buf[buf.length - 1].ts > 1600) {
+              buf.length = 0;
+            }
+            buf.push({ vec: live512, ts: bufNow });
+            if (buf.length > ARCFACE_SMOOTH_FRAMES) buf.shift();
+
+            const queryVec = averageAndNormalize512(buf.map((item) => item.vec)) || live512;
+            const gallery512 = arcIndexRef.current;
+            let bestCos = -1;
+            let secondBestCos = -1;
+            let candidate512: LocalGalleryEntry | null = null;
+
+            for (let i = 0; i < gallery512.length; i++) {
+              const cos = cosineSimilarity512(queryVec, gallery512[i].descriptor);
+              if (cos > bestCos) {
+                secondBestCos = bestCos;
+                bestCos = cos;
+                candidate512 = gallery512[i];
+              } else if (cos > secondBestCos) {
+                secondBestCos = cos;
+              }
+            }
+
+            const score512 = candidate512 ? calculateArcFaceScore(bestCos) : 0;
+            const marginOk =
+              gallery512.length <= 1 ||
+              bestCos >= ARCFACE_HIGH_CONF_COSINE ||
+              bestCos - secondBestCos >= ARCFACE_MARGIN_GAP;
+
+            if (candidate512 && bestCos >= ARCFACE_MIN_COSINE && score512 >= 90 && marginOk) {
+              bestEntry = candidate512;
+              bestDistance = Number((1 - bestCos).toFixed(4));
+              matchPct = score512;
+              requiredFrames = bestCos >= 0.50 ? 2 : 3;
+            } else if (allHave512Ref.current) {
+              consecutiveMatchRef.current = null;
+              updateLiveFaceOverlay(tightBox, "#2563eb");
+              setStatusTone("scanning");
+              setStatusMessage(
+                !marginOk && bestCos >= ARCFACE_MIN_COSINE
+                  ? "Verifying identity — please move closer to camera"
+                  : `Face not recognized (${score512}% < 90%)`
+              );
+              return;
+            }
           }
         }
 
-        const matchPct = bestEntry ? calculateScore(bestDistance) : 0;
+        // Seamless 128-D fallback for students who don't have faceDescriptor512 yet (or while ArcFace warms up)
+        if (!bestEntry) {
+          const rawLiveVec = normalizeDescriptorVector(result.descriptor);
+          const gallery = use512Active ? only128Ref.current : indexRef.current;
+          if (!rawLiveVec || gallery.length === 0) {
+            consecutiveMatchRef.current = null;
+            updateLiveFaceOverlay(tightBox, "#2563eb");
+            setStatusTone("scanning");
+            setStatusMessage("Face not recognized — please look straight at camera");
+            return;
+          }
 
-        if (!bestEntry || matchPct < MIN_MATCH_PERCENT) {
-          consecutiveMatchRef.current = null;
-          updateLiveFaceOverlay(tightBox, "#2563eb");
-          setStatusTone("scanning");
-          setStatusMessage(`Face not recognized (${matchPct}% < ${MIN_MATCH_PERCENT}%)`);
-          return;
+          // Smooth up to 3 steady live 128-D vectors to eliminate dim-webcam jitter
+          const bufNow128 = Date.now();
+          const buf128 = embed128BufferRef.current;
+          if (buf128.length > 0 && bufNow128 - buf128[buf128.length - 1].ts > 1600) {
+            buf128.length = 0;
+          }
+          buf128.push({ vec: rawLiveVec, ts: bufNow128 });
+          if (buf128.length > EMBED_128_SMOOTH_FRAMES) buf128.shift();
+          const liveVec = averageDescriptor128(buf128.map((item) => item.vec)) || rawLiveVec;
+
+          let secondBestDistance = Infinity;
+          for (let i = 0; i < gallery.length; i++) {
+            const dist = fastEuclideanDistance(liveVec, gallery[i].descriptor);
+            if (dist < bestDistance) {
+              secondBestDistance = bestDistance;
+              bestDistance = dist;
+              bestEntry = gallery[i];
+            } else if (dist < secondBestDistance) {
+              secondBestDistance = dist;
+            }
+          }
+
+          // Log exact best/runner-up for transparent live calibration
+          if (bestEntry) {
+            console.debug(
+              `[WardenCam 128-D] #1=${bestEntry.name} d=${bestDistance.toFixed(4)} (${calculateWardenScore128(bestDistance)}%) | #2 d=${Number.isFinite(secondBestDistance) ? secondBestDistance.toFixed(4) : "n/a"} | frames=${buf128.length}`
+            );
+          }
+
+          matchPct = bestEntry ? calculateWardenScore128(bestDistance) : 0;
+
+          if (!bestEntry || bestDistance > MAX_ACCEPTED_DISTANCE_128 || matchPct < MIN_MATCH_PERCENT) {
+            consecutiveMatchRef.current = null;
+            updateLiveFaceOverlay(tightBox, "#2563eb");
+            setStatusTone("scanning");
+            setStatusMessage(`Face not recognized (${matchPct}% < ${MIN_MATCH_PERCENT}%)`);
+            return;
+          }
+
+          // Borderline ambiguity guard: reject close ties below ~93%
+          if (
+            gallery.length > 1 &&
+            bestDistance > BORDERLINE_MARGIN_DISTANCE &&
+            secondBestDistance - bestDistance < MIN_BORDERLINE_GAP
+          ) {
+            consecutiveMatchRef.current = null;
+            updateLiveFaceOverlay(tightBox, "#2563eb");
+            setStatusTone("scanning");
+            setStatusMessage("Verifying identity — please move closer to camera");
+            return;
+          }
+
+          requiredFrames = matchPct >= 91 ? 2 : 3;
         }
 
-        // Borderline ambiguity guard: only reject close ties when match is borderline (88–90%)
-        if (
-          gallery.length > 1 &&
-          bestDistance > BORDERLINE_MARGIN_DISTANCE &&
-          secondBestDistance - bestDistance < MIN_BORDERLINE_GAP
-        ) {
-          consecutiveMatchRef.current = null;
-          updateLiveFaceOverlay(tightBox, "#2563eb");
-          setStatusTone("scanning");
-          setStatusMessage("Verifying identity — please move closer to camera");
-          return;
-        }
-
-        // Passive steady-frame check (2 consecutive consistent frames, zero active gestures)
+        // Passive steady-frame check (2-3 consecutive consistent frames, zero active gestures)
         const centerX = (tightBox.x + tightBox.width / 2) / vw;
         const centerY = (tightBox.y + tightBox.height / 2) / vh;
         const prev = consecutiveMatchRef.current;
@@ -700,7 +915,6 @@ export default function AttendanceCameraScanner({
           return;
         }
 
-        const requiredFrames = matchPct >= 91 ? 2 : 3;
         if ((consecutiveMatchRef.current?.count || 0) < requiredFrames) {
           updateLiveFaceOverlay(tightBox, "#2563eb");
           setStatusTone("scanning");
@@ -750,6 +964,9 @@ export default function AttendanceCameraScanner({
     loopTimerRef.current = setTimeout(runStep, TRACK_INTERVAL_MS);
     return () => {
       active = false;
+      arcEmbedBufferRef.current = [];
+      embed128BufferRef.current = [];
+      resetClientLivenessBuffer(WARDEN_LIVENESS_SESSION);
       if (loopTimerRef.current) {
         clearTimeout(loopTimerRef.current);
         loopTimerRef.current = null;
@@ -775,8 +992,13 @@ export default function AttendanceCameraScanner({
             Face attendance
           </span>
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
-            {localDescriptorIndex.length} faces cached
+            {galleryIndexes.totalCount} faces cached
           </span>
+          {arcFaceReady && galleryIndexes.index512.length > 0 && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+              512-D
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">

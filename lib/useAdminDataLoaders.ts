@@ -1016,6 +1016,10 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
               setEnableGateCameraScan(Boolean(data.enableGateCameraScan));
             }
 
+            if (data.startTime && data.endTime) {
+              fetchAttendanceTimeSettings();
+            }
+
             // In-place update of 24h local cache so refresh also keeps latest
 
             if (typeof window !== "undefined") {

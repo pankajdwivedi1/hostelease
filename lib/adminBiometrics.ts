@@ -2,7 +2,15 @@
 
 export async function validateAndProcessBiometricPhoto(
   canvasOrImg: HTMLCanvasElement | HTMLImageElement
-): Promise<{ valid: boolean; descriptor?: number[]; error?: string; score?: number; box?: any }> {
+): Promise<{
+  valid: boolean;
+  descriptor?: number[];
+  fivePoints?: Array<[number, number]>;
+  fivePointsDims?: { width: number; height: number };
+  error?: string;
+  score?: number;
+  box?: any;
+}> {
   try {
     // ⚡ Immediate micro-yield to allow UI/toasts to paint instantly before CPU tensor work
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -200,9 +208,25 @@ export async function validateAndProcessBiometricPhoto(
       );
     }
 
+    // Extract 5 canonical alignment keypoints (0ms) so Railway server generates 512-D ArcFace with 0 MB phone download
+    let fivePoints: Array<[number, number]> | undefined;
+    let fivePointsDims: { width: number; height: number } | undefined;
+    try {
+      const { extractFivePointsFrom68 } = await import("@/lib/clientArcFace");
+      const pts = extractFivePointsFrom68(res.landmarks);
+      if (pts) {
+        fivePoints = pts;
+        const pw = (processingTarget as HTMLCanvasElement).width || (processingTarget as HTMLImageElement).naturalWidth || originalWidth;
+        const ph = (processingTarget as HTMLCanvasElement).height || (processingTarget as HTMLImageElement).naturalHeight || originalHeight;
+        fivePointsDims = { width: pw, height: ph };
+      }
+    } catch {}
+
     return {
       valid: true,
       descriptor: Array.from(res.descriptor),
+      fivePoints,
+      fivePointsDims,
       score: quality.sharpnessScore,
       box: res.detection?.box,
     };

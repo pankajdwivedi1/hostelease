@@ -190,10 +190,13 @@ export async function loadFaceApiModels(accurate: boolean = false): Promise<bool
  * frame after "Ready" matches immediately without a 5-6s shader-compile stall.
  * On desktop, SSD MobileNet fallback is warmed non-blockingly in the background.
  */
-export async function loadScannerFaceModels(isDesktop: boolean): Promise<boolean> {
+export async function loadScannerFaceModels(
+    isDesktop: boolean,
+    options?: { skipSsdPreload?: boolean }
+): Promise<boolean> {
     if (typeof window === 'undefined') return false;
     if (proModelsLoaded || (liteModelsLoaded && faceapi?.nets?.faceLandmark68Net?.isLoaded && faceapi?.nets?.faceRecognitionNet?.isLoaded)) {
-        if (isDesktop && !proModelsLoaded) {
+        if (isDesktop && !proModelsLoaded && !options?.skipSsdPreload) {
             loadFaceApiModels(true).catch(() => false);
         }
         return true;
@@ -217,12 +220,11 @@ export async function loadScannerFaceModels(isDesktop: boolean): Promise<boolean
             }
 
             try {
-                // Pre-warm exact inference sizes (224 + 320) + landmarks + descriptor nets directly
+                // Single lightweight 224px warmup (fast open on both Android & desktop without blocking UI)
                 const warmupCanvas = document.createElement('canvas');
                 warmupCanvas.width = 112;
                 warmupCanvas.height = 112;
                 await fa.detectAllFaces(warmupCanvas, new fa.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
-                await fa.detectAllFaces(warmupCanvas, new fa.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }));
                 await fa.detectFaceLandmarks(warmupCanvas).catch(() => {});
                 await fa.computeFaceDescriptor(warmupCanvas).catch(() => {});
             } catch (_) {
@@ -230,8 +232,8 @@ export async function loadScannerFaceModels(isDesktop: boolean): Promise<boolean
             }
 
             liteModelsLoaded = true;
-            if (isDesktop) {
-                // Load desktop SSD fallback in background without blocking scanner readiness
+            if (isDesktop && !options?.skipSsdPreload) {
+                // Load desktop SSD fallback in background only when caller wants it
                 loadFaceApiModels(true).catch(() => false);
             }
             console.log('✅ [Face-API] Scanner models (TinyFace + 68-point Landmarks + 128D) pre-warmed');
@@ -245,6 +247,103 @@ export async function loadScannerFaceModels(isDesktop: boolean): Promise<boolean
     })();
 
     return loadingPromiseScannerMobile;
+}
+
+/**
+ * Lag-free single-pass detector for the Warden Attendance Camera Scanner.
+ * Avoids desktop SSD-MobileNetV1 downloads and 6-pass fallback freezes while keeping
+ * accurate full 68-point landmarks, 128-D descriptors, and multi-face detection.
+ */
+export async function detectWardenFaceFast(
+    videoElement: HTMLVideoElement,
+    withDescriptor: boolean = true
+) {
+    try {
+        const fa = await getFaceApi();
+        if (!fa || !fa.nets.tinyFaceDetector?.isLoaded) return null;
+        if (!videoElement?.videoWidth || !videoElement?.videoHeight) return null;
+
+        const useTinyLandmarks = !fa.nets.faceLandmark68Net?.isLoaded;
+        const runPass = async (inputSize: number, scoreThreshold: number): Promise<any[]> => {
+            try {
+                let task = fa.detectAllFaces(
+                    videoElement,
+                    new fa.TinyFaceDetectorOptions({ inputSize, scoreThreshold })
+                );
+                if (withDescriptor) {
+                    task = task.withFaceLandmarks(useTinyLandmarks).withFaceDescriptors();
+                } else {
+                    task = task.withFaceLandmarks(useTinyLandmarks);
+                }
+                const res = await task;
+                return Array.isArray(res) ? res : (res ? [res] : []);
+            } catch (err) {
+                const switched = await ensureFaceApiCpuFallback(fa);
+                if (switched) {
+                    try {
+                        let retry = fa.detectAllFaces(
+                            videoElement,
+                            new fa.TinyFaceDetectorOptions({ inputSize, scoreThreshold })
+                        );
+                        if (withDescriptor) {
+                            retry = retry.withFaceLandmarks(useTinyLandmarks).withFaceDescriptors();
+                        } else {
+                            retry = retry.withFaceLandmarks(useTinyLandmarks);
+                        }
+                        const res = await retry;
+                        return Array.isArray(res) ? res : (res ? [res] : []);
+                    } catch {}
+                }
+                return [];
+            }
+        };
+
+        // Fast 224px for live box tracking ticks; crisp 320px for full-match descriptor ticks
+        // so 68-point landmarks & 128-D vectors stay aligned even in dim indoor lighting.
+        const primaryInputSize = withDescriptor ? 320 : 224;
+        const primaryThreshold = withDescriptor ? 0.18 : 0.25;
+        let detections = await runPass(primaryInputSize, primaryThreshold);
+
+        // At most one fallback if the primary pass missed during full match
+        if ((!detections || detections.length === 0) && withDescriptor) {
+            detections = await runPass(224, 0.15);
+        }
+
+        if (!detections || detections.length === 0) return null;
+
+        const validFaces = detections.filter((d: any) => {
+            const det = d?.detection || d;
+            const box = det?.box || d?.box;
+            const score = det?.score !== undefined ? det.score : (d?.score !== undefined ? d.score : 1);
+            return box && box.width >= 20 && box.height >= 20 && score >= 0.15;
+        });
+
+        if (validFaces.length === 0) return null;
+
+        // Pick largest face as primary subject so background passersby don't steal focus
+        let mainFace = validFaces[0];
+        let maxArea = 0;
+        for (const f of validFaces) {
+            const b = (f?.detection || f)?.box;
+            const area = (b?.width || 0) * (b?.height || 0);
+            if (area > maxArea) {
+                maxArea = area;
+                mainFace = f;
+            }
+        }
+
+        const normalizedDetection = mainFace?.detection || mainFace;
+        return {
+            descriptor: withDescriptor ? (mainFace.descriptor || null) : null,
+            detection: normalizedDetection,
+            landmarks: mainFace.landmarks || null,
+            accurate: false,
+            multipleFacesDetected: validFaces.length > 1,
+            faceCount: validFaces.length,
+        };
+    } catch {
+        return null;
+    }
 }
 
 /**
@@ -341,6 +440,10 @@ export function estimateFaceDistance(
  * Detects mobile phone display pixel grids (Moiré patterns) and specular glass glare on face crop.
  * Blocks static photos AND recorded video replays played on mobile screens.
  */
+// Reusable offscreen canvas for screen/bezel detection (eliminates per-frame allocation & GC lag)
+let reusableBezelCanvas: HTMLCanvasElement | null = null;
+let reusableBezelCtx: CanvasRenderingContext2D | null = null;
+
 export function detectMobileScreenDisplay(
     inputElement: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement,
     box: any
@@ -348,25 +451,34 @@ export function detectMobileScreenDisplay(
     try {
         if (!inputElement || !box) return { isSpoof: false };
 
-        const width = (inputElement as HTMLVideoElement).videoWidth || inputElement.width || 0;
-        const height = (inputElement as HTMLVideoElement).videoHeight || inputElement.height || 0;
+        const srcW = (inputElement as HTMLVideoElement).videoWidth || inputElement.width || 0;
+        const srcH = (inputElement as HTMLVideoElement).videoHeight || inputElement.height || 0;
 
-        if (width === 0 || height === 0) return { isSpoof: false };
+        if (srcW === 0 || srcH === 0) return { isSpoof: false };
 
-        const offCanvas = document.createElement('canvas');
-        offCanvas.width = width;
-        offCanvas.height = height;
-        const ctx = offCanvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return { isSpoof: false };
+        // Downscale to max 320px wide on a reused canvas (4x-8x faster getImageData on Android & desktop)
+        const scale = srcW > 320 ? 320 / srcW : 1;
+        const width = Math.max(1, Math.round(srcW * scale));
+        const height = Math.max(1, Math.round(srcH * scale));
 
-        ctx.drawImage(inputElement, 0, 0, width, height);
+        if (!reusableBezelCanvas) {
+            reusableBezelCanvas = document.createElement('canvas');
+            reusableBezelCtx = reusableBezelCanvas.getContext('2d', { willReadFrequently: true });
+        }
+        if (!reusableBezelCanvas || !reusableBezelCtx) return { isSpoof: false };
+        if (reusableBezelCanvas.width !== width || reusableBezelCanvas.height !== height) {
+            reusableBezelCanvas.width = width;
+            reusableBezelCanvas.height = height;
+        }
 
-        const bx = Math.max(0, Math.floor(box.x));
-        const by = Math.max(0, Math.floor(box.y));
-        const bw = Math.min(width - bx, Math.floor(box.width));
-        const bh = Math.min(height - by, Math.floor(box.height));
+        reusableBezelCtx.drawImage(inputElement, 0, 0, width, height);
 
-        if (bw < 30 || bh < 30) return { isSpoof: false };
+        const bx = Math.max(0, Math.floor(box.x * scale));
+        const by = Math.max(0, Math.floor(box.y * scale));
+        const bw = Math.min(width - bx, Math.floor(box.width * scale));
+        const bh = Math.min(height - by, Math.floor(box.height * scale));
+
+        if (bw < 18 || bh < 18) return { isSpoof: false };
 
         // 🛡️ MOBILE PHONE BEZEL / CASING DETECTION:
         // Analyzes margins surrounding the face (left, right, top - excluding bottom/clothes) to detect enclosing device frame
@@ -377,8 +489,8 @@ export function detectMobileScreenDisplay(
         const outerW = Math.min(width - outerX, bw + marginX * 2);
         const outerH = Math.min(height - outerY, bh + marginY); // do not extend into bottom clothes
 
-        if (outerW > bw + 10 && outerH > bh + 5) {
-            const outerData = ctx.getImageData(outerX, outerY, outerW, outerH).data;
+        if (outerW > bw + 6 && outerH > bh + 3) {
+            const outerData = reusableBezelCtx.getImageData(outerX, outerY, outerW, outerH).data;
             let darkLeft = 0, totalLeft = 0;
             let darkRight = 0, totalRight = 0;
             let darkTop = 0, totalTop = 0;

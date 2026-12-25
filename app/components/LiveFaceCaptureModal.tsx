@@ -353,6 +353,16 @@ export default function LiveFaceCaptureModal({
             }
 
             const descriptorArray: number[] = Array.from(descriptor.descriptor as Float32Array | number[]);
+            let fivePoints: Array<[number, number]> | undefined;
+            let fivePointsDims: { width: number; height: number } | undefined;
+            try {
+                const { extractFivePointsFrom68 } = await import("@/lib/clientArcFace");
+                const pts = extractFivePointsFrom68(descriptor.landmarks);
+                if (pts) {
+                    fivePoints = pts;
+                    fivePointsDims = { width: aiCanvas.width, height: aiCanvas.height };
+                }
+            } catch {}
 
             // 4. Save to server
             setIsProcessing(false);
@@ -367,7 +377,8 @@ export default function LiveFaceCaptureModal({
                     email,
                     firebaseUID,
                     profilePicture: dataUrl,
-                    faceDescriptor: descriptorArray
+                    faceDescriptor: descriptorArray,
+                    ...(fivePoints ? { faceFivePoints: fivePoints, faceFivePointsDims: fivePointsDims } : {}),
                 })
             });
 

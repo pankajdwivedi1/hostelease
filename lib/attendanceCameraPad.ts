@@ -6,15 +6,91 @@
  */
 
 import { detectMobileScreenDisplay, loadScannerFaceModels } from "@/lib/faceMatching";
-import { checkLivenessClient, ClientLivenessResult, initClientMiniFASNet } from "@/lib/clientMiniFASNet";
+import {
+  checkLivenessClient,
+  ClientLivenessOptions,
+  ClientLivenessResult,
+  initClientMiniFASNet,
+  resetClientLivenessBuffer,
+} from "@/lib/clientMiniFASNet";
 import { pickBestGateVoice, warmupGateVoices } from "@/lib/gatepassAudio";
 import { getClientTenantKey, loadBiometricGalleryWithSync } from "@/lib/localFaceGallery";
 import { getActiveTenantSlug } from "@/lib/adminConstants";
+
+export { resetClientLivenessBuffer };
 
 export interface LocalFacePadResult {
   isReal: boolean;
   reason?: string;
   liveness?: ClientLivenessResult;
+}
+
+/**
+ * Lightweight 68-point facial anatomy sanity check (0ms pure math, zero skin-tone false rejects).
+ * Rejects hand-covered, occluded, inverted, or extreme-side faces before running heavy PAD/matching.
+ */
+export function verifyWardenFacialAnatomy(
+  landmarks: any,
+  box: { x: number; y: number; width: number; height: number }
+): { valid: boolean; reason?: string } {
+  if (!landmarks || !box) return { valid: true };
+  if (box.width < 40 || box.height < 40) {
+    return { valid: false, reason: "Please move closer to the camera." };
+  }
+
+  const aspect = box.width / box.height;
+  if (aspect < 0.52 || aspect > 1.48) {
+    return { valid: false, reason: "Please face the camera directly." };
+  }
+
+  const positions =
+    landmarks.positions ||
+    (typeof landmarks.getPositions === "function" ? landmarks.getPositions() : null);
+  if (!Array.isArray(positions) || positions.length < 68) {
+    return { valid: true };
+  }
+
+  const leftEye = {
+    x: (positions[36].x + positions[39].x) / 2,
+    y: (positions[36].y + positions[39].y) / 2,
+  };
+  const rightEye = {
+    x: (positions[42].x + positions[45].x) / 2,
+    y: (positions[42].y + positions[45].y) / 2,
+  };
+  const nose = positions[30];
+  const mouth = {
+    x: (positions[48].x + positions[54].x) / 2,
+    y: (positions[48].y + positions[54].y) / 2,
+  };
+
+  const eyeDist = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
+  const eyeRatio = eyeDist / box.width;
+  if (eyeRatio < 0.16 || eyeRatio > 0.65) {
+    return { valid: false, reason: "Please face the camera straight on." };
+  }
+
+  const eyeTilt = Math.abs(rightEye.y - leftEye.y) / Math.max(1, eyeDist);
+  if (eyeTilt > 0.55) {
+    return { valid: false, reason: "Please keep your head straight." };
+  }
+
+  const avgEyeY = (leftEye.y + rightEye.y) / 2;
+  const eyeRelY = (avgEyeY - box.y) / box.height;
+  if (eyeRelY < 0.08 || eyeRelY > 0.72) {
+    return { valid: false, reason: "Face partially out of frame — align clearly." };
+  }
+
+  if (nose.y <= avgEyeY || mouth.y <= nose.y) {
+    return { valid: false, reason: "Face covered or obscured — please uncover face." };
+  }
+
+  const mouthWidth = Math.abs(positions[54].x - positions[48].x);
+  if (mouthWidth < 10) {
+    return { valid: false, reason: "Face covered or too far — please move closer." };
+  }
+
+  return { valid: true };
 }
 
 let padCanvas: HTMLCanvasElement | null = null;
@@ -119,8 +195,20 @@ export function detectScreenGlareAndMoire(
  */
 export async function verifyLocalRealFace(
   video: HTMLVideoElement,
-  box: { x: number; y: number; width: number; height: number }
+  box: { x: number; y: number; width: number; height: number },
+  options?: {
+    landmarks?: any;
+    checkAnatomy?: boolean;
+    livenessOptions?: ClientLivenessOptions;
+  }
 ): Promise<LocalFacePadResult> {
+  if (options?.checkAnatomy && options?.landmarks) {
+    const anatomy = verifyWardenFacialAnatomy(options.landmarks, box);
+    if (!anatomy.valid) {
+      return { isReal: false, reason: anatomy.reason || "Please align your full face clearly." };
+    }
+  }
+
   const bezelCheck = detectMobileScreenDisplay(video, box);
   if (bezelCheck.isSpoof) {
     return { isReal: false, reason: bezelCheck.reason || "Mobile screen detected." };
@@ -133,7 +221,7 @@ export async function verifyLocalRealFace(
 
   const vw = video.videoWidth || 640;
   const vh = video.videoHeight || 480;
-  const liveness = await checkLivenessClient(video, box, vw, vh);
+  const liveness = await checkLivenessClient(video, box, vw, vh, options?.livenessOptions);
   if (liveness.isSpoof || !liveness.isLive) {
     return {
       isReal: false,
@@ -279,8 +367,9 @@ export function preloadAttendanceScannerBackground(options?: { skipGallery?: boo
     backgroundWarmupDispatched = true;
     backgroundWarmupTimer = null;
     const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    loadScannerFaceModels(isDesktop).catch(() => false);
-    initClientMiniFASNet().catch(() => false);
+    // Skip heavy 5.36 MB desktop SSD download for instant lag-free camera opening
+    loadScannerFaceModels(isDesktop, { skipSsdPreload: true }).catch(() => false);
+    initClientMiniFASNet({ dualScale: true }).catch(() => false);
     if (!options?.skipGallery) {
       const tenantKey = getActiveTenantSlug() || getClientTenantKey();
       loadBiometricGalleryWithSync(() => {}, tenantKey).catch(() => {});

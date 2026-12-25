@@ -74,6 +74,7 @@ model Student {
   deviceHistory            Json?     @default("[]") @map("device_history")
   isProfileLocked          Boolean   @default(false) @map("is_profile_locked")
   faceDescriptor           Float[]   @map("face_descriptor")
+  faceDescriptor512        Float[]   @default([]) @map("face_descriptor_512")
   thumbImpressionId        String?   @map("thumb_impression_id")
   attendanceMode           String    @default("default") @map("attendance_mode")
   webAuthnCredentials      Json?     @map("web_authn_credentials")

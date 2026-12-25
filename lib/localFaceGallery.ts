@@ -158,10 +158,10 @@ export async function saveGalleryToIndexedDB(students: any[], tenantKey?: string
     const recordKey = getGalleryRecordKey(tenantKey);
     const sessionKey = getSessionCacheKey(tenantKey);
 
-    // Fast sessionStorage sync
+    // Fast sessionStorage sync only for small rosters (avoids main-thread JSON freeze & 5MB quota errors at 2,000+ students)
     try {
         if (typeof window !== "undefined") {
-            if (students.length > 0) {
+            if (students.length > 0 && students.length <= 200) {
                 sessionStorage.setItem(sessionKey, JSON.stringify(students));
             } else {
                 sessionStorage.removeItem(sessionKey);

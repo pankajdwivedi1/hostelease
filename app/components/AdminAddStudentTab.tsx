@@ -200,6 +200,10 @@ export default function AdminAddStudentTab({
 
                                                      delete updated.faceDescriptor;
 
+                                                     delete updated.faceFivePoints;
+
+                                                     delete updated.faceFivePointsDims;
+
                                                      return updated;
 
                                                    })}
@@ -318,11 +322,13 @@ export default function AdminAddStudentTab({
 
                                                                [field.id]: rawDataUrl,
 
-                                                               faceDescriptor: res.descriptor 
+                                                               faceDescriptor: res.descriptor,
+
+                                                               ...(res.fivePoints ? { faceFivePoints: res.fivePoints, faceFivePointsDims: res.fivePointsDims } : {}),
 
                                                              }));
 
-                                                             showToast(`✅ Uploaded photo accepted! Sharpness: ${res.score}% (128-D Vector Ready)`, "success");
+                                                             showToast(`✅ Uploaded photo accepted! Sharpness: ${res.score}% (${res.fivePoints ? "128-D + 512-D Ready" : "128-D Vector Ready"})`, "success");
 
                                                            };
 
