@@ -85,6 +85,15 @@ export async function registerPushNotifications(
       return;
     }
 
+    // Skip redundant server POST if the exact same subscription endpoint + user + phone was already synced
+    const syncKey = `push_sub_synced_${userType}_${userId}`;
+    const syncSignature = `${subscription.endpoint}|${phone || ""}`;
+    try {
+      if (localStorage.getItem(syncKey) === syncSignature) {
+        return;
+      }
+    } catch {}
+
     // 6. Send the subscription object to our server-side API
     const res = await fetch("/api/push-subscription", {
       method: "POST",
@@ -104,6 +113,9 @@ export async function registerPushNotifications(
 
     const data = await res.json();
     if (data.success) {
+      try {
+        localStorage.setItem(syncKey, syncSignature);
+      } catch {}
       console.log(`Successfully registered push notifications for ${userType} ID: ${userId} (Phone: ${phone || "N/A"})`);
     } else {
       console.warn("Push subscription warning:", data.error || "Failed to persist subscription");

@@ -73,7 +73,7 @@ export default function ParentConsentVideoModal({
     if (!video) return;
 
     setFrameStyle(getDefaultFrameStyle());
-    setIsLoading(true);
+    setIsLoading(video.readyState < 2);
     setLoadError(null);
     setIsPlaying(false);
     setCurrentTime(0);
@@ -81,8 +81,10 @@ export default function ParentConsentVideoModal({
     setPlaybackSpeed(1);
     setIsMuted(false);
 
-    const handleCanPlay = () => {
-      setIsLoading(false);
+    let playAttempted = false;
+    const tryAutoPlay = () => {
+      if (playAttempted) return;
+      playAttempted = true;
       video.muted = false;
       video.volume = 1;
 
@@ -105,6 +107,11 @@ export default function ParentConsentVideoModal({
       }
     };
 
+    const handleReady = () => {
+      setIsLoading(false);
+      tryAutoPlay();
+    };
+
     const handleError = () => {
       setIsLoading(false);
       setLoadError("Failed to load consent video. Please try again.");
@@ -114,13 +121,21 @@ export default function ParentConsentVideoModal({
       setIsMuted(video.muted || video.volume === 0);
     };
 
-    video.addEventListener("canplay", handleCanPlay, { once: true });
+    video.addEventListener("loadeddata", handleReady);
+    video.addEventListener("canplay", handleReady);
     video.addEventListener("error", handleError, { once: true });
     video.addEventListener("volumechange", handleVolumeChange);
-    video.load();
+
+    // Start playing immediately without calling video.load() (which would abort & restart the download)
+    if (video.readyState >= 2) {
+      handleReady();
+    } else {
+      tryAutoPlay();
+    }
 
     return () => {
-      video.removeEventListener("canplay", handleCanPlay);
+      video.removeEventListener("loadeddata", handleReady);
+      video.removeEventListener("canplay", handleReady);
       video.removeEventListener("error", handleError);
       video.removeEventListener("volumechange", handleVolumeChange);
       video.pause();

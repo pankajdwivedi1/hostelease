@@ -1269,6 +1269,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     const fetchSystemSettings = async (isManualPull = false) => {
         try {
             // ⚡ FAST HYDRATION: Read from localStorage first for instant 0ms UI paint
+            let hasFreshSettingsCache = false;
             if (typeof window !== 'undefined') {
                 try {
                     const localCached = localStorage.getItem("cached_sys_settings_v1");
@@ -1284,10 +1285,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             if (data.prioritizeAssignedHostel !== undefined) setPrioritizeAssignedHostel(data.prioritizeAssignedHostel);
                             if (data.enforceMandatoryPush !== undefined) setEnforceMandatoryPush(data.enforceMandatoryPush === true);
                             if (data.enableVideoVoiceCall !== undefined) setEnableVideoVoiceCall(data.enableVideoVoiceCall !== false);
+                            if (parsed.ts && (Date.now() - parsed.ts < 60 * 60 * 1000)) {
+                                hasFreshSettingsCache = true;
+                            }
                         }
                     }
                 } catch {}
             }
+
+            if (!isManualPull && hasFreshSettingsCache) return;
 
             // ⚡ FRESH BACKGROUND NETWORK FETCH: Always sync latest settings from DB via shared live bootstrap
             const boot = await getSharedBootstrap(tenantFromUrl || undefined, isManualPull);
@@ -1968,6 +1974,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     }
                 } catch {}
             }
+            if (!forceFresh && hasCachedLocs) return;
             if (!hasCachedLocs) setIsLocationsLoading(true);
             const [locRes, hostelsRes] = await Promise.allSettled([
                 fetch(`/api/admin/locations${getTenantParam()}`, { cache: "no-store" }),
@@ -2667,10 +2674,14 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     useEffect(() => {
         checkPushPermission();
+        let lastPermSyncAt = 0;
 
         const handleFocusOrVisibility = () => {
             checkPushPermission();
             if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+                const now = Date.now();
+                if (now - lastPermSyncAt < 60000) return;
+                lastPermSyncAt = now;
                 const sId = studentProfileRef.current?._id || studentProfileRef.current?.id;
                 if (sId) {
                     fetch(`/api/permissions?studentId=${encodeURIComponent(String(sId))}&light=true${getTenantParam(false)}&_t=${Date.now()}`, {

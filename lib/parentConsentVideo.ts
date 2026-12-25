@@ -36,42 +36,107 @@ function getDirectPrefetchKey(url: string): string | null {
   return url;
 }
 
-// ⚡ LIGHTWEIGHT EDGE PREWARM:
-// Warm up HTTP connection and buffer the first 128KB chunk on hover so video starts in 0ms when clicked!
+// ⚡ INSTANT IN-MEMORY BLOB PREFETCH (capped LRU cache):
+// Fetches the hovered consent video once and stores a local blob: URL so clicking
+// "PLAY VIDEO" starts in 0ms with zero duplicate Range/CORS requests.
+const MAX_PREFETCHED_VIDEOS = 6;
+const blobCache = new Map<string, string>();
+const inFlightFetches = new Map<string, Promise<void>>();
+
 export function useParentConsentVideoPrefetch(
   consentUrls: (string | null | undefined)[]
 ) {
   const [prefetchedVideoUrls, setPrefetchedVideoUrls] = useState<
     Record<string, string>
-  >({});
-  const prewarmedUrlsRef = useRef<Set<string>>(new Set());
+  >(() => {
+    const initial: Record<string, string> = {};
+    blobCache.forEach((blobUrl, key) => {
+      initial[key] = blobUrl;
+    });
+    return initial;
+  });
+  const prewarmedOriginsRef = useRef<Set<string>>(new Set());
 
   const prefetchVideo = useCallback((parentConsentUrl: string): Promise<void> => {
     if (!parentConsentUrl || typeof window === "undefined") return Promise.resolve();
     const streamUrl = getConsentStreamUrl(parentConsentUrl);
-    if (!streamUrl || prewarmedUrlsRef.current.has(streamUrl)) return Promise.resolve();
+    if (!streamUrl) return Promise.resolve();
 
-    prewarmedUrlsRef.current.add(streamUrl);
+    const fileId = extractDriveFileId(parentConsentUrl);
+    const cacheKey = fileId || getDirectPrefetchKey(parentConsentUrl);
+    if (!cacheKey) return Promise.resolve();
 
+    // Ensure TCP/TLS connection to the video origin is warmed once
     try {
-      // 1. Preload link element in head to warm TCP/TLS handshake
-      const link = document.createElement("link");
-      link.rel = "preload";
-      link.as = "fetch";
-      link.href = streamUrl;
-      link.crossOrigin = "anonymous";
-      document.head.appendChild(link);
-
-      // 2. Buffer the first 128KB chunk so initial playback starts immediately with zero delay
-      fetch(streamUrl, {
-        headers: { Range: "bytes=0-131071" },
-        cache: "force-cache",
-      }).catch(() => {});
+      const origin = new URL(streamUrl, window.location.origin).origin;
+      if (origin && origin !== window.location.origin && !prewarmedOriginsRef.current.has(origin)) {
+        prewarmedOriginsRef.current.add(origin);
+        const link = document.createElement("link");
+        link.rel = "preconnect";
+        link.href = origin;
+        link.crossOrigin = "anonymous";
+        document.head.appendChild(link);
+      }
     } catch {
-      // Ignore prefetch failures safely
+      // Ignore invalid URLs safely
     }
 
-    return Promise.resolve();
+    // Already cached in memory
+    const existingBlobUrl = blobCache.get(cacheKey);
+    if (existingBlobUrl) {
+      setPrefetchedVideoUrls((prev) =>
+        prev[cacheKey] === existingBlobUrl ? prev : { ...prev, [cacheKey]: existingBlobUrl }
+      );
+      return Promise.resolve();
+    }
+
+    // Deduplicate concurrent hover events for the same video
+    const pending = inFlightFetches.get(cacheKey);
+    if (pending) return pending;
+
+    const promise = fetch(streamUrl, { cache: "force-cache" })
+      .then((res) => {
+        if (!res.ok || res.type === "opaque") return null;
+        return res.blob();
+      })
+      .then((blob) => {
+        if (!blob || blob.size === 0) return;
+
+        // Keep memory usage bounded by evicting the oldest cached blob URL
+        if (blobCache.size >= MAX_PREFETCHED_VIDEOS) {
+          const oldestKey = blobCache.keys().next().value;
+          if (oldestKey) {
+            const oldestUrl = blobCache.get(oldestKey);
+            blobCache.delete(oldestKey);
+            if (oldestUrl) {
+              try {
+                URL.revokeObjectURL(oldestUrl);
+              } catch {
+                // Ignore revoke errors
+              }
+            }
+          }
+        }
+
+        const blobUrl = URL.createObjectURL(blob);
+        blobCache.set(cacheKey, blobUrl);
+        setPrefetchedVideoUrls((prev) => {
+          const next: Record<string, string> = {};
+          blobCache.forEach((val, key) => {
+            next[key] = val;
+          });
+          return next;
+        });
+      })
+      .catch(() => {
+        // Silently fall back to direct HTTPS streaming on network/CORS error
+      })
+      .finally(() => {
+        inFlightFetches.delete(cacheKey);
+      });
+
+    inFlightFetches.set(cacheKey, promise);
+    return promise;
   }, []);
 
   return { prefetchedVideoUrls, prefetchVideo };

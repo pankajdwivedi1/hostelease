@@ -89,12 +89,21 @@ export default function RootLayout({
     process.env.NEXT_PUBLIC_R2_PHOTOS_PUBLIC_URL ||
     "https://pub-754ab0d29b3a43b69d79a461c85d3056.r2.dev"
   ).replace(/\/$/, "");
+  const r2ConsentOrigin = (
+    process.env.NEXT_PUBLIC_R2_PUBLIC_URL || ""
+  ).replace(/\/$/, "");
 
   return (
     <html lang="en" style={{ colorScheme: "light" }}>
       <head>
         <link rel="preconnect" href={r2PhotosOrigin} crossOrigin="anonymous" />
         <link rel="dns-prefetch" href={r2PhotosOrigin} />
+        {r2ConsentOrigin && r2ConsentOrigin !== r2PhotosOrigin && (
+          <>
+            <link rel="preconnect" href={r2ConsentOrigin} crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href={r2ConsentOrigin} />
+          </>
+        )}
         <link rel="icon" href="/apple-touch-icon.png" type="image/png" />
         <link rel="shortcut icon" href="/apple-touch-icon.png" type="image/png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
