@@ -323,8 +323,8 @@ export default function ParentConsentClient({
         try {
             let mediaRecorder: MediaRecorder;
             const recorderOptions: MediaRecorderOptions = {
-                videoBitsPerSecond: 450000, // 450 kbps: Crisp face video at ~1.3 MB for fast direct R2 upload
-                audioBitsPerSecond: 48000,  // 48 kbps: Clear voice audio
+                videoBitsPerSecond: 800000, // 800 kbps: Super fast ~1.8 MB file size for instant 5-10s upload!
+                audioBitsPerSecond: 64000,  // 64 kbps: Crisp clear voice
             };
             if (selectedMimeType) {
                 recorderOptions.mimeType = selectedMimeType;
