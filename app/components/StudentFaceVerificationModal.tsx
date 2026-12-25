@@ -56,6 +56,9 @@ export default function StudentFaceVerificationModal({
                                                     autoPlay
                                                     playsInline
                                                     muted
+                                                    poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                                                    onLoadedMetadata={() => setIsCameraReady(true)}
+                                                    onCanPlay={() => setIsCameraReady(true)}
                                                     onLoadedData={() => setIsCameraReady(true)}
                                                     onPlaying={() => setIsCameraReady(true)}
                                                     className="w-full h-full object-cover scale-x-[-1]"

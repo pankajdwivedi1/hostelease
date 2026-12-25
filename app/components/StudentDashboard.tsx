@@ -1010,11 +1010,31 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         };
     };
 
+    // Load lightweight face-api models ONLY after camera preview is visibly live (zero startup stall on mobile)
+    useEffect(() => {
+        if (!cameraActive || !isCameraReady) return;
+        const timer = setTimeout(() => {
+            faceMatching.loadFaceApiModels(false).catch(() => {});
+        }, 60);
+        return () => clearTimeout(timer);
+    }, [cameraActive, isCameraReady]);
+
+    // Safety net: ensure stream attaches whenever modal <video> mounts after getUserMedia resolved
+    useEffect(() => {
+        if (!cameraActive || !cameraStreamRef.current || !videoRef.current) return;
+        if (videoRef.current.srcObject !== cameraStreamRef.current) {
+            videoRef.current.srcObject = cameraStreamRef.current;
+            videoRef.current.setAttribute('playsinline', 'true');
+            videoRef.current.muted = true;
+            videoRef.current.play().then(() => setIsCameraReady(true)).catch(() => setIsCameraReady(true));
+        }
+    }, [cameraActive]);
+
     // Fast Real-Time Face Detection & Continuous Background Biometrics Loop
     useEffect(() => {
         let active = true;
 
-        if (cameraActive && (faceMatchStep === 'detecting' || faceMatchStep === 'matching') && videoRef.current) {
+        if (cameraActive && isCameraReady && (faceMatchStep === 'detecting' || faceMatchStep === 'matching') && videoRef.current) {
             console.log("🚀 Starting continuous real-time face detection & biometric loop...");
 
             // ⚡ DEVICE-ADAPTIVE TIMING: 300ms on mobile devices for smooth 30-60 FPS video & zero thermal lag; 100ms on desktop PC
@@ -1267,7 +1287,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             active = false;
             if (detectionIntervalRef.current) clearTimeout(detectionIntervalRef.current);
         };
-    }, [cameraActive, faceMatchStep]);
+    }, [cameraActive, isCameraReady, faceMatchStep]);
 
     const fetchSystemSettings = async (isManualPull = false) => {
         try {
@@ -4186,13 +4206,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 });
             });
 
-            // 3. ⚡ NON-BLOCKING BACKGROUND PRE-WARM: Run descriptor cache & model loading concurrently
-            const isMobileDevice = typeof window !== 'undefined' && (
-                /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
-                (window.innerWidth <= 768)
-            );
-            faceMatching.loadFaceApiModels(!isMobileDevice).catch(() => {});
-
+            // 3. ⚡ NON-BLOCKING DESCRIPTOR CACHE CHECK (defer face-api model/WebGL warmup until first camera frame is visible)
             if (!referenceDescriptorRef.current || referenceDescriptorRef.current.length < 68) {
                 let ref = studentProfile?.faceDescriptor;
                 if (typeof ref === 'string') {
@@ -4222,7 +4236,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 return;
             }
 
-            // 5. ⚡ INSTANT PLAYBACK & IMMEDIATE FRAME READY
+            // 5. ⚡ INSTANT PLAYBACK & GUARANTEED STREAM ATTACH (never drops after 15 frames on busy Android phones)
             if (stream) {
                 cameraStreamRef.current = stream;
                 let attachAttempts = 0;
@@ -4235,7 +4249,9 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         return;
                     }
                     if (videoRef.current) {
-                        videoRef.current.srcObject = stream;
+                        if (videoRef.current.srcObject !== stream) {
+                            videoRef.current.srcObject = stream;
+                        }
                         videoRef.current.setAttribute('playsinline', 'true');
                         videoRef.current.muted = true;
                         const p = videoRef.current.play();
@@ -4244,9 +4260,9 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         } else {
                             setIsCameraReady(true);
                         }
-                    } else if (attachAttempts < 15) {
+                    } else if (attachAttempts < 60) {
                         attachAttempts++;
-                        requestAnimationFrame(attachStream);
+                        setTimeout(attachStream, 50);
                     }
                 };
                 attachStream();

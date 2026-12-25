@@ -139,6 +139,7 @@ export default function StudentAttendanceActionSection({
   submitting = false,
 }: StudentAttendanceActionSectionProps) {
   const router = useRouter();
+  const [isLeaveReasonOpen, setIsLeaveReasonOpen] = React.useState(false);
   const campusStatus = getStudentCampusStatusDisplay(studentProfile, latestPermission);
   return (
     <>
@@ -554,6 +555,7 @@ export default function StudentAttendanceActionSection({
                                                     setRequestType("leave");
                                                     setLeaveReasonCategory("");
                                                     setReason("");
+                                                    setIsLeaveReasonOpen(false);
                                                 }}
                                                 className={`px-2 py-0.5 sm:px-3 sm:py-1 text-[9px] sm:text-xs font-bold sm:font-black rounded-lg transition-all flex items-center gap-1 sm:gap-1.5 whitespace-nowrap ${
                                                     requestType === "leave"
@@ -571,6 +573,7 @@ export default function StudentAttendanceActionSection({
                                                     setLeaveReasonCategory("");
                                                     setReason("");
                                                     setToDateTime(clampShortLeaveToInput(fromDateTime, toDateTime));
+                                                    setIsLeaveReasonOpen(false);
                                                 }}
                                                 className={`px-2 py-0.5 sm:px-3 sm:py-1 text-[9px] sm:text-xs font-bold sm:font-black rounded-lg transition-all flex items-center gap-1 sm:gap-1.5 whitespace-nowrap ${
                                                     requestType === "short_leave"
@@ -633,35 +636,101 @@ export default function StudentAttendanceActionSection({
 
                                     {(requestType === 'leave' || requestType === 'short_leave') ? (
                                         <div className="space-y-2.5 sm:space-y-3">
-                                            <div className="flex flex-row sm:flex-col items-end sm:items-stretch gap-1.5 sm:gap-3">
+                                            <div className="relative flex flex-row sm:flex-col items-end sm:items-stretch gap-1.5 sm:gap-3">
                                                 <div className="flex-1 min-w-0">
                                                     <label className="block text-[8px] sm:text-[9px] md:text-[10px] font-bold text-gray-500 tracking-normal mb-1 sm:mb-1.5 px-1">
                                                         {requestType === 'short_leave' ? 'Reason for short leave' : 'Reason for home leave'}
                                                     </label>
-                                                    <div className="relative">
-                                                        <select
-                                                            value={leaveReasonCategory}
-                                                            onChange={(e) => {
-                                                                const val = e.target.value;
-                                                                setLeaveReasonCategory(val);
-                                                                if (val === "Other (Please Specify)") {
-                                                                    setReason(customLeaveReason);
-                                                                } else {
-                                                                    setReason(val);
-                                                                }
-                                                            }}
-                                                            className="w-full h-9 sm:h-10 md:h-12 px-2 sm:px-3 md:px-4 rounded-xl border border-gray-200 bg-white text-[10px] sm:text-xs md:text-sm text-gray-800 font-bold focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all outline-none cursor-pointer appearance-none pr-6 sm:pr-10 truncate"
+                                                    <div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setIsLeaveReasonOpen((prev) => !prev)}
+                                                            aria-haspopup="listbox"
+                                                            aria-expanded={isLeaveReasonOpen}
+                                                            className="w-full h-9 sm:h-10 md:h-12 px-2 sm:px-3 md:px-4 rounded-xl border border-gray-200 bg-white text-[10px] sm:text-xs md:text-sm text-gray-800 font-bold focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all outline-none cursor-pointer flex items-center justify-between gap-1.5 text-left font-sans"
                                                         >
-                                                            <option value="">-- Select Reason for {requestType === 'short_leave' ? 'Short Leave' : 'Leave'} --</option>
-                                                            {(requestType === 'short_leave' ? SHORT_LEAVE_REASONS : HOME_LEAVE_REASONS).map((r, i) => (
-                                                                <option key={i} value={r}>{r}</option>
-                                                            ))}
-                                                        </select>
-                                                        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 sm:px-3 text-gray-400">
-                                                            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <span className={`truncate ${leaveReasonCategory ? "text-gray-800" : "text-gray-500"}`}>
+                                                                {leaveReasonCategory || `-- Select Reason for ${requestType === 'short_leave' ? 'Short Leave' : 'Leave'} --`}
+                                                            </span>
+                                                            <svg
+                                                                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-gray-400 shrink-0 transition-transform duration-200 ${isLeaveReasonOpen ? "rotate-180 text-blue-500" : ""}`}
+                                                                fill="none"
+                                                                stroke="currentColor"
+                                                                viewBox="0 0 24 24"
+                                                            >
                                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
                                                             </svg>
-                                                        </div>
+                                                        </button>
+
+                                                        {isLeaveReasonOpen && (
+                                                            <>
+                                                                <div
+                                                                    className="fixed inset-0 z-30"
+                                                                    onClick={() => setIsLeaveReasonOpen(false)}
+                                                                />
+                                                                <div
+                                                                    role="listbox"
+                                                                    className="absolute left-0 right-0 top-full mt-1 z-40 max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-xl py-1 divide-y divide-gray-100 font-sans animate-in fade-in zoom-in-95 duration-150"
+                                                                >
+                                                                    <button
+                                                                        type="button"
+                                                                        role="option"
+                                                                        aria-selected={leaveReasonCategory === ""}
+                                                                        onClick={() => {
+                                                                            setLeaveReasonCategory("");
+                                                                            setReason("");
+                                                                            setIsLeaveReasonOpen(false);
+                                                                        }}
+                                                                        className={`w-full flex items-center justify-between gap-2 px-2.5 sm:px-3.5 py-2 text-left text-[10.5px] sm:text-xs leading-tight whitespace-nowrap transition-colors ${
+                                                                            leaveReasonCategory === ""
+                                                                                ? "bg-blue-50 text-blue-700 font-bold"
+                                                                                : "text-gray-500 font-semibold hover:bg-gray-50 active:bg-blue-50"
+                                                                        }`}
+                                                                    >
+                                                                        <span className="truncate">
+                                                                            -- Select Reason for {requestType === 'short_leave' ? 'Short Leave' : 'Leave'} --
+                                                                        </span>
+                                                                        {leaveReasonCategory === "" && (
+                                                                            <svg className="w-3.5 h-3.5 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M5 13l4 4L19 7" />
+                                                                            </svg>
+                                                                        )}
+                                                                    </button>
+                                                                    {(requestType === 'short_leave' ? SHORT_LEAVE_REASONS : HOME_LEAVE_REASONS).map((r, i) => {
+                                                                        const isSelected = leaveReasonCategory === r;
+                                                                        return (
+                                                                            <button
+                                                                                key={i}
+                                                                                type="button"
+                                                                                role="option"
+                                                                                aria-selected={isSelected}
+                                                                                onClick={() => {
+                                                                                    setLeaveReasonCategory(r);
+                                                                                    if (r === "Other (Please Specify)") {
+                                                                                        setReason(customLeaveReason);
+                                                                                    } else {
+                                                                                        setReason(r);
+                                                                                    }
+                                                                                    setIsLeaveReasonOpen(false);
+                                                                                }}
+                                                                                className={`w-full flex items-center justify-between gap-2 px-2.5 sm:px-3.5 py-2 text-left text-[10.5px] sm:text-xs leading-tight whitespace-nowrap transition-colors ${
+                                                                                    isSelected
+                                                                                        ? "bg-blue-50 text-blue-700 font-bold"
+                                                                                        : "text-gray-700 font-semibold hover:bg-gray-50 active:bg-blue-50"
+                                                                                }`}
+                                                                            >
+                                                                                <span className="truncate">{r}</span>
+                                                                                {isSelected && (
+                                                                                    <svg className="w-3.5 h-3.5 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M5 13l4 4L19 7" />
+                                                                                    </svg>
+                                                                                )}
+                                                                            </button>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            </>
+                                                        )}
                                                     </div>
                                                 </div>
 
@@ -681,6 +750,7 @@ export default function StudentAttendanceActionSection({
                                                             setReason("");
                                                             setLeaveReasonCategory("");
                                                             setCustomLeaveReason("");
+                                                            setIsLeaveReasonOpen(false);
                                                         }}
                                                         className="w-9 sm:w-auto sm:px-5 md:px-6 h-9 sm:h-10 md:h-11 rounded-xl border border-gray-200 bg-white text-gray-500 font-black text-[10px] sm:text-xs md:text-sm uppercase tracking-widest hover:bg-gray-50 active:scale-[0.98] transition-all flex items-center justify-center shrink-0"
                                                     >
