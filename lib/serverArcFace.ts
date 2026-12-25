@@ -122,6 +122,72 @@ function isValidFivePoints(raw: any): raw is Array<[number, number]> {
 }
 
 /**
+ * Computes cosine similarity between two L2-normalized 512-D ArcFace vectors.
+ */
+export function cosineSimilarity512Server(a: number[] | Float32Array, b: number[] | Float32Array): number {
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < 512; i++) {
+    const x = Number(a[i]);
+    const y = Number(b[i]);
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
+  }
+  const denom = Math.sqrt(normA * normB);
+  return denom > 1e-12 ? dot / denom : -1;
+}
+
+/**
+ * Calibrated 1:1 ArcFace score for student self-attendance:
+ * - cos >= 0.42 -> 90% - 100% (high-confidence genuine match)
+ * - 0.40 <= cos < 0.42 -> 85% - 89% (genuine match under tough lighting)
+ * - 0.34 <= cos < 0.40 -> 60% - 84% (uncertain / rejected)
+ * - cos < 0.34 -> 0% - 59% (mismatch / rejected)
+ */
+export function calculateArcFace1to1Score(cos: number): number {
+  if (cos >= 0.42) {
+    return Math.round(90 + Math.min(1, (cos - 0.42) / 0.35) * 10);
+  }
+  if (cos >= 0.40) {
+    return Math.round(85 + ((cos - 0.40) / 0.02) * 4);
+  }
+  if (cos >= 0.34) {
+    return Math.round(60 + ((cos - 0.34) / 0.06) * 24);
+  }
+  return Math.max(0, Math.round(Math.max(0, cos / 0.34) * 59));
+}
+
+/**
+ * Way 2 1:1 Server-Side Verification for student self-attendance:
+ * - Extracts 512-D ArcFace directly from the live selfie photo on Railway (tamper-proof, 0 MB phone download).
+ * - Returns null if student has no 512-D vector or keypoints are absent so caller falls back cleanly to 128-D.
+ */
+export async function verifyArcFace512MatchServer(
+  liveImage: string,
+  referenceDescriptor512: any,
+  fivePoints: any,
+  srcCanvasDims?: { width: number; height: number } | null,
+  minCosine: number = 0.40
+): Promise<{ isMatch: boolean; matchScore: number; cosine: number; distance: number } | null> {
+  if (!Array.isArray(referenceDescriptor512) || referenceDescriptor512.length !== 512) return null;
+  if (!isValidFivePoints(fivePoints)) return null;
+
+  const live512 = await extractArcFace512Server(liveImage, fivePoints, srcCanvasDims);
+  if (!live512 || live512.length !== 512) return null;
+
+  const cos = cosineSimilarity512Server(live512, referenceDescriptor512);
+  const matchScore = calculateArcFace1to1Score(cos);
+  return {
+    isMatch: cos >= minCosine && matchScore >= 85,
+    matchScore,
+    cosine: Number(cos.toFixed(4)),
+    distance: Number((1 - cos).toFixed(4)),
+  };
+}
+
+/**
  * Extracts an L2-normalized 512-D ArcFace MobileFaceNet embedding on Railway server
  * using pre-detected 5-point landmarks from the client (0 extra detection cost, <25 ms).
  * Never throws: returns null on any error so enrollment/retake stays 100% reliable.

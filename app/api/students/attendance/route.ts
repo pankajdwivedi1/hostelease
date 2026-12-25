@@ -45,7 +45,9 @@ export async function POST(request: NextRequest) {
             flaggedPhotoUrl,
             image,
             clientDescriptor,
-            box
+            box,
+            faceFivePoints,
+            faceFivePointsDims
         } = body;
 
         console.log('📥 Attendance Request Received:', {
@@ -219,21 +221,26 @@ export async function POST(request: NextRequest) {
 
         if (image) {
             const storedDescriptor = student.faceDescriptor || student.face_descriptor;
-            if (!storedDescriptor || !Array.isArray(storedDescriptor) || storedDescriptor.length === 0) {
+            const storedDescriptor512 = student.faceDescriptor512 || student.face_descriptor_512;
+            const has512 = Array.isArray(storedDescriptor512) && storedDescriptor512.length === 512;
+            const has128 = Array.isArray(storedDescriptor) && storedDescriptor.length > 0;
+
+            if (!has128 && !has512) {
                 return NextResponse.json({
                     error: `Student face descriptor not registered for ${student.name || student.registrationId}. Please update your photo in profile first.`
                 }, { status: 400 });
             }
 
+            // 1. Always run native in-process MiniFASNetV2 anti-spoofing first
             const { verifyFaceAndLivenessServer } = await import("@/lib/serverAntiSpoof");
             const verification = await verifyFaceAndLivenessServer({
                 liveImage: image,
-                referenceDescriptor: storedDescriptor,
+                referenceDescriptor: has128 ? storedDescriptor : undefined,
                 clientDescriptor,
                 box
             });
 
-            // 🛑 1. PRESENTATION ATTACK DETECTED (Screen, Photo-of-Photo, Glass Glare, Replay)
+            // 🛑 PRESENTATION ATTACK DETECTED (Screen, Photo-of-Photo, Glass Glare, Replay)
             if (verification.isSpoof) {
                 console.warn(`🛑 [Attendance Blocked] Spoof attack rejected for ${student.registrationId || student.email || student.name}: ${verification.reason}`);
                 return NextResponse.json({
@@ -244,20 +251,55 @@ export async function POST(request: NextRequest) {
                 }, { status: 422 });
             }
 
-            // 🛑 2. IDENTITY MISMATCH (< 75%)
-            if (!verification.isMatch) {
-                console.warn(`⚠️ [Attendance Blocked] Identity mismatch for ${student.registrationId || student.email || student.name} (Score: ${verification.matchScore}%)`);
-                return NextResponse.json({
-                    error: `Identity Mismatch (${verification.matchScore}% Match — Need ≥ 75%). Please ensure your face is well lit and looking straight.`,
-                    isMatch: false,
-                    score: verification.matchScore,
-                    distance: verification.distance
-                }, { status: 422 });
+            // 2. Way 2 Primary: Server-side 512-D ArcFace extracted directly from live selfie (tamper-proof, 0 MB phone download)
+            let matchedVia512 = false;
+            if (has512 && faceFivePoints) {
+                try {
+                    const { verifyArcFace512MatchServer } = await import("@/lib/serverArcFace");
+                    const arcCheck = await verifyArcFace512MatchServer(
+                        image,
+                        storedDescriptor512,
+                        faceFivePoints,
+                        faceFivePointsDims,
+                        0.40
+                    );
+                    if (arcCheck) {
+                        matchedVia512 = true;
+                        if (!arcCheck.isMatch) {
+                            console.warn(`⚠️ [Attendance Blocked 512-D] Identity mismatch for ${student.registrationId || student.email || student.name} (Score: ${arcCheck.matchScore}%, cos: ${arcCheck.cosine})`);
+                            return NextResponse.json({
+                                error: `Identity Mismatch (${arcCheck.matchScore}% Match — Need ≥ 85%). Please ensure your face is well lit and looking straight.`,
+                                isMatch: false,
+                                score: arcCheck.matchScore,
+                                distance: arcCheck.distance,
+                                engine: "server-arcface-512"
+                            }, { status: 422 });
+                        }
+                        finalFaceMatchPercentage = Math.max(finalFaceMatchPercentage, arcCheck.matchScore);
+                        finalFaceMatchStatus = 'auto-approved';
+                        console.log(`✅ [Attendance Atomic 512-D Verified] ${student.registrationId || student.name} (Score: ${finalFaceMatchPercentage}%, cos: ${arcCheck.cosine}, Liveness: ${verification.livenessScore}%)`);
+                    }
+                } catch (arcErr: any) {
+                    console.warn("⚠️ [Attendance 512-D] Fallback to 128-D:", arcErr?.message || arcErr);
+                }
             }
 
-            finalFaceMatchPercentage = Math.max(finalFaceMatchPercentage, verification.matchScore);
-            finalFaceMatchStatus = 'auto-approved';
-            console.log(`✅ [Attendance Atomic Bio-Verified] ${student.registrationId || student.name} (Score: ${finalFaceMatchPercentage}%, Liveness: ${verification.livenessScore}%)`);
+            // 3. Seamless 128-D fallback if student lacks faceDescriptor512 or keypoints weren't sent
+            if (!matchedVia512) {
+                if (!verification.isMatch) {
+                    console.warn(`⚠️ [Attendance Blocked] Identity mismatch for ${student.registrationId || student.email || student.name} (Score: ${verification.matchScore}%)`);
+                    return NextResponse.json({
+                        error: `Identity Mismatch (${verification.matchScore}% Match — Need ≥ 75%). Please ensure your face is well lit and looking straight.`,
+                        isMatch: false,
+                        score: verification.matchScore,
+                        distance: verification.distance
+                    }, { status: 422 });
+                }
+
+                finalFaceMatchPercentage = Math.max(finalFaceMatchPercentage, verification.matchScore);
+                finalFaceMatchStatus = 'auto-approved';
+                console.log(`✅ [Attendance Atomic Bio-Verified] ${student.registrationId || student.name} (Score: ${finalFaceMatchPercentage}%, Liveness: ${verification.livenessScore}%)`);
+            }
         }
 
         // 3. Verify Location and Time (Using pre-fetched settings from parallel step)

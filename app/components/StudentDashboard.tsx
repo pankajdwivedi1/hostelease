@@ -15,6 +15,7 @@ import {
 import { showToast, showConfirm } from "@/lib/toast";
 import { withClientTenantParam } from "@/lib/localFaceGallery";
 import { getSharedBootstrap } from "@/lib/clientBootstrap";
+import { extractFivePointsFrom68 } from "@/lib/clientArcFace";
 import { getSharedStudentSync } from "@/lib/clientStudentSync";
 import StudentAttendanceActionSection from "./StudentAttendanceActionSection";
 import StudentDesktopSidebar from "./StudentDesktopSidebar";
@@ -1208,7 +1209,9 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                                 status: 'auto-approved',
                                                 image: liveImageBase64,
                                                 clientDescriptor: Array.from(liveDet.descriptor),
-                                                box: liveDet.detection?.box || boxOnCanvas
+                                                box: liveDet.detection?.box || boxOnCanvas,
+                                                faceFivePoints: extractFivePointsFrom68(liveDet.landmarks) || undefined,
+                                                faceFivePointsDims: { width: canvas.width, height: canvas.height },
                                             });
                                             return;
                                         }
@@ -4309,6 +4312,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         image?: string;
         clientDescriptor?: number[];
         box?: any;
+        faceFivePoints?: Array<[number, number]>;
+        faceFivePointsDims?: { width: number; height: number };
     } | null> => {
         if (!videoRef.current) return null;
 
@@ -4544,7 +4549,9 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 status: 'auto-approved',
                 image: liveImageBase64,
                 clientDescriptor: Array.from(liveDet.descriptor),
-                box: liveDet.detection?.box || boxOnCanvas
+                box: liveDet.detection?.box || boxOnCanvas,
+                faceFivePoints: extractFivePointsFrom68(liveDet.landmarks) || undefined,
+                faceFivePointsDims: { width: canvas.width, height: canvas.height },
             };
         } catch (error: any) {
             console.error("Biometric Error:", error);
@@ -4756,7 +4763,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         faceMatchStatus: faceResult?.status || 'auto-approved',
                         image: faceResult?.image,
                         clientDescriptor: faceResult?.clientDescriptor,
-                        box: faceResult?.box
+                        box: faceResult?.box,
+                        ...(faceResult?.faceFivePoints ? {
+                            faceFivePoints: faceResult.faceFivePoints,
+                            faceFivePointsDims: faceResult.faceFivePointsDims,
+                        } : {}),
                     }),
                 });
 

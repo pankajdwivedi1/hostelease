@@ -7,7 +7,7 @@ export async function POST(request: NextRequest) {
     try {
         const { db } = await import("@/lib/dbAdapter");
         const body = await request.json();
-        const { image, registrationId, email, studentId, firebaseUID, id, clientDescriptor, box } = body;
+        const { image, registrationId, email, studentId, firebaseUID, id, clientDescriptor, box, faceFivePoints, faceFivePointsDims } = body;
 
         if (!image) {
             return NextResponse.json({ error: "Missing camera image for face verification" }, { status: 400 });
@@ -48,7 +48,10 @@ export async function POST(request: NextRequest) {
         }
 
         const storedDescriptor = student.faceDescriptor || student.face_descriptor;
-        if (!storedDescriptor || !Array.isArray(storedDescriptor) || storedDescriptor.length === 0) {
+        const storedDescriptor512 = student.faceDescriptor512 || student.face_descriptor_512;
+        const has512 = Array.isArray(storedDescriptor512) && storedDescriptor512.length === 512;
+        const has128 = Array.isArray(storedDescriptor) && storedDescriptor.length > 0;
+        if (!has128 && !has512) {
             return NextResponse.json({ 
                 error: `Student face descriptor not registered for ${student.name || student.registrationId}. Please update your photo in profile first.` 
             }, { status: 404 });
@@ -57,7 +60,7 @@ export async function POST(request: NextRequest) {
         // 🛡️ RUN NATIVE IN-PROCESS ONNX MINIFASNET + FAST FACE RECOGNITION
         const verification = await verifyFaceAndLivenessServer({
             liveImage: image,
-            referenceDescriptor: storedDescriptor,
+            referenceDescriptor: has128 ? storedDescriptor : undefined,
             clientDescriptor,
             box
         });
@@ -74,6 +77,38 @@ export async function POST(request: NextRequest) {
                 message: verification.reason,
                 engine: verification.engine
             }, { status: 200 });
+        }
+
+        // 2. Way 2 Primary: Server-side 512-D ArcFace extracted directly from live selfie
+        if (has512 && faceFivePoints) {
+            try {
+                const { verifyArcFace512MatchServer } = await import("@/lib/serverArcFace");
+                const arcCheck = await verifyArcFace512MatchServer(image, storedDescriptor512, faceFivePoints, faceFivePointsDims, 0.40);
+                if (arcCheck) {
+                    if (!arcCheck.isMatch) {
+                        return NextResponse.json({
+                            success: false,
+                            isSpoof: false,
+                            isMatch: false,
+                            score: arcCheck.matchScore,
+                            distance: arcCheck.distance,
+                            livenessScore: verification.livenessScore,
+                            message: `Identity Mismatch (${arcCheck.matchScore}% Match — Need 85%). Please ensure your face is well lit and looking straight.`,
+                            engine: "server-arcface-512"
+                        }, { status: 200 });
+                    }
+                    return NextResponse.json({
+                        success: true,
+                        isSpoof: false,
+                        isMatch: true,
+                        score: arcCheck.matchScore,
+                        distance: arcCheck.distance,
+                        livenessScore: verification.livenessScore,
+                        message: "Identity (512-D ArcFace) & Physical Human Liveness Verified",
+                        engine: "server-arcface-512"
+                    }, { status: 200 });
+                }
+            } catch {}
         }
 
         // 🛑 2. IDENTITY MISMATCH
