@@ -49,6 +49,7 @@ export default function LiveFaceCaptureModal({
 }: LiveFaceCaptureModalProps) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const cameraFrameRef = useRef<HTMLDivElement | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
 
     const [isCameraActive, setIsCameraActive] = useState(false);
@@ -432,16 +433,39 @@ export default function LiveFaceCaptureModal({
         setTimeout(() => setShowShutterFlash(false), 160);
 
         const video = videoRef.current;
-        const width = video.videoWidth || 640;
-        const height = video.videoHeight || 480;
+        const srcW = video.videoWidth || 640;
+        const srcH = video.videoHeight || 480;
+        const srcAspect = srcW / srcH;
+
+        // Match the captured photo 1:1 with the visible object-cover mobile frame
+        const frameEl = cameraFrameRef.current;
+        const targetAspect =
+            frameEl && frameEl.clientWidth > 0 && frameEl.clientHeight > 0
+                ? frameEl.clientWidth / frameEl.clientHeight
+                : 1;
+
+        let cropX = 0;
+        let cropY = 0;
+        let cropW = srcW;
+        let cropH = srcH;
+
+        if (srcAspect > targetAspect) {
+            // Video is wider than frame -> trim left/right evenly
+            cropW = Math.round(srcH * targetAspect);
+            cropX = Math.round((srcW - cropW) / 2);
+        } else if (srcAspect < targetAspect) {
+            // Video is taller than frame (e.g. mobile portrait 9:16) -> trim top/bottom evenly
+            cropH = Math.round(srcW / targetAspect);
+            cropY = Math.round((srcH - cropH) / 2);
+        }
 
         const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = cropW;
+        canvas.height = cropH;
 
         const context = canvas.getContext("2d");
         if (context) {
-            context.drawImage(video, 0, 0, width, height);
+            context.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
 
             // 1. Instant snapshot
             const dataUrl = canvas.toDataURL("image/jpeg", 0.90);
@@ -463,26 +487,18 @@ export default function LiveFaceCaptureModal({
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-2xl animate-in fade-in duration-300">
-            <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden border border-white/20 flex flex-col">
+        <div className="fixed inset-0 z-[150] flex items-start sm:items-center justify-center p-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:p-4 bg-slate-950/95 backdrop-blur-2xl animate-in fade-in duration-300">
+            <div className="bg-white rounded-3xl w-full max-w-[380px] sm:max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto shadow-2xl border border-white/20 flex flex-col">
                 
                 {/* Header */}
-                <div className="p-5 pb-3 text-center bg-gradient-to-b from-indigo-50/80 to-white border-b border-slate-100">
-                    <div className="w-12 h-12 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-2.5 shadow-sm">
-                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.121 17.804A13.937 13.937 0 0112 16c2.5 0 4.847.655 6.879 1.804M15 10a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                    </div>
-                    <h2 className="text-lg font-black text-slate-900 uppercase tracking-tight">
-                        Hostel Face Verification
-                    </h2>
-                    <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                <div className="px-4 py-3 text-center bg-gradient-to-b from-indigo-50/80 to-white border-b border-slate-100">
+                    <p className="text-xs text-slate-500 font-semibold">
                         Hello <span className="text-indigo-600 font-bold">{studentName}</span>, please take a live selfie with a plain background to enable instant camera attendance.
                     </p>
                 </div>
 
                 {/* Body / Camera Frame */}
-                <div className="p-5 flex flex-col items-center gap-4">
+                <div className="p-4 sm:p-5 flex flex-col items-center gap-3.5 sm:gap-4">
                     {cameraError ? (
                         <div className="w-full py-10 px-4 bg-rose-50 border-2 border-rose-100 rounded-2xl text-center space-y-3">
                             <div className="w-10 h-10 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto">
@@ -499,7 +515,7 @@ export default function LiveFaceCaptureModal({
                             </button>
                         </div>
                     ) : (
-                        <div className="relative w-full aspect-[4/3] max-w-[380px] bg-slate-950 rounded-2xl overflow-hidden shadow-inner border-2 border-slate-200 flex items-center justify-center">
+                        <div ref={cameraFrameRef} className="relative w-full aspect-square max-w-[320px] bg-slate-950 rounded-2xl overflow-hidden shadow-inner border-2 border-slate-200 flex items-center justify-center">
                             {!capturedImage ? (
                                 <>
                                     <video
@@ -565,7 +581,7 @@ export default function LiveFaceCaptureModal({
                                                 <div className="absolute inset-0 flex items-center justify-center text-xs font-black text-emerald-400">⚡</div>
                                             </div>
                                             <div className="text-center space-y-1">
-                                                <p className="text-xs font-black text-white uppercase tracking-wider">
+                                                <p className="text-[10px] leading-snug font-black text-white uppercase tracking-wider">
                                                     {processingStep}
                                                 </p>
                                                 <p className="text-[10px] font-bold text-slate-400">
@@ -586,7 +602,7 @@ export default function LiveFaceCaptureModal({
                                                 <div className="absolute inset-0 flex items-center justify-center text-xs font-black text-indigo-400">☁️</div>
                                             </div>
                                             <div className="text-center space-y-1">
-                                                <p className="text-xs font-black text-white uppercase tracking-wider">
+                                                <p className="text-[10px] leading-snug font-black text-white uppercase tracking-wider">
                                                     {processingStep}
                                                 </p>
                                                 <p className="text-[10px] font-bold text-slate-400">
@@ -621,7 +637,7 @@ export default function LiveFaceCaptureModal({
 
                     {/* Face Processing Error Feedback */}
                     {faceError && (
-                        <div className="w-full max-w-[380px] p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-2">
+                        <div className="w-full max-w-[320px] p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-2">
                             <p className="text-xs text-rose-700 font-bold uppercase">⚠️ {faceError}</p>
                             <button
                                 onClick={handleRetry}
@@ -633,7 +649,7 @@ export default function LiveFaceCaptureModal({
                     )}
 
                     {/* Requirements Checklist */}
-                    <div className="w-full max-w-[380px] bg-slate-50 border border-slate-100 rounded-xl p-2.5 flex items-center justify-around text-[10px] font-bold text-slate-600">
+                    <div className="w-full max-w-[320px] bg-slate-50 border border-slate-100 rounded-xl p-2.5 flex items-center justify-around text-[10px] font-bold text-slate-600">
                         <span className="flex items-center gap-1">
                             <span className="text-emerald-500 font-black">✓</span> Plain Background
                         </span>
@@ -646,7 +662,7 @@ export default function LiveFaceCaptureModal({
                     </div>
 
                     {/* Action Button */}
-                    <div className="w-full max-w-[380px] pt-1">
+                    <div className="w-full max-w-[320px] pt-1">
                         {!capturedImage ? (
                             <button
                                 onClick={handleCapture}
@@ -660,8 +676,8 @@ export default function LiveFaceCaptureModal({
                                 <span>Capture Live Selfie</span>
                             </button>
                         ) : (isProcessing || isSaving) ? (
-                            <div className="w-full py-3.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-2xl text-xs font-black uppercase tracking-wider shadow-sm flex items-center justify-center gap-2">
-                                <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+                            <div className="w-full px-3 py-3 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-2xl text-[10px] leading-tight font-black uppercase tracking-wide shadow-sm flex items-center justify-center gap-2 text-center">
+                                <div className="w-3.5 h-3.5 shrink-0 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
                                 <span>{processingStep}</span>
                             </div>
                         ) : faceError ? (
