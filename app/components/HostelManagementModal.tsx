@@ -694,7 +694,7 @@ function HostelLogsModal({ hostelName, onClose }: { hostelName: string; onClose:
         <div className="p-4 md:p-6 border-b border-slate-100 bg-slate-50/50 flex flex-col gap-3">
           <div className="flex justify-between items-center">
             <div>
-              <h3 className="font-black text-slate-800 text-lg md:text-xl tracking-tight">
+              <h3 className="ui-page-title font-black text-slate-800 tracking-tight">
                 {activeTab === 'logs' ? '📋 Activity Logs' : '🗑️ Deleted Students Archive'}
               </h3>
               <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-0.5">{hostelName}</p>
@@ -1649,7 +1649,7 @@ export default function HostelManagementModal({
           <div className="mt-8 pt-8 border-t-2 border-slate-100">
             <div className="flex items-center justify-between gap-3 mb-6">
               <div className="min-w-0 flex-1">
-                <h3 className="text-sm sm:text-xl font-black text-slate-800 tracking-tight truncate">Unified Campus Accounts</h3>
+                <h3 className="ui-page-title font-black text-slate-800 tracking-tight truncate">Unified Campus Accounts</h3>
                 <p className="text-[9px] sm:text-xs text-slate-500 font-bold uppercase tracking-wide mt-0.5 truncate">Manage cross-campus manager accounts</p>
               </div>
               <button

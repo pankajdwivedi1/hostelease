@@ -2119,7 +2119,7 @@ export default function GatepassView({
             <div className="w-full md:w-[58%] flex flex-col p-2 sm:p-3 md:px-2.5 md:py-4 bg-gradient-to-b from-[#0d1117] to-[#0a0e14] min-h-[500px] md:h-full md:overflow-hidden overflow-visible">
                 {/* Summary Cards */}
                 <div className="flex flex-row justify-between items-center gap-1.5 sm:gap-4 mb-2">
-                    <h2 className="text-xs sm:text-base md:text-xl font-bold text-white m-0 flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <h2 className="ui-page-title font-bold text-white m-0 flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <span className="p-1 sm:p-2 bg-[rgba(59,130,246,0.1)] rounded-[5px] sm:rounded-lg text-blue-400 text-xs sm:text-base">📊</span>
                         <span>Live Campus Status</span>
                     </h2>
@@ -2350,7 +2350,7 @@ export default function GatepassView({
                                                     )}
                                                 </div>
                                                 <div className="min-w-0">
-                                                    <h4 className="text-xs sm:text-base md:text-lg font-black text-white m-0 truncate">{foundStudent.name}</h4>
+                                                    <h4 className="ui-section-title font-black text-white m-0 truncate">{foundStudent.name}</h4>
                                                     <p className="text-[9.5px] sm:text-xs text-blue-400 font-bold m-0 mt-0.5 tracking-wider">{foundStudent.registrationId}</p>
                                                     <div className="flex items-center gap-1 sm:gap-1.5 mt-0.5 sm:mt-1">
                                                         <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full ${foundStudent.studentStatus === 'out' ? 'bg-[#ff6b6b]' : 'bg-[#00ff88]'}`} />
@@ -2847,7 +2847,7 @@ export default function GatepassView({
                         ) : (
                             <div className="h-[300px] flex flex-col items-center justify-center p-8 text-center">
                                 <span className="text-4xl mb-4">🔍</span>
-                                <h3 className="text-lg font-bold text-gray-800">Profile Not Found</h3>
+                                <h3 className="ui-page-title font-bold text-gray-800">Profile Not Found</h3>
                                 <p className="text-gray-500 text-sm mt-1">Could not retrieve detailed information for this student ID.</p>
                                 <button
                                     onClick={() => setIsProfileModalOpen(false)}

@@ -60,14 +60,76 @@ interface FieldEnforcementProps {
   students?: any[];
 }
 
+const FE_CACHE_FRESH_MS = 60_000;
+let cachedFeTenant = "";
+let cachedFeRules: Record<string, EnforcementRule> | null = null;
+let cachedFeFields: EnforcedField[] | null = null;
+let lastFeRulesFetchedAt = 0;
+let lastFeFieldsFetchedAt = 0;
+
+function getFeTenantSlug(): string {
+  if (typeof window === "undefined") return "default";
+  const slug = new URLSearchParams(window.location.search).get("tenant") || localStorage.getItem("lastTenantSlug") || "default";
+  return slug.trim().toLowerCase() || "default";
+}
+
+function hydrateFeCache() {
+  if (typeof window === "undefined") return;
+  const slug = getFeTenantSlug();
+  if (cachedFeTenant === slug && (cachedFeRules || cachedFeFields)) return;
+  cachedFeTenant = slug;
+  cachedFeRules = null;
+  cachedFeFields = null;
+  lastFeRulesFetchedAt = 0;
+  lastFeFieldsFetchedAt = 0;
+  try {
+    const rawRules = localStorage.getItem(`fe_rules_cache_${slug}`);
+    if (rawRules) {
+      const parsed = JSON.parse(rawRules);
+      if (parsed?.data && typeof parsed.data === "object") {
+        cachedFeRules = parsed.data;
+        lastFeRulesFetchedAt = Number(parsed.ts) || 0;
+      }
+    }
+    const rawFields = localStorage.getItem(`fe_fields_cache_${slug}`);
+    if (rawFields) {
+      const parsed = JSON.parse(rawFields);
+      if (Array.isArray(parsed?.data)) {
+        cachedFeFields = parsed.data;
+        lastFeFieldsFetchedAt = Number(parsed.ts) || 0;
+      }
+    }
+  } catch (_) {}
+}
+
+function persistFeCache(rules?: Record<string, EnforcementRule>, fields?: EnforcedField[]) {
+  if (typeof window === "undefined") return;
+  const slug = getFeTenantSlug();
+  cachedFeTenant = slug;
+  const now = Date.now();
+  try {
+    if (rules) {
+      cachedFeRules = rules;
+      lastFeRulesFetchedAt = now;
+      localStorage.setItem(`fe_rules_cache_${slug}`, JSON.stringify({ data: rules, ts: now }));
+    }
+    if (fields) {
+      cachedFeFields = fields;
+      lastFeFieldsFetchedAt = now;
+      localStorage.setItem(`fe_fields_cache_${slug}`, JSON.stringify({ data: fields, ts: now }));
+    }
+  } catch (_) {}
+}
+
 const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
   adminPassword = "",
   hostels = [],
   students = [],
 }) => {
+  hydrateFeCache();
   const [selectedHostels, setSelectedHostels] = useState<string[]>([]);
   const [selectedStatusHostels, setSelectedStatusHostels] = useState<string[]>([]);
-  const [availableFields, setAvailableFields] = useState<EnforcedField[]>([]);
+  const [availableFields, setAvailableFields] = useState<EnforcedField[]>(cachedFeFields || []);
 
   // Semester & Student-wise enforcement states
   const [selectedSemester, setSelectedSemester] = useState<string>("");
@@ -77,7 +139,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
   const [loadingStudents, setLoadingStudents] = useState<boolean>(false);
 
   const [selectedFields, setSelectedFields] = useState<EnforcedField[]>([]);
-  const [enforcementRules, setEnforcementRules] = useState<Record<string, EnforcementRule>>({});
+  const [enforcementRules, setEnforcementRules] = useState<Record<string, EnforcementRule>>(cachedFeRules || {});
   const [completionStatus, setCompletionStatus] = useState<Record<string, CompletionStatus>>({});
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -131,7 +193,10 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
   }, [students]);
 
   // Load available fields from admin settings
-  const loadAvailableFields = async () => {
+  const loadAvailableFields = async (force = false) => {
+    if (!force && cachedFeFields && cachedFeFields.length > 0 && Date.now() - lastFeFieldsFetchedAt < FE_CACHE_FRESH_MS) {
+      return;
+    }
     try {
       const tenantParam = getTenantParam();
       const response = await fetch(`/api/admin/settings${tenantParam}`);
@@ -147,6 +212,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
           displayMode: "on-login" as const,
         }));
         setAvailableFields(fields);
+        persistFeCache(undefined, fields);
       }
     } catch (error) {
       console.warn("Error loading available fields:", error);
@@ -175,9 +241,12 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
     loadAvailableFields();
   }, []);
 
-  const loadEnforcementRules = async () => {
+  const loadEnforcementRules = async (force = false) => {
+    if (!force && cachedFeRules && Date.now() - lastFeRulesFetchedAt < FE_CACHE_FRESH_MS) {
+      return;
+    }
     try {
-      setLoading(true);
+      if (!cachedFeRules) setLoading(true);
       const tenantParam = getTenantParam();
       const response = await fetch(`/api/admin/field-enforcement${tenantParam}`);
       if (!response.ok) return;
@@ -190,6 +259,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
           }
         });
         setEnforcementRules(rulesMap);
+        persistFeCache(rulesMap);
       }
     } catch (error) {
       console.warn("Error loading enforcement rules:", error);
@@ -372,7 +442,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
       setSelectedStudentIds([]);
       showToast("All field enforcement rules have been deactivated successfully.", "success");
       setMessage("✓ All field enforcement rules have been deactivated successfully.");
-      await loadEnforcementRules();
+      await loadEnforcementRules(true);
     } catch (err: any) {
       showToast("Failed to deactivate rules: " + err.message, "error");
       setMessage("Failed to deactivate rules: " + err.message);
@@ -425,7 +495,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
       setSelectedStudentIds([]);
       showToast(`Field enforcement deactivated for ${count} student${count > 1 ? "s" : ""} successfully.`, "success");
       setMessage(`✓ Field enforcement deactivated for ${count} student${count > 1 ? "s" : ""} successfully.`);
-      await loadEnforcementRules();
+      await loadEnforcementRules(true);
     } catch (err: any) {
       console.error("Error deactivating selected students:", err);
       showToast("Failed to deactivate selected students: " + err.message, "error");
@@ -512,7 +582,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
       });
 
       await Promise.all(updates);
-      await loadEnforcementRules();
+      await loadEnforcementRules(true);
 
       const studentScopeText = selectedStudentIds.length > 0
         ? `for ${selectedStudentIds.length} specific student(s)`
@@ -578,7 +648,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
   return (
     <div className="bg-transparent sm:bg-gradient-to-br sm:from-slate-50 sm:to-slate-100 sm:rounded-2xl p-0 sm:p-8 border-0 sm:border sm:border-slate-200">
       <div className="mb-4 sm:mb-6">
-        <h2 className="text-sm sm:text-base md:text-lg font-bold text-foreground leading-tight tracking-tight mb-0.5">Field Enforcement Settings</h2>
+        <h2 className="ui-page-title font-bold text-foreground leading-tight tracking-tight mb-0.5">Field Enforcement Settings</h2>
         <p className="text-[9px] sm:text-xs text-slate-600">
           Manage which fields are displayed to students after login, and track completion status
         </p>
@@ -1148,7 +1218,7 @@ const FieldEnforcementComponent: React.FC<FieldEnforcementProps> = ({
             return (
               <div key={hostel} className="bg-white rounded-lg sm:rounded-xl p-4 sm:p-6 border border-slate-200 shadow-sm animate-in fade-in slide-in-from-top-2 duration-300">
                 <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-base sm:text-xl font-black text-slate-900 uppercase tracking-tighter">{hostel}</h3>
+                  <h3 className="ui-section-title font-black text-slate-900 uppercase tracking-tighter">{hostel}</h3>
                   <button
                     onClick={() => setSelectedStatusHostels(prev => prev.filter(h => h !== hostel))}
                     className="text-slate-400 hover:text-slate-600 p-1"

@@ -33,7 +33,7 @@ export default function BankSettingsModal({
       <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-indigo-600 text-white">
           <div>
-            <h2 className="text-xl font-bold">University Bank Settings</h2>
+            <h2 className="ui-page-title font-bold">University Bank Settings</h2>
             <p className="text-xs opacity-80 uppercase tracking-widest font-black">
               Configure payment details for students
             </p>

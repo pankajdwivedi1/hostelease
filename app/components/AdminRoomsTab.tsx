@@ -493,7 +493,7 @@ export default function AdminRoomsTab({
 
                         <div className="mb-3 sm:mb-5">
 
-                          <h3 className="text-lg sm:text-xl font-black text-slate-800 flex items-center gap-2">
+                          <h3 className="ui-page-title font-black text-slate-800 flex items-center gap-2">
 
                             <span>🔑 Room {selectedRoom}</span>
 

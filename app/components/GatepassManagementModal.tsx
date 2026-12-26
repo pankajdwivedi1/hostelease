@@ -395,7 +395,7 @@ export default function GatepassManagementModal({
                             🚪
                         </div>
                         <div>
-                            <h2 className="text-xs sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
+                            <h2 className="ui-page-title font-black text-slate-900 tracking-tight flex items-center gap-2">
                                 Gatepass Management
                             </h2>
                             <p className="text-[8.5px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">

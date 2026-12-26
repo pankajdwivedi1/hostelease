@@ -154,7 +154,7 @@ export default function ParentConsentVideoModal({
           ✕
         </button>
         <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-gray-700">
-          <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+          <h3 className="ui-page-title font-bold text-gray-900 dark:text-white flex items-center gap-2">
             🎥 Parent Consent Video
           </h3>
         </div>

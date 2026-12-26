@@ -67,7 +67,7 @@ export default function SuperAdminSettingsModals({
 
                                 <div>
 
-                                    <h3 className="text-lg sm:text-2xl font-black uppercase tracking-tight">Master Maintenance Mode</h3>
+                                    <h3 className="ui-page-title font-black uppercase tracking-tight">Master Maintenance Mode</h3>
 
                                     <p className="text-white/70 text-[9px] sm:text-[10px] font-black uppercase tracking-widest mt-0.5">
 
@@ -275,7 +275,7 @@ export default function SuperAdminSettingsModals({
 
                                 <div>
 
-                                    <h3 className="text-base sm:text-lg font-black text-gray-900 tracking-tight uppercase">Payment Configuration</h3>
+                                    <h3 className="ui-page-title font-black text-gray-900 tracking-tight uppercase">Payment Configuration</h3>
 
                                     <p className="text-[10px] sm:text-xs text-gray-500 font-medium">Control what colleges see when they renew subscriptions</p>
 
@@ -935,7 +935,7 @@ export default function SuperAdminSettingsModals({
 
                                 <div>
 
-                                    <h3 className="text-base sm:text-lg font-black text-gray-900 tracking-tight uppercase">Notification & Scheduler Rules</h3>
+                                    <h3 className="ui-page-title font-black text-gray-900 tracking-tight uppercase">Notification & Scheduler Rules</h3>
 
                                     <p className="text-[10px] sm:text-xs text-amber-800/80 font-medium">Configure global web push alerts, student notification locks, and curfew timings</p>
 

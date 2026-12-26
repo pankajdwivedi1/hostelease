@@ -121,6 +121,36 @@ export async function POST(req: NextRequest) {
         const studentIdToUpdate = student._id || student.id;
         const updated = await db.students.update(studentIdToUpdate, updatePayload);
 
+        // 🔄 Best-effort: mark Field Enforcement "profilePicture" progress as completed too
+        try {
+            const hostelName = String(student.hostelName || "").trim();
+            if (hostelName) {
+                const rules = await db.fieldEnforcement.find({
+                    hostelName: { $regex: `^${hostelName}$` }
+                });
+                const enforcement = (rules || []).find(
+                    (r: any) => String(r.hostelName || "").trim().toLowerCase() === hostelName.toLowerCase()
+                );
+                const photoField = (enforcement?.enforcedFields || []).find(
+                    (f: any) =>
+                        String(f?.fieldId || "").trim().toLowerCase() === "profilepicture" ||
+                        String(f?.fieldLabel || "").trim().toLowerCase() === "profile photo"
+                );
+                if (photoField) {
+                    await db.studentFieldProgress.upsert({
+                        studentId: String(studentIdToUpdate),
+                        fieldId: photoField.fieldId || "profilePicture",
+                        hostelName,
+                        firebaseUID: String(studentIdToUpdate),
+                        fieldLabel: photoField.fieldLabel || "Profile Photo",
+                        isCompleted: true,
+                        completedAt: new Date(),
+                    });
+                }
+            }
+        } catch (progressErr: any) {
+            console.warn("⚠️ [Retake Photo] Could not sync field enforcement progress:", progressErr?.message || progressErr);
+        }
 
         return NextResponse.json({
             success: true,

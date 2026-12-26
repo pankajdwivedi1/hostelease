@@ -207,7 +207,7 @@ export default function AiModelSyncModal({ isOpen, onClose, onSyncComplete }: Ai
               ⚡
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-black tracking-tight text-white uppercase">
+              <h3 className="ui-page-title font-black tracking-tight text-white uppercase">
                 Sync AI Models & Data
               </h3>
               <p className="text-[10px] sm:text-xs text-slate-400">

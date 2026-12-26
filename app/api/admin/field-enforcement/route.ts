@@ -30,6 +30,97 @@ export async function GET(request: NextRequest) {
   }
 }
 
+// Helper: detect whether an enforced field represents the student profile photo / live selfie
+function isProfilePhotoEnforcedField(field: any): boolean {
+  const id = String(field?.fieldId || "").trim().toLowerCase();
+  const label = String(field?.fieldLabel || "").trim().toLowerCase();
+  return id === "profilepicture" || label === "profile photo";
+}
+
+// Helper: surgically sync ONLY dynamicFields.requiresFaceRecapture without touching any other field
+async function syncFaceRecaptureForStudents(studentIds: string[], requiresFaceRecapture: boolean) {
+  const uniqueIds = Array.from(new Set((studentIds || []).map((id) => String(id || "").trim()).filter(Boolean)));
+  for (const id of uniqueIds) {
+    try {
+      const student = await db.students.getById(id);
+      if (!student) continue;
+
+      const dynamicFields =
+        typeof student.dynamicFields === "object" && student.dynamicFields !== null
+          ? { ...student.dynamicFields }
+          : {};
+
+      dynamicFields.requiresFaceRecapture = !!requiresFaceRecapture;
+      if (dynamicFields.dynamicFields && typeof dynamicFields.dynamicFields === "object") {
+        dynamicFields.dynamicFields = {
+          ...dynamicFields.dynamicFields,
+          requiresFaceRecapture: !!requiresFaceRecapture,
+        };
+      }
+
+      await db.students.update(id, {
+        dynamicFields,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.warn(`[FieldEnforcement API] Failed to sync requiresFaceRecapture for student ${id}:`, err);
+    }
+  }
+}
+
+// Helper: resolve target student IDs for a rule's profile photo field
+async function resolvePhotoEnforcementTargetIds(
+  hostelName: string,
+  enforcedFields: any[],
+  ruleTargetStudentIds?: any[],
+  ruleTargetSemesters?: any[],
+  ruleExcludedStudentIds?: any[]
+): Promise<string[]> {
+  const photoField = (enforcedFields || []).find(isProfilePhotoEnforcedField);
+  if (!photoField) return [];
+
+  const excludedSet = new Set(
+    [
+      ...(Array.isArray(ruleExcludedStudentIds) ? ruleExcludedStudentIds : []),
+      ...(Array.isArray(photoField.excludedStudentIds) ? photoField.excludedStudentIds : []),
+    ]
+      .map((id) => String(id || "").trim())
+      .filter(Boolean)
+  );
+
+  const explicitTargets = Array.isArray(photoField.targetStudentIds) && photoField.targetStudentIds.length > 0
+    ? photoField.targetStudentIds
+    : (Array.isArray(ruleTargetStudentIds) ? ruleTargetStudentIds : []);
+
+  if (explicitTargets.length > 0) {
+    return Array.from(
+      new Set(
+        explicitTargets
+          .map((id) => String(id || "").trim())
+          .filter((id) => id && !excludedSet.has(id))
+      )
+    );
+  }
+
+  const targetSemesters = Array.isArray(photoField.targetSemesters) && photoField.targetSemesters.length > 0
+    ? photoField.targetSemesters.map((s: any) => String(s).trim())
+    : (Array.isArray(ruleTargetSemesters) ? ruleTargetSemesters.map((s: any) => String(s).trim()) : []);
+
+  const students = await db.students.list({ hostelName });
+  const ids: string[] = [];
+  for (const s of students || []) {
+    if (!s) continue;
+    const sId = String(s._id || s.id || "").trim();
+    if (!sId || excludedSet.has(sId)) continue;
+    if (targetSemesters.length > 0) {
+      const sSem = String(s.semester || s.dynamicFields?.semester || s.dynamicFields?.Semester || "").trim();
+      if (!targetSemesters.includes(sSem)) continue;
+    }
+    ids.push(sId);
+  }
+  return ids;
+}
+
 // Helper to deactivate enforcement for specific students
 async function deactivateStudentsEnforcement(hostelList: string[], studentIds: string[]) {
   const cleanStudentIds = (studentIds || []).map(id => String(id).trim()).filter(Boolean);
@@ -55,6 +146,7 @@ async function deactivateStudentsEnforcement(hostelList: string[], studentIds: s
   console.log(`[FieldEnforcement API] Deactivating ${cleanStudentIds.length} students across hostels:`, targetHostels);
 
   const updatedRules = [];
+  const studentsToClearFaceRecapture = new Set<string>();
 
   for (const hostel of targetHostels) {
     const rules = await db.fieldEnforcement.find({
@@ -62,6 +154,12 @@ async function deactivateStudentsEnforcement(hostelList: string[], studentIds: s
     });
     const rule = rules && rules.length > 0 ? rules[0] : null;
     if (!rule) continue;
+
+    if (Array.isArray(rule.enforcedFields) && rule.enforcedFields.some(isProfilePhotoEnforcedField)) {
+      for (const sId of cleanStudentIds) {
+        studentsToClearFaceRecapture.add(sId);
+      }
+    }
 
     const currentRuleTargets = Array.isArray(rule.targetStudentIds) ? rule.targetStudentIds.map(String) : [];
     const hadSpecificRuleTargets = currentRuleTargets.length > 0;
@@ -122,6 +220,11 @@ async function deactivateStudentsEnforcement(hostelList: string[], studentIds: s
         }
       }
     }
+  }
+
+  // Sync Biometric Audit & Gatepass flag off for students deactivated from a photo enforcement rule
+  if (studentsToClearFaceRecapture.size > 0) {
+    await syncFaceRecaptureForStudents(Array.from(studentsToClearFaceRecapture), false);
   }
 
   // Clear any pending enforcement notifications for deactivated students
@@ -234,6 +337,25 @@ export async function POST(request: NextRequest) {
         console.warn("[FieldEnforcement API] Could not clear old studentFieldProgress:", delErr);
       }
 
+      // 🔄 Sync Biometric Audit & Gatepass: when Profile Photo is enforced, flag requiresFaceRecapture = true
+      if (sortedFields.some(isProfilePhotoEnforcedField)) {
+        try {
+          const photoTargetIds = await resolvePhotoEnforcementTargetIds(
+            normalizedHostelName,
+            sortedFields,
+            targetStudentIds,
+            targetSemesters,
+            excludedStudentIds
+          );
+          if (photoTargetIds.length > 0) {
+            await syncFaceRecaptureForStudents(photoTargetIds, true);
+            console.log(`[FieldEnforcement API] Synced requiresFaceRecapture=true for ${photoTargetIds.length} student(s) in ${normalizedHostelName}`);
+          }
+        } catch (syncErr) {
+          console.warn("[FieldEnforcement API] Could not sync requiresFaceRecapture on POST:", syncErr);
+        }
+      }
+
       // ⚡ INSTANT PUSH NOTIFICATION DISPATCH (Lock Screen Banner + Live Dashboard Modal)
       (async () => {
         try {
@@ -315,6 +437,11 @@ export async function PUT(request: NextRequest) {
       );
     }
 
+    const existingRules = await db.fieldEnforcement.find({
+      hostelName: { $regex: `^${normalizedHostelName}$` }
+    });
+    const existingRule = existingRules && existingRules.length > 0 ? existingRules[0] : null;
+
     const enforcement = await db.fieldEnforcement.findOneAndUpdate(
       { hostelName: { $regex: `^${normalizedHostelName}$` } },
       { $set: updateData },
@@ -326,6 +453,42 @@ export async function PUT(request: NextRequest) {
         { error: "Hostel enforcement rules not found" },
         { status: 404 }
       );
+    }
+
+    // 🔄 Sync Biometric Audit & Gatepass flag on rule updates
+    try {
+      const effectiveFields = Array.isArray(enforcement.enforcedFields) ? enforcement.enforcedFields : [];
+      const hasPhotoFieldNow = effectiveFields.some(isProfilePhotoEnforcedField);
+      if (enforcement.isActive && hasPhotoFieldNow) {
+        const photoTargetIds = await resolvePhotoEnforcementTargetIds(
+          normalizedHostelName,
+          effectiveFields,
+          enforcement.targetStudentIds,
+          enforcement.targetSemesters,
+          enforcement.excludedStudentIds
+        );
+        if (photoTargetIds.length > 0) {
+          await syncFaceRecaptureForStudents(photoTargetIds, true);
+        }
+      } else if (
+        existingRule &&
+        Array.isArray(existingRule.enforcedFields) &&
+        existingRule.enforcedFields.some(isProfilePhotoEnforcedField) &&
+        (updateData.isActive === false || !hasPhotoFieldNow)
+      ) {
+        const clearTargetIds = await resolvePhotoEnforcementTargetIds(
+          normalizedHostelName,
+          existingRule.enforcedFields,
+          existingRule.targetStudentIds,
+          existingRule.targetSemesters,
+          existingRule.excludedStudentIds
+        );
+        if (clearTargetIds.length > 0) {
+          await syncFaceRecaptureForStudents(clearTargetIds, false);
+        }
+      }
+    } catch (syncErr) {
+      console.warn("[FieldEnforcement API PUT] Could not sync requiresFaceRecapture:", syncErr);
     }
 
     if (updateData.isActive && Array.isArray(updateData.enforcedFields) && updateData.enforcedFields.length > 0) {
@@ -398,8 +561,9 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    const normalizedHostelName = hostelName.trim();
     const result = await db.fieldEnforcement.findOneAndDelete({
-      hostelName: { $regex: `^${hostelName.trim()}$` }
+      hostelName: { $regex: `^${normalizedHostelName}$` }
     });
 
     if (!result) {
@@ -407,6 +571,24 @@ export async function DELETE(request: NextRequest) {
         { error: "Hostel enforcement rules not found" },
         { status: 404 }
       );
+    }
+
+    // 🔄 Clear synced requiresFaceRecapture when deleting a hostel rule that enforced Profile Photo
+    if (Array.isArray(result.enforcedFields) && result.enforcedFields.some(isProfilePhotoEnforcedField)) {
+      try {
+        const clearTargetIds = await resolvePhotoEnforcementTargetIds(
+          normalizedHostelName,
+          result.enforcedFields,
+          result.targetStudentIds,
+          result.targetSemesters,
+          result.excludedStudentIds
+        );
+        if (clearTargetIds.length > 0) {
+          await syncFaceRecaptureForStudents(clearTargetIds, false);
+        }
+      } catch (syncErr) {
+        console.warn("[FieldEnforcement API DELETE] Could not clear requiresFaceRecapture:", syncErr);
+      }
     }
 
     return NextResponse.json({

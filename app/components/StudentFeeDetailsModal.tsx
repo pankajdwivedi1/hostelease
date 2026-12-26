@@ -28,7 +28,7 @@ export default function StudentFeeDetailsModal({
                                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in">
                                     <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[85vh] overflow-hidden shadow-2xl flex flex-col font-outfit">
                                         <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/30">
-                                            <h3 className="text-lg font-bold text-gray-900 uppercase tracking-widest">Hostel/Mess Fee Details</h3>
+                                            <h3 className="ui-page-title font-bold text-gray-900 uppercase tracking-widest">Hostel/Mess Fee Details</h3>
                                             <div className="flex items-center gap-2">
                                                 {!isParentView && (
                                                     <button 

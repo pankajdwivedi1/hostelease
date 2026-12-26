@@ -122,7 +122,7 @@ export default function SuperAdminTenantModals({
 
                             </div>
 
-                            <h3 className="text-lg sm:text-3xl font-black uppercase tracking-tight sm:tracking-tighter">Provision New Node</h3>
+                            <h3 className="ui-page-title font-black uppercase tracking-tight sm:tracking-tighter">Provision New Node</h3>
 
                             <p className="text-blue-200/60 text-[7.5px] sm:text-[10px] font-black uppercase tracking-wider sm:tracking-widest mt-0.5">Establishing Virtual Infrastructure</p>
 
@@ -350,7 +350,7 @@ export default function SuperAdminTenantModals({
 
                             <div>
 
-                                <h3 className="text-base sm:text-xl font-black uppercase tracking-tight sm:tracking-tighter">Campus Profile & Configuration</h3>
+                                <h3 className="ui-page-title font-black uppercase tracking-tight sm:tracking-tighter">Campus Profile & Configuration</h3>
 
                                 <p className="text-slate-400 text-[8px] sm:text-[9px] font-black uppercase tracking-wider sm:tracking-widest mt-0.5">{editingTenant?.name}</p>
 
@@ -1596,7 +1596,7 @@ export default function SuperAdminTenantModals({
 
                             </div>
 
-                            <h3 className="text-xl sm:text-3xl font-black uppercase tracking-tight sm:tracking-tighter">Critical Purge</h3>
+                            <h3 className="ui-page-title font-black uppercase tracking-tight sm:tracking-tighter">Critical Purge</h3>
 
                             <p className="text-red-100/60 text-[8px] sm:text-[10px] font-black uppercase tracking-wider sm:tracking-widest mt-0.5 italic">Permanent Database Destruction</p>
 
@@ -1734,7 +1734,7 @@ export default function SuperAdminTenantModals({
 
                             </div>
 
-                            <h3 className="text-xl sm:text-3xl font-black uppercase tracking-tight sm:tracking-tighter">Deactivate Node</h3>
+                            <h3 className="ui-page-title font-black uppercase tracking-tight sm:tracking-tighter">Deactivate Node</h3>
 
                             <p className="text-amber-100/60 text-[8px] sm:text-[10px] font-black uppercase tracking-wider sm:tracking-widest mt-0.5 italic">Move to Recycle Bin</p>
 
@@ -1820,7 +1820,7 @@ export default function SuperAdminTenantModals({
 
                         <div className="bg-indigo-600 p-4 sm:p-10 text-white relative">
 
-                            <h3 className="text-xl sm:text-3xl font-black uppercase tracking-tight sm:tracking-tighter">Global Broadcast</h3>
+                            <h3 className="ui-page-title font-black uppercase tracking-tight sm:tracking-tighter">Global Broadcast</h3>
 
                             <p className="text-indigo-200 text-[8px] sm:text-[10px] font-black uppercase tracking-wider sm:tracking-widest mt-0.5">Push Alert to All Nodes</p>
 

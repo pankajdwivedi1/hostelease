@@ -21,7 +21,7 @@ export default function StudentPasswordResetModal({
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
       <div className="bg-white rounded-[32px] w-full max-w-sm overflow-hidden shadow-2xl transition-all duration-300 scale-100 p-8">
         <div className="flex items-center justify-between mb-8">
-          <h2 className="text-xl font-black text-gray-900 uppercase tracking-tight">
+          <h2 className="ui-page-title font-black text-gray-900 uppercase tracking-tight">
             Change Password
           </h2>
           <button

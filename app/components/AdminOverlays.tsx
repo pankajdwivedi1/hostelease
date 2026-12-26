@@ -448,7 +448,7 @@ export default function AdminOverlays(props: any) {
 
             <div className="bg-white rounded-lg max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
 
-              <h3 className="text-lg font-semibold text-foreground mb-2">Confirm Deletion</h3>
+              <h3 className="ui-page-title font-semibold text-foreground mb-2">Confirm Deletion</h3>
 
               <p className="text-sm text-secondary mb-6">
 

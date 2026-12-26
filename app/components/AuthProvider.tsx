@@ -85,7 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return (
             <div className="fixed inset-0 z-[9999] bg-[#050510] flex flex-col items-center justify-center text-white">
                 <div className="w-12 h-12 border-4 border-blue-500/20 border-t-blue-500 rounded-full animate-spin mb-6"></div>
-                <h2 className="text-xl font-black uppercase tracking-tight">Upgrading Your Account</h2>
+                <h2 className="ui-page-title font-black uppercase tracking-tight">Upgrading Your Account</h2>
                 <p className="text-gray-400 text-xs mt-2 uppercase tracking-[0.2em]">Moving to Supabase Auth... One moment.</p>
             </div>
         );

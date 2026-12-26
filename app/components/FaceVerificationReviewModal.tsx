@@ -85,7 +85,7 @@ export default function FaceVerificationReviewModal({
       <div className="bg-white rounded-[2rem] w-full max-w-2xl shadow-2xl overflow-hidden border border-white/20 flex flex-col max-h-[90vh]">
         <div className="p-6 border-b flex items-center justify-between">
           <div>
-            <h3 className="text-xl font-black text-gray-900 tracking-tight">
+            <h3 className="ui-page-title font-black text-gray-900 tracking-tight">
               Review Flagged Face Match
             </h3>
             <p className="text-xs text-red-500 font-bold uppercase tracking-widest mt-1">

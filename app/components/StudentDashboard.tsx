@@ -584,6 +584,14 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
     const [showFieldEnforcementModal, setShowFieldEnforcementModal] = useState(false);
     const [enforcementFormData, setEnforcementFormData] = useState<Record<string, string>>({});
     const [savingEnforcementFields, setSavingEnforcementFields] = useState(false);
+    const [isEnforcementLiveCaptureOpen, setIsEnforcementLiveCaptureOpen] = useState(false);
+    const [enforcementPhotoVerified, setEnforcementPhotoVerified] = useState(false);
+
+    const isPhotoEnforcementField = (f: any) => {
+        const id = String(f?.fieldId || "").trim().toLowerCase();
+        const label = String(f?.fieldLabel || "").trim().toLowerCase();
+        return id === "profilepicture" || label === "profile photo";
+    };
 
     // ⚡ INSTANT LIVE FIELD ENFORCEMENT CHECK: Checks live from server immediately when dashboard is opened or resumed
     const checkFieldEnforcement = useCallback(async (profileOverride?: any) => {
@@ -653,11 +661,22 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     });
                     return next;
                 });
-                setShowFieldEnforcementModal(true);
-                setShowMandatoryUpdate(false);
+                const onlyPhotoEnforced =
+                    data.missingFields.length === 1 && isPhotoEnforcementField(data.missingFields[0]);
+                if (onlyPhotoEnforced) {
+                    // Route Profile Photo-only enforcement directly to LiveFaceCaptureModal with full anti-spoofing
+                    setShowFieldEnforcementModal(false);
+                    setShowMandatoryUpdate(false);
+                    setShowLiveFaceRecaptureModal(true);
+                } else {
+                    setShowFieldEnforcementModal(true);
+                    setShowMandatoryUpdate(false);
+                }
             } else {
                 setShowFieldEnforcementModal(false);
                 setEnforcedMissingFields([]);
+                setEnforcementPhotoVerified(false);
+                setIsEnforcementLiveCaptureOpen(false);
             }
         } catch (e) {
                 console.warn("Profile enforcement check is temporarily unavailable:", e);
@@ -1019,16 +1038,60 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         return () => clearTimeout(timer);
     }, [cameraActive, isCameraReady]);
 
+    // Helper: mark camera ready only once a real decoded video frame (videoWidth > 0) is available
+    const waitForStudentFirstFrame = useCallback((videoEl: HTMLVideoElement) => {
+        const anyVideo = videoEl as HTMLVideoElement & {
+            requestVideoFrameCallback?: (cb: () => void) => number;
+        };
+        let done = false;
+        let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const finish = () => {
+            if (done || cameraCancelledRef.current) return;
+            done = true;
+            if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+            }
+            setIsCameraReady(true);
+        };
+
+        const checkReady = () => {
+            if (done || cameraCancelledRef.current) return;
+            if (videoEl.videoWidth > 0 && videoEl.readyState >= 2) {
+                finish();
+                return;
+            }
+            fallbackTimer = setTimeout(checkReady, 40);
+        };
+
+        if (typeof anyVideo.requestVideoFrameCallback === 'function') {
+            anyVideo.requestVideoFrameCallback(() => {
+                if (videoEl.videoWidth > 0) {
+                    finish();
+                } else {
+                    checkReady();
+                }
+            });
+            // Safety cap for quirky Android WebViews that don't fire rVFC
+            fallbackTimer = setTimeout(checkReady, 600);
+        } else {
+            checkReady();
+        }
+    }, []);
+
     // Safety net: ensure stream attaches whenever modal <video> mounts after getUserMedia resolved
     useEffect(() => {
         if (!cameraActive || !cameraStreamRef.current || !videoRef.current) return;
-        if (videoRef.current.srcObject !== cameraStreamRef.current) {
-            videoRef.current.srcObject = cameraStreamRef.current;
-            videoRef.current.setAttribute('playsinline', 'true');
-            videoRef.current.muted = true;
-            videoRef.current.play().then(() => setIsCameraReady(true)).catch(() => setIsCameraReady(true));
+        const videoEl = videoRef.current;
+        if (videoEl.srcObject !== cameraStreamRef.current) {
+            videoEl.srcObject = cameraStreamRef.current;
+            videoEl.setAttribute('playsinline', 'true');
+            videoEl.muted = true;
+            videoEl.play().catch(() => {});
+            waitForStudentFirstFrame(videoEl);
         }
-    }, [cameraActive]);
+    }, [cameraActive, waitForStudentFirstFrame]);
 
     // Fast Real-Time Face Detection & Continuous Background Biometrics Loop
     useEffect(() => {
@@ -3636,23 +3699,105 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         }
     };
 
+    // 🔄 Sync verified live selfie completion across student profile, enforcement modal, and server progress tracker
+    const handleVerifiedEnforcementPhoto = useCallback(async (updatedStudent: any) => {
+        setIsEnforcementLiveCaptureOpen(false);
+        setShowLiveFaceRecaptureModal(false);
+
+        const currentProfile = studentProfileRef.current;
+        const freshPhotoUrl = updatedStudent?.profilePicture || updatedStudent?.profile_picture || "";
+
+        if (updatedStudent) {
+            setStudentProfile(prev => {
+                const currentDyn = (prev?.dynamicFields && typeof prev.dynamicFields === "object") ? prev.dynamicFields : {};
+                const updatedDyn = (updatedStudent?.dynamicFields && typeof updatedStudent.dynamicFields === "object") ? updatedStudent.dynamicFields : {};
+                const mergedDyn = {
+                    ...currentDyn,
+                    ...updatedDyn,
+                    requiresFaceRecapture: false,
+                };
+                if (mergedDyn.dynamicFields && typeof mergedDyn.dynamicFields === "object") {
+                    mergedDyn.dynamicFields = {
+                        ...mergedDyn.dynamicFields,
+                        requiresFaceRecapture: false,
+                    };
+                }
+                const updated = prev ? {
+                    ...prev,
+                    ...updatedStudent,
+                    profilePicture: freshPhotoUrl || prev.profilePicture,
+                    faceDescriptor: updatedStudent.faceDescriptor || updatedStudent.face_descriptor || prev.faceDescriptor,
+                    dynamicFields: mergedDyn,
+                } : updatedStudent;
+                if (typeof window !== "undefined") {
+                    try {
+                        localStorage.setItem("cachedStudentData", JSON.stringify(updated));
+                    } catch (e) {}
+                }
+                return updated;
+            });
+        }
+
+        const photoFields = enforcedMissingFields.filter(isPhotoEnforcementField);
+        if (photoFields.length > 0) {
+            setEnforcementPhotoVerified(true);
+            setEnforcementFormData(prev => {
+                const next = { ...prev };
+                photoFields.forEach(f => {
+                    next[f.fieldId] = freshPhotoUrl || "verified";
+                });
+                return next;
+            });
+
+            // Ensure server field progress tracker marks Profile Photo completed (never rely on Firebase UID)
+            if (currentProfile?._id || currentProfile?.id) {
+                try {
+                    await fetch(`/api/admin/field-enforcement/progress${getTenantParam()}`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            studentId: currentProfile._id || currentProfile.id,
+                            registrationId: currentProfile.registrationId,
+                            email: currentProfile.email,
+                            hostelName: currentProfile.hostelName,
+                            fieldIds: photoFields.map(f => f.fieldId),
+                        }),
+                    });
+                } catch (err) {
+                    console.warn("Failed to sync verified photo field progress:", err);
+                }
+            }
+
+            const remainingFields = enforcedMissingFields.filter(f => !isPhotoEnforcementField(f));
+            if (remainingFields.length === 0) {
+                setShowFieldEnforcementModal(false);
+                setEnforcedMissingFields([]);
+                setEnforcementPhotoVerified(false);
+            }
+        }
+    }, [enforcedMissingFields, tenantFromUrl]);
+
     // ⚡ FIELD ENFORCEMENT: Save dynamically enforced fields
     const handleFieldEnforcementSubmit = async () => {
         if (!studentProfile) return;
 
-        // 1. Check all required fields are filled
+        // 1. Check all required fields are filled (Profile Photo MUST pass live camera anti-spoofing)
         const emptyFields = enforcedMissingFields.filter(f => {
+            if (isPhotoEnforcementField(f)) {
+                return !enforcementPhotoVerified;
+            }
             const val = enforcementFormData[f.fieldId];
             return !val || (typeof val === 'string' && val.trim() === '');
         });
 
         if (emptyFields.length > 0) {
-            alert(`Please fill all required fields: ${emptyFields.map(f => f.fieldLabel).join(', ')}`);
+            alert(`Please complete all required fields: ${emptyFields.map(f => f.fieldLabel).join(', ')}`);
             return;
         }
 
-        // 2. ⚡ DIRTY CHECK: Reject old unchanged values
+        // 2. ⚡ DIRTY CHECK: Reject old unchanged values (skip verified live selfie)
         const unchangedFields = enforcedMissingFields.filter(f => {
+            if (isPhotoEnforcementField(f)) return false;
             const oldVal = (f.currentValue || '').toString().trim();
             if (!oldVal) return false; // Was empty in database, any valid value is accepted
             const newVal = (enforcementFormData[f.fieldId] || '').toString().trim();
@@ -3696,6 +3841,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
             const updateData: Record<string, string> = {};
             for (const f of enforcedMissingFields) {
+                // Skip profilePicture — already verified & saved with 128-D/512-D descriptors via /api/student/retake-photo
+                if (isPhotoEnforcementField(f)) continue;
                 let val = (enforcementFormData[f.fieldId] || '').trim();
                 if (f.fieldId === 'email') {
                     val = val.toLowerCase();
@@ -3722,52 +3869,60 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 updateData[f.fieldId] = val;
             }
 
-            const response = await fetch(`/api/students/${studentProfile._id}${getTenantParam()}`, {
-                method: "PATCH",
-                headers: { 
-                    "Content-Type": "application/json",
-                    "x-user-type": "student",
-                    "x-student-id": String(studentProfile._id || studentProfile.id || ""),
-                    "x-student-email": String(studentProfile.email || (studentProfile as any).studentEmail || "").toLowerCase().trim(),
-                    "x-registration-id": String(studentProfile.registrationId || "").toUpperCase().trim(),
-                },
-                body: JSON.stringify(updateData),
-            });
+            let updatedStudentResult = studentProfile;
+            if (Object.keys(updateData).length > 0) {
+                const response = await fetch(`/api/students/${studentProfile._id}${getTenantParam()}`, {
+                    method: "PATCH",
+                    headers: { 
+                        "Content-Type": "application/json",
+                        "x-user-type": "student",
+                        "x-student-id": String(studentProfile._id || studentProfile.id || ""),
+                        "x-student-email": String(studentProfile.email || (studentProfile as any).studentEmail || "").toLowerCase().trim(),
+                        "x-registration-id": String(studentProfile.registrationId || "").toUpperCase().trim(),
+                    },
+                    body: JSON.stringify(updateData),
+                });
 
-            const data = await response.json().catch(() => null);
-            if (!response.ok) throw new Error(data?.error || `Failed to update profile: ${response.status}`);
-
-            if (data.success) {
-                // ⚡ Mark fields as completed using Student ID & Email ID (never Firebase UID)
-                try {
-                    await fetch(`/api/admin/field-enforcement/progress${getTenantParam()}`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            studentId: studentProfile._id,
-                            registrationId: studentProfile.registrationId,
-                            email: studentProfile.email,
-                            hostelName: studentProfile.hostelName,
-                            fieldIds: enforcedMissingFields.map(f => f.fieldId)
-                        })
-                    });
-                } catch (err) {
-                    console.error("Failed to sync field progress to tracker:", err);
-                }
-
-                setStudentProfile(data.student);
-                if (typeof window !== "undefined") {
-                    try {
-                        localStorage.setItem("cachedStudentData", JSON.stringify(data.student));
-                    } catch (e) {}
-                }
-                setShowFieldEnforcementModal(false);
-                setEnforcedMissingFields([]);
-                const successMsg = enforcementConfig?.successMessage || "All required fields have been completed! Thank you.";
-                alert(`✅ ${successMsg}`);
-            } else {
-                throw new Error(data.error || "Failed to update profile");
+                const data = await response.json().catch(() => null);
+                if (!response.ok) throw new Error(data?.error || `Failed to update profile: ${response.status}`);
+                if (!data?.success) throw new Error(data?.error || "Failed to update profile");
+                updatedStudentResult = {
+                    ...studentProfile,
+                    ...data.student,
+                    profilePicture: data.student?.profilePicture || studentProfile.profilePicture,
+                    faceDescriptor: data.student?.faceDescriptor || studentProfile.faceDescriptor,
+                };
             }
+
+            // ⚡ Mark fields as completed using Student ID & Email ID (never Firebase UID)
+            try {
+                await fetch(`/api/admin/field-enforcement/progress${getTenantParam()}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        studentId: studentProfile._id,
+                        registrationId: studentProfile.registrationId,
+                        email: studentProfile.email,
+                        hostelName: studentProfile.hostelName,
+                        fieldIds: enforcedMissingFields.map(f => f.fieldId)
+                    })
+                });
+            } catch (err) {
+                console.error("Failed to sync field progress to tracker:", err);
+            }
+
+            setStudentProfile(updatedStudentResult);
+            if (typeof window !== "undefined") {
+                try {
+                    localStorage.setItem("cachedStudentData", JSON.stringify(updatedStudentResult));
+                } catch (e) {}
+            }
+            setShowFieldEnforcementModal(false);
+            setEnforcedMissingFields([]);
+            setEnforcementPhotoVerified(false);
+            setIsEnforcementLiveCaptureOpen(false);
+            const successMsg = enforcementConfig?.successMessage || "All required fields have been completed! Thank you.";
+            alert(`✅ ${successMsg}`);
         } catch (error: any) {
             console.error("Error saving enforced fields:", error);
             alert(error.message || "Failed to save details. Please try again.");
@@ -4199,7 +4354,16 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     height: { ideal: 480 }
                 },
                 audio: false
-            }).catch(() => {
+            }).catch((constraintErr: any) => {
+                const name = constraintErr?.name || '';
+                if (
+                    name === 'NotAllowedError' ||
+                    name === 'PermissionDeniedError' ||
+                    name === 'NotReadableError' ||
+                    name === 'TrackStartError'
+                ) {
+                    throw constraintErr;
+                }
                 return navigator.mediaDevices.getUserMedia({
                     video: { facingMode: 'user' },
                     audio: false
@@ -4236,36 +4400,20 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 return;
             }
 
-            // 5. ⚡ INSTANT PLAYBACK & GUARANTEED STREAM ATTACH (never drops after 15 frames on busy Android phones)
+            // 5. ⚡ INSTANT PLAYBACK & CLEAN STREAM ATTACH (waits for first real frame — zero black screen flash)
             if (stream) {
                 cameraStreamRef.current = stream;
-                let attachAttempts = 0;
-                const attachStream = () => {
-                    if (cameraCancelledRef.current) {
-                        stream.getTracks().forEach((track) => {
-                            try { track.stop(); } catch {}
-                        });
-                        cameraStreamRef.current = null;
-                        return;
+                const videoEl = videoRef.current;
+                if (videoEl) {
+                    if (videoEl.srcObject !== stream) {
+                        videoEl.srcObject = stream;
                     }
-                    if (videoRef.current) {
-                        if (videoRef.current.srcObject !== stream) {
-                            videoRef.current.srcObject = stream;
-                        }
-                        videoRef.current.setAttribute('playsinline', 'true');
-                        videoRef.current.muted = true;
-                        const p = videoRef.current.play();
-                        if (p !== undefined) {
-                            p.then(() => setIsCameraReady(true)).catch(() => setIsCameraReady(true));
-                        } else {
-                            setIsCameraReady(true);
-                        }
-                    } else if (attachAttempts < 60) {
-                        attachAttempts++;
-                        setTimeout(attachStream, 50);
-                    }
-                };
-                attachStream();
+                    videoEl.setAttribute('playsinline', 'true');
+                    videoEl.muted = true;
+                    videoEl.play().catch(() => {});
+                    waitForStudentFirstFrame(videoEl);
+                }
+                // If videoEl is not mounted yet on this render tick, the safety-net useEffect attaches it immediately on mount.
             }
 
             // 6. ⚡ INSTANT: Start detection loop immediately
@@ -4278,9 +4426,21 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 guidance: "Align face inside frame",
                 blinkCount: 0,
             });
-        } catch (err) {
+        } catch (err: any) {
             console.error("Camera error:", err);
-            alert("Could not access camera. Please ensure permissions are granted.");
+            const name = err?.name || '';
+            const msg =
+                name === 'NotAllowedError' || name === 'PermissionDeniedError'
+                    ? "Camera permission denied. Please allow camera access in browser/app settings and try again."
+                    : name === 'NotReadableError' || name === 'TrackStartError'
+                    ? "Camera is busy in another app. Close the other app and try again."
+                    : name === 'NotFoundError' || name === 'DevicesNotFoundError'
+                    ? "No camera found on this device."
+                    : "Could not access camera. Please ensure permissions are granted and try again.";
+            stopCamera();
+            setIsMarkingAttendance(false);
+            setAttendanceStep('idle');
+            showToast(msg, "error");
         }
     };
 
@@ -4610,12 +4770,8 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
             return;
         }
 
-        // ⚡ EAGER PRE-WARM: Guarantee models are hot in memory while location/time checks run
-        const isMobileEager = (
-            /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
-            (window.innerWidth <= 768)
-        );
-        faceMatching.loadFaceApiModels(!isMobileEager).catch(() => {});
+        // Defer face-api model loading until after first live camera frame renders (handled by useEffect above)
+        // so getUserMedia() and video painting get 100% of the main thread on tap.
 
         // Clear previous error
         setAttendanceError(null);
@@ -5213,6 +5369,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                 setShowLiveFaceRecaptureModal={setShowLiveFaceRecaptureModal}
                                 studentProfile={studentProfile}
                                 setStudentProfile={setStudentProfile}
+                                onRecaptureSuccess={handleVerifiedEnforcementPhoto}
                             />
 
                             <StudentFaceVerificationModal
@@ -5272,7 +5429,22 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 isGuestOrAdmin={Boolean(isParentView || studentProfile?.registrationId?.toUpperCase().startsWith("GUEST") || (studentProfile as any)?.role === "admin")}
                 collegeInfo={resolveCollegeAndErpPrefix(studentProfile)}
                 handleFieldEnforcementSubmit={handleFieldEnforcementSubmit}
+                onOpenLiveFaceCapture={() => setIsEnforcementLiveCaptureOpen(true)}
+                profilePhotoVerified={enforcementPhotoVerified}
             />
+
+            {/* Live Selfie & Anti-Spoofing modal for Field Enforcement (and profile view fallback) */}
+            {(isEnforcementLiveCaptureOpen || (showProfile && showLiveFaceRecaptureModal)) && studentProfile && (
+                <LiveFaceCaptureModal
+                    isOpen={true}
+                    studentId={studentProfile._id || (studentProfile as any).id}
+                    registrationId={studentProfile.registrationId}
+                    email={studentProfile.email}
+                    firebaseUID={studentProfile.firebaseUID}
+                    studentName={studentProfile.name}
+                    onSuccess={handleVerifiedEnforcementPhoto}
+                />
+            )}
 
             {/* Mandatory Device Registration Modal */}
             <StudentDeviceRegistrationModal

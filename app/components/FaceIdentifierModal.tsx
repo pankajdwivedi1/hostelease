@@ -532,6 +532,9 @@ export default function FaceIdentifierModal({
   const lastInferenceTimeRef = useRef<number>(0);
   const lastFullMatchAtRef = useRef<number>(0);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cameraCancelledRef = useRef<boolean>(false);
+  const rvfcIdRef = useRef<number | null>(null);
+  const frameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [gallery, setGallery] = useState<IdentifiedStudent[]>([]);
   const [arcFaceReady, setArcFaceReady] = useState(false);
@@ -597,7 +600,7 @@ export default function FaceIdentifierModal({
   // Manual search fallback
   const [searchQuery, setSearchQuery] = useState("");
 
-  // 1. Load Biometric Gallery
+  // 1. Load Biometric Gallery immediately (lightweight async IndexedDB read + sync)
   useEffect(() => {
     if (!isOpen) return;
 
@@ -612,28 +615,95 @@ export default function FaceIdentifierModal({
       }
     });
 
-    const initAI = async () => {
-      try {
-        await Promise.allSettled([
-          loadFaceApiModels(false),
-          initClientMiniFASNet()
-        ]);
-      } catch (err) {
-        console.warn("AI warmup warning:", err);
-      }
-    };
-
-    initAI();
-
     return () => {
       isMounted = false;
     };
   }, [isOpen]);
 
+  // 1b. Defer heavy face-api + MiniFASNet WASM warmup until AFTER first live camera frame renders
+  //     so getUserMedia() and video painting get 100% of the main thread on open.
+  useEffect(() => {
+    if (!isOpen || !isCameraActive) return;
+    let active = true;
+
+    const faceTimer = setTimeout(() => {
+      if (!active) return;
+      loadFaceApiModels(false).catch((err) => {
+        console.warn("AI warmup warning:", err);
+      });
+    }, 60);
+
+    const fasTimer = setTimeout(() => {
+      if (!active) return;
+      initClientMiniFASNet().catch((err) => {
+        console.warn("MiniFASNet warmup warning:", err);
+      });
+    }, 180);
+
+    return () => {
+      active = false;
+      clearTimeout(faceTimer);
+      clearTimeout(fasTimer);
+    };
+  }, [isOpen, isCameraActive]);
+
   // 2. Camera Management (Supports HTTPS, localhost & legacy mobile fallbacks)
   const isSwitchingCameraRef = useRef(false);
 
+  const clearFrameWatchers = useCallback(() => {
+    if (frameTimerRef.current) {
+      clearTimeout(frameTimerRef.current);
+      frameTimerRef.current = null;
+    }
+    const anyVideo = videoRef.current as (HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void }) | null;
+    if (rvfcIdRef.current !== null && anyVideo && typeof anyVideo.cancelVideoFrameCallback === "function") {
+      try {
+        anyVideo.cancelVideoFrameCallback(rvfcIdRef.current);
+      } catch {}
+    }
+    rvfcIdRef.current = null;
+  }, []);
+
+  const waitForFirstRealFrame = useCallback((videoEl: HTMLVideoElement) => {
+    clearFrameWatchers();
+    const anyVideo = videoEl as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+    };
+
+    const markReady = () => {
+      if (cameraCancelledRef.current) return;
+      clearFrameWatchers();
+      setIsCameraActive(true);
+      setScanStatus("Point camera at student's face...");
+    };
+
+    const checkReady = () => {
+      if (cameraCancelledRef.current) return;
+      if (videoEl.videoWidth > 0 && videoEl.readyState >= 2) {
+        markReady();
+        return;
+      }
+      frameTimerRef.current = setTimeout(checkReady, 40);
+    };
+
+    if (typeof anyVideo.requestVideoFrameCallback === "function") {
+      rvfcIdRef.current = anyVideo.requestVideoFrameCallback(() => {
+        if (videoEl.videoWidth > 0) {
+          markReady();
+        } else {
+          checkReady();
+        }
+      });
+      // Safety cap in case a quirky Android WebView never invokes rVFC
+      frameTimerRef.current = setTimeout(checkReady, 600);
+    } else {
+      checkReady();
+    }
+  }, [clearFrameWatchers]);
+
   const stopCamera = useCallback(() => {
+    cameraCancelledRef.current = true;
+    clearFrameWatchers();
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
@@ -649,14 +719,16 @@ export default function FaceIdentifierModal({
     }
     setIsCameraActive(false);
     setActiveFaceBox(null);
-  }, []);
+  }, [clearFrameWatchers]);
 
   const startCamera = useCallback(async () => {
     stopCamera();
+    cameraCancelledRef.current = false;
     setCameraError(null);
     setInsecureOriginInfo(null);
     setSpoofWarning(null);
     setActiveFaceBox(null);
+    setScanStatus("Opening camera...");
 
     try {
       const constraints: MediaStreamConstraints = {
@@ -674,8 +746,19 @@ export default function FaceIdentifierModal({
       if (isMediaDevicesSupported) {
         try {
           stream = await navigator.mediaDevices.getUserMedia(constraints);
-        } catch (_) {
-          // Mobile hardware fallback if 1280x720 is rejected
+        } catch (constraintErr: any) {
+          const errName = constraintErr?.name || "";
+          if (
+            errName === "NotAllowedError" ||
+            errName === "PermissionDeniedError" ||
+            errName === "NotReadableError" ||
+            errName === "TrackStartError" ||
+            errName === "NotFoundError" ||
+            errName === "DevicesNotFoundError"
+          ) {
+            throw constraintErr;
+          }
+          // Hardware fallback only if resolution/facingMode constraints were rejected
           stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: { ideal: facingMode } },
             audio: false
@@ -703,31 +786,45 @@ export default function FaceIdentifierModal({
         }
       }
 
+      if (cameraCancelledRef.current) {
+        stream.getTracks().forEach((t) => {
+          try { t.stop(); } catch (_) {}
+        });
+        return;
+      }
+
       streamRef.current = stream;
 
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.onloadedmetadata = () => {
-          videoRef.current?.play().then(() => {
-            setIsCameraActive(true);
-            setScanStatus("Point camera at student's face...");
-          }).catch((err) => {
-            console.warn("Video play interrupted:", err);
-          });
-        };
+      const videoEl = videoRef.current;
+      if (videoEl) {
+        videoEl.srcObject = stream;
+        videoEl.muted = true;
+        videoEl.setAttribute("playsinline", "true");
+        videoEl.play().catch((err) => {
+          console.warn("Video play interrupted:", err);
+        });
+        waitForFirstRealFrame(videoEl);
       }
     } catch (err: any) {
+      if (cameraCancelledRef.current) return;
       console.error("Camera access error:", err);
+      const errName = err?.name || "";
       if (err?.message?.startsWith("INSECURE_HTTP")) {
         const host = err.message.replace("INSECURE_HTTP:", "");
         setCameraError("Android Chrome blocks camera access over plain HTTP.");
         setInsecureOriginInfo(host);
+      } else if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        setCameraError("Camera permission denied. Please allow camera access and tap Retry Camera.");
+      } else if (errName === "NotReadableError" || errName === "TrackStartError") {
+        setCameraError("Camera is currently in use by another app. Close the other app and tap Retry Camera.");
+      } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+        setCameraError("No camera found on this device.");
       } else {
         setCameraError(err?.message || "Failed to access camera. Please allow camera permissions.");
       }
       setIsCameraActive(false);
     }
-  }, [facingMode, stopCamera]);
+  }, [facingMode, stopCamera, waitForFirstRealFrame]);
 
   // Start camera immediately when modal opens
   useEffect(() => {
@@ -1145,7 +1242,7 @@ export default function FaceIdentifierModal({
         {/* Modal Body */}
         <div className="p-4 overflow-y-auto space-y-4">
           {/* CAMERA VIEWFINDER - Clean 1:1 Square Size (compact on desktop) */}
-          <div className={`relative w-full sm:max-w-[340px] mx-auto aspect-square rounded-2xl overflow-hidden bg-black flex items-center justify-center border-2 transition-all ${
+          <div className={`relative w-full sm:max-w-[340px] mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-800 flex items-center justify-center border-2 transition-all ${
             spoofWarning 
               ? "border-red-500 shadow-[0_0_20px_rgba(239,68,68,0.5)] animate-pulse" 
               : unrecognizedWarning
@@ -1186,8 +1283,37 @@ export default function FaceIdentifierModal({
                   autoPlay
                   playsInline
                   muted
-                  className={`w-full h-full object-cover ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
+                  onLoadedData={(e) => {
+                    const v = e.currentTarget;
+                    if (!cameraCancelledRef.current && v.videoWidth > 0 && v.readyState >= 2) {
+                      clearFrameWatchers();
+                      setIsCameraActive(true);
+                    }
+                  }}
+                  onPlaying={(e) => {
+                    const v = e.currentTarget;
+                    if (!cameraCancelledRef.current && v.videoWidth > 0 && v.readyState >= 2) {
+                      clearFrameWatchers();
+                      setIsCameraActive(true);
+                    }
+                  }}
+                  className={`w-full h-full object-cover transition-opacity duration-150 ${
+                    isCameraActive ? "opacity-100" : "opacity-0"
+                  } ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
                 />
+
+                {/* Smooth Loading Overlay (eliminates black screen flash) */}
+                {!isCameraActive && (
+                  <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-gradient-to-b from-slate-800 to-slate-900 text-slate-200 px-4 text-center pointer-events-none">
+                    <div className="w-8 h-8 rounded-full border-[3px] border-slate-600 border-t-purple-400 animate-spin" />
+                    <p className="text-xs sm:text-sm font-semibold tracking-tight text-white">
+                      Opening camera...
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Starting live video preview
+                    </p>
+                  </div>
+                )}
 
                 {/* 📷 Camera Mode Badge (Top Left Corner - Compact with rounded-md) */}
                 <button

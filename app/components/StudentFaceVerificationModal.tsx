@@ -50,25 +50,38 @@ export default function StudentFaceVerificationModal({
                                 <div className="fixed inset-0 z-[120] flex items-start justify-center p-4 pt-5 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
                                     <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden border border-white/20">
                                         <div className="px-3 pt-0 pb-2 relative">
-                                            <div className="relative mt-0 aspect-[3.1/4] bg-black rounded-2xl overflow-hidden shadow-inner border-2 border-slate-100">
+                                            <div className="relative mt-0 aspect-[3.1/4] bg-slate-100 rounded-2xl overflow-hidden shadow-inner border-2 border-slate-100">
                                                 <video
                                                     ref={videoRef}
                                                     autoPlay
                                                     playsInline
                                                     muted
-                                                    poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-                                                    onLoadedMetadata={() => setIsCameraReady(true)}
-                                                    onCanPlay={() => setIsCameraReady(true)}
-                                                    onLoadedData={() => setIsCameraReady(true)}
-                                                    onPlaying={() => setIsCameraReady(true)}
-                                                    className="w-full h-full object-cover scale-x-[-1]"
+                                                    onLoadedData={(e) => {
+                                                        const v = e.currentTarget;
+                                                        if (v.videoWidth > 0 && v.readyState >= 2) {
+                                                            setIsCameraReady(true);
+                                                        }
+                                                    }}
+                                                    onPlaying={(e) => {
+                                                        const v = e.currentTarget;
+                                                        if (v.videoWidth > 0 && v.readyState >= 2) {
+                                                            setIsCameraReady(true);
+                                                        }
+                                                    }}
+                                                    className={`w-full h-full object-cover scale-x-[-1] transition-opacity duration-150 ${
+                                                        isCameraReady ? 'opacity-100' : 'opacity-0'
+                                                    }`}
                                                 />
 
-                                                {/* ⚡ OPENING CAMERA STATUS OVERLAY */}
+                                                {/* ⚡ OPENING CAMERA STATUS OVERLAY (no black screen flash) */}
                                                 {!isCameraReady && (
-                                                    <div className="absolute inset-0 flex items-center justify-center p-6 text-center pointer-events-none bg-black/90 z-20">
-                                                        <p className="text-sm font-semibold text-white/90 tracking-wide animate-pulse">
+                                                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 p-6 text-center pointer-events-none bg-gradient-to-b from-slate-50 to-slate-100 z-20">
+                                                        <div className="w-8 h-8 rounded-full border-[3px] border-slate-300 border-t-blue-600 animate-spin" />
+                                                        <p className="text-sm font-semibold text-slate-800 tracking-tight">
                                                             Opening camera...
+                                                        </p>
+                                                        <p className="text-[11px] text-slate-500">
+                                                            Starting live video preview
                                                         </p>
                                                     </div>
                                                 )}
@@ -140,7 +153,7 @@ export default function StudentFaceVerificationModal({
                                             </div>
 
                                             <div className="px-1 pt-2 pb-1 text-center">
-                                                <h2 className="text-xl font-black text-gray-900 mb-1">Face Verification</h2>
+                                                <h2 className="ui-page-title font-black text-gray-900 mb-1">Face Verification</h2>
                                                 <p className="text-gray-500 text-xs">Position your face clearly within the camera view.</p>
                                             </div>
 
@@ -255,7 +268,7 @@ export default function StudentFaceVerificationModal({
                                             </div>
                                         </div>
 
-                                        <h3 className="text-xl font-black text-gray-900 mb-2">
+                                        <h3 className="ui-page-title font-black text-gray-900 mb-2">
                                             {isWifiFallback ? "Switching to WiFi..." : "Locking GPS..."}
                                         </h3>
                                         <p className="text-gray-500 text-sm mb-6 font-medium">

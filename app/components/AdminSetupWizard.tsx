@@ -61,7 +61,7 @@ export default function AdminSetupWizard({
 
                   <div>
 
-                    <h2 className="text-xl font-black tracking-tight">Hosteleaze System Guide</h2>
+                    <h2 className="ui-page-title font-black tracking-tight">Hosteleaze System Guide</h2>
 
                     <div className="flex flex-wrap gap-1.5 mt-2">
 

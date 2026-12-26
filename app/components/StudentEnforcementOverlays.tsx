@@ -20,6 +20,7 @@ export interface StudentEnforcementOverlaysProps {
   setShowLiveFaceRecaptureModal: (val: boolean) => void;
   studentProfile: any;
   setStudentProfile: React.Dispatch<React.SetStateAction<any>>;
+  onRecaptureSuccess?: (updatedStudent: any) => void;
 }
 
 export default function StudentEnforcementOverlays({
@@ -39,6 +40,7 @@ export default function StudentEnforcementOverlays({
   setShowLiveFaceRecaptureModal,
   studentProfile,
   setStudentProfile,
+  onRecaptureSuccess,
 }: StudentEnforcementOverlaysProps) {
   return (
     <>
@@ -52,7 +54,7 @@ export default function StudentEnforcementOverlays({
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                                                 </svg>
                                             </div>
-                                            <h2 className="text-2xl font-black text-gray-900 mb-2">Complete Your Profile</h2>
+                                            <h2 className="ui-page-title font-black text-gray-900 mb-2">Complete Your Profile</h2>
                                             <p className="text-gray-500 text-sm">Please provide the following mandatory details to continue accessing your dashboard.</p>
                                         </div>
 
@@ -138,7 +140,7 @@ export default function StudentEnforcementOverlays({
                                         </div>
 
                                         <div>
-                                            <h2 className="text-xl font-black text-slate-900 tracking-tight">
+                                            <h2 className="ui-page-title font-black text-slate-900 tracking-tight">
                                                 {pushPermissionStatus === 'denied' ? '🚫 Notifications Are Blocked' : '🔔 Mandatory Notification Access'}
                                             </h2>
                                             <p className="text-slate-500 text-xs mt-1.5 leading-relaxed font-medium">
@@ -239,6 +241,7 @@ export default function StudentEnforcementOverlays({
                                                 return updated;
                                             });
                                         }
+                                        onRecaptureSuccess?.(updatedStudent);
                                     }}
                                 />
                             )}

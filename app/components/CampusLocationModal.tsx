@@ -113,7 +113,7 @@ export default function CampusLocationModal({
               isLocationModalMaximized ? "p-3 sm:p-4 pb-1 sm:pb-2" : ""
             }`}
           >
-            <h3 className="text-sm sm:text-lg font-black text-gray-900 tracking-tight">
+            <h3 className="ui-page-title font-black text-gray-900 tracking-tight">
               {editingLocationIndex !== null
                 ? "EDIT LOCATION"
                 : "ADD NEW LOCATION"}

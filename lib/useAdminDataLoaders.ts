@@ -822,10 +822,21 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     }
   }, [showAllStudents, students.length, studentsLoading]);
 
-  useEffect(() => {
-    // ⚡ INSTANT TAB SWITCH: Fetch attendance summary and logs only when viewing attendance or rooms
+  const lastAttendanceTabFetchRef = useRef<{ key: string; ts: number }>({ key: "", ts: 0 });
 
+  useEffect(() => {
+    // ⚡ INSTANT TAB SWITCH: Fetch attendance summary and logs only when viewing attendance or rooms,
+    // skipping redundant refetches when switching back within 20s (saves bandwidth & prevents flicker).
     if (currentTab === "attendance" || currentTab === "rooms") {
+      const fetchKey = `${selectedDate}|${attendanceHostelFilter}|${currentTab === "rooms" ? "all" : attendanceHostelFilter}`;
+      const now = Date.now();
+      if (
+        lastAttendanceTabFetchRef.current.key === fetchKey &&
+        now - lastAttendanceTabFetchRef.current.ts < 20_000
+      ) {
+        return;
+      }
+      lastAttendanceTabFetchRef.current = { key: fetchKey, ts: now };
       fetchAttendanceSummary();
       fetchAttendanceLogs();
     }

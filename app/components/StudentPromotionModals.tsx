@@ -27,7 +27,7 @@ export function AcademicPromotionModal({
           <div className="w-10 h-10 sm:w-14 sm:h-14 bg-white/20 rounded-xl sm:rounded-2xl flex items-center justify-center mx-auto mb-2 sm:mb-3">
             <span className="text-2xl sm:text-3xl">🎓</span>
           </div>
-          <h2 className="text-base sm:text-lg font-black tracking-wider sm:tracking-widest uppercase">Confirm Academic Promotion</h2>
+          <h2 className="ui-page-title font-black tracking-wider sm:tracking-widest uppercase">Confirm Academic Promotion</h2>
           <p className="text-indigo-100 text-[11px] sm:text-xs mt-0.5 sm:mt-1 font-medium">
             {pendingPromotionPlan.affectedCount} student{pendingPromotionPlan.affectedCount === 1 ? '' : 's'} will be promoted
           </p>
@@ -108,7 +108,7 @@ export function BulkDeleteOtpModal({
           <div className="w-10 h-10 sm:w-14 sm:h-14 bg-white/20 rounded-xl sm:rounded-2xl flex items-center justify-center mx-auto mb-2 sm:mb-3">
             <span className="text-2xl sm:text-3xl">🔐</span>
           </div>
-          <h2 className="text-base sm:text-lg font-black text-white tracking-wider sm:tracking-widest uppercase">Confirm Delete</h2>
+          <h2 className="ui-page-title font-black text-white tracking-wider sm:tracking-widest uppercase">Confirm Delete</h2>
           <p className="text-rose-100 text-[11px] sm:text-xs mt-0.5 sm:mt-1 font-medium">
             {selectedStudentCount} student{selectedStudentCount > 1 ? 's' : ''} will be permanently removed
           </p>

@@ -3,9 +3,69 @@
 import { useState, useEffect } from "react";
 import SubscriptionDateSelector, { useBillingCycleSelection } from "./SubscriptionDateSelector";
 
-// Module-level cache to enable instant display on remount
+// Tenant-scoped module + localStorage cache for 0ms display & reduced bandwidth
+const SETTINGS_FRESH_MS = 60_000;
 let cachedSettings: any = null;
 let cachedBillingHistory: any[] | null = null;
+let cachedTenantKey = "";
+let lastSettingsFetchedAt = 0;
+let lastBillingFetchedAt = 0;
+
+function getTenantCacheSuffix(): string {
+    if (typeof window === "undefined") return "default";
+    const slug = new URLSearchParams(window.location.search).get("tenant") || localStorage.getItem("lastTenantSlug") || "default";
+    return slug.trim().toLowerCase() || "default";
+}
+
+function hydrateTenantSettingsCache() {
+    if (typeof window === "undefined") return;
+    const slug = getTenantCacheSuffix();
+    if (cachedTenantKey === slug && cachedSettings) return;
+    cachedTenantKey = slug;
+    try {
+        const rawSettings = localStorage.getItem(`tenant_settings_view_${slug}`);
+        if (rawSettings) {
+            const parsed = JSON.parse(rawSettings);
+            if (parsed?.data) {
+                cachedSettings = parsed.data;
+                lastSettingsFetchedAt = Number(parsed.ts) || 0;
+            }
+        } else {
+            cachedSettings = null;
+            lastSettingsFetchedAt = 0;
+        }
+        const rawBilling = localStorage.getItem(`tenant_billing_history_${slug}`);
+        if (rawBilling) {
+            const parsed = JSON.parse(rawBilling);
+            if (Array.isArray(parsed?.data)) {
+                cachedBillingHistory = parsed.data;
+                lastBillingFetchedAt = Number(parsed.ts) || 0;
+            }
+        } else {
+            cachedBillingHistory = null;
+            lastBillingFetchedAt = 0;
+        }
+    } catch (_) {}
+}
+
+function persistTenantSettingsCache(settingsData?: any, billingData?: any[]) {
+    if (typeof window === "undefined") return;
+    const slug = getTenantCacheSuffix();
+    cachedTenantKey = slug;
+    const now = Date.now();
+    try {
+        if (settingsData) {
+            cachedSettings = settingsData;
+            lastSettingsFetchedAt = now;
+            localStorage.setItem(`tenant_settings_view_${slug}`, JSON.stringify({ data: settingsData, ts: now }));
+        }
+        if (billingData) {
+            cachedBillingHistory = billingData;
+            lastBillingFetchedAt = now;
+            localStorage.setItem(`tenant_billing_history_${slug}`, JSON.stringify({ data: billingData, ts: now }));
+        }
+    } catch (_) {}
+}
 
 interface TenantSettingsViewProps {
     onRenew?: () => void;
@@ -24,6 +84,7 @@ function formatDateDDMMYYYY(dateVal: any): string {
 }
 
 export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode = "all" }: TenantSettingsViewProps = {}) {
+    hydrateTenantSettingsCache();
     const [settings, setSettings] = useState<any>(cachedSettings);
     const [loading, setLoading] = useState(!cachedSettings);
     const [saving, setSaving] = useState(false);
@@ -46,7 +107,10 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
     const [otp, setOtp] = useState("");
     const [maskedPhone, setMaskedPhone] = useState("");
 
-    const fetchBillingHistory = async () => {
+    const fetchBillingHistory = async (force = false) => {
+        if (!force && cachedBillingHistory && Date.now() - lastBillingFetchedAt < SETTINGS_FRESH_MS) {
+            return;
+        }
         try {
             if (!cachedBillingHistory) setLoadingBilling(true);
             const res = await fetch("/api/admin/billing-history");
@@ -55,7 +119,7 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
             if (data && data.success) {
                 const logs = data.logs || [];
                 setBillingHistory(logs);
-                cachedBillingHistory = logs;
+                persistTenantSettingsCache(undefined, logs);
             }
         } catch (err) {
             console.warn("Error fetching billing history:", err);
@@ -64,7 +128,10 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
         }
     };
 
-    const fetchSettings = async () => {
+    const fetchSettings = async (force = false) => {
+        if (!force && cachedSettings && Date.now() - lastSettingsFetchedAt < SETTINGS_FRESH_MS) {
+            return;
+        }
         if (!cachedSettings) {
             setLoading(true);
         }
@@ -74,7 +141,7 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
             const data = await res.json();
             if (data && data.success && data.settings) {
                 setSettings(data.settings);
-                cachedSettings = data.settings;
+                persistTenantSettingsCache(data.settings);
                 setContactName(data.settings.contactName || "");
                 setContactPhone(data.settings.contactPhone || "");
                 setTotalHostelars(data.settings.totalHostelars || "");
@@ -150,10 +217,10 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
                     leaveApprovalMethod
                 };
                 setSettings(updatedObj);
-                cachedSettings = updatedObj;
+                persistTenantSettingsCache(updatedObj);
                 setShowOtpModal(false);
                 alert("Settings updated successfully!");
-                await fetchSettings(); // Refresh from backend
+                await fetchSettings(true); // Refresh from backend
             } else {
                 alert(data.error || "Invalid OTP");
             }
@@ -443,7 +510,7 @@ export default function TenantSettingsView({ onRenew, generateInvoicePDF, mode =
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                                 </svg>
                             </div>
-                            <h3 className="text-lg font-black text-slate-800">Security Verification</h3>
+                            <h3 className="ui-page-title font-black text-slate-800">Security Verification</h3>
                             <p className="text-xs font-medium text-slate-500">
                                 To authorize these changes, please enter the 6-digit OTP sent to <br/>
                                 <span className="font-bold text-slate-700">{maskedPhone}</span>

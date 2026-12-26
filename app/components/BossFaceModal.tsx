@@ -186,7 +186,7 @@ export default function BossFaceModal({ isOpen, mode, onClose, onSuccess }: Boss
                     <div className="w-12 h-12 rounded-2xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center mx-auto mb-2 text-blue-400">
                         <ShieldCheck className="w-6 h-6" />
                     </div>
-                    <h3 className="text-xl font-black text-white tracking-tight uppercase">
+                    <h3 className="ui-page-title font-black text-white tracking-tight uppercase">
                         {mode === "login" ? "Boss Biometric Unlock" : "Enroll Boss Face ID"}
                     </h3>
                     <p className="text-xs text-blue-300/80 font-bold tracking-wide">

@@ -39,7 +39,7 @@ export function StudentDeviceRegistrationModal({
                                 {studentProfile?.deviceId ? '⚠️' : '📱'}
                             </div>
                             <div className="space-y-2">
-                                <h2 className="text-2xl font-bold text-gray-900">
+                                <h2 className="ui-page-title font-bold text-gray-900">
                                     {studentProfile?.deviceId ? 'Multiple Device Detected' : 'Device Verification Required'}
                                 </h2>
                                 <p className="text-gray-600">
@@ -201,7 +201,7 @@ export function StudentPaymentModal({
                         <div className="bg-white rounded-3xl w-full max-w-lg max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
                             <div className="p-6 border-b flex items-center justify-between bg-gray-50">
                                 <div>
-                                    <h2 className="text-xl font-bold text-gray-900">Hostel Fee Payment</h2>
+                                    <h2 className="ui-page-title font-bold text-gray-900">Hostel Fee Payment</h2>
                                     <p className="text-xs font-medium text-gray-500">Secure Direct Transfer Portal</p>
                                 </div>
                                 <button
@@ -263,7 +263,7 @@ export function StudentPaymentModal({
                                                 <div className="flex justify-between items-start">
                                                     <div>
                                                         <p className="text-[10px] uppercase tracking-widest font-black opacity-80 mb-1">Official Bank Account</p>
-                                                        <h3 className="text-lg font-black leading-tight">{bankSettings?.bank?.accountName || "UNIVERSITY HOSTEL ACCOUNT"}</h3>
+                                                        <h3 className="ui-section-title font-black leading-tight">{bankSettings?.bank?.accountName || "UNIVERSITY HOSTEL ACCOUNT"}</h3>
                                                         <p className="text-[11px] font-bold opacity-70 mt-0.5">{bankSettings?.bank?.bankName || "National Bank of University"}</p>
                                                     </div>
                                                     <div className="w-12 h-12 bg-white/20 backdrop-blur-md rounded-xl flex items-center justify-center border border-white/20">
@@ -602,7 +602,7 @@ export function StudentUndertakingModal({
                                 )}
                                 <div>
                                     <div className="flex items-center gap-2">
-                                        <h3 className="text-base sm:text-lg font-black text-slate-800 tracking-tight">Hostel Undertaking</h3>
+                                        <h3 className="ui-page-title font-black text-slate-800 tracking-tight">Hostel Undertaking</h3>
                                         <span className="text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200">
                                             Digitally Signed
                                         </span>

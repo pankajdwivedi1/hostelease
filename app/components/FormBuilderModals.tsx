@@ -35,7 +35,7 @@ export function FormTemplateModal({
         {/* Header */}
         <div className="p-4 sm:p-6 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-violet-600 to-purple-700">
           <div>
-            <h2 className="text-base sm:text-xl font-black text-white">
+            <h2 className="ui-page-title font-black text-white">
               📋 Choose a Registration Template
             </h2>
             <p className="text-violet-200 text-xs mt-0.5">
@@ -394,7 +394,7 @@ export function FormVersionHistoryModal({
         {/* Header */}
         <div className="p-4 sm:p-6 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-purple-600 to-indigo-700">
           <div>
-            <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+            <h2 className="ui-page-title font-black text-white flex items-center gap-2">
               <span>⌛</span> Form Version History Snapshots
             </h2>
             <p className="text-purple-200 text-[10px] sm:text-xs mt-0.5">
@@ -539,7 +539,7 @@ export function FormChangePreviewModal({
       <div className="bg-white rounded-3xl w-full max-w-5xl h-[90vh] overflow-hidden shadow-2xl flex flex-col">
         <div className="p-4 sm:p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
           <div>
-            <h2 className="text-sm sm:text-xl font-bold text-gray-900 mb-1">
+            <h2 className="ui-page-title font-bold text-gray-900 mb-1">
               Review Configuration Changes
             </h2>
             <p className="text-xs sm:text-sm text-gray-500">

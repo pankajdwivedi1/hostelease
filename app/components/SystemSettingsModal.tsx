@@ -161,7 +161,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
 
                   <div>
 
-                    <h2 className="text-base sm:text-2xl font-black text-gray-900 uppercase tracking-tight">
+                    <h2 className="ui-page-title font-black text-gray-900 uppercase tracking-tight">
 
                       System Settings
 

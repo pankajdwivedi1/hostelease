@@ -177,7 +177,7 @@ export default function BulkStudentUpdateModal({
 
                   <div>
 
-                    <h2 className="text-sm sm:text-lg font-black text-white uppercase tracking-tight flex items-center gap-2">
+                    <h2 className="ui-page-title font-black text-white uppercase tracking-tight flex items-center gap-2">
 
                       ✏️ Spreadsheet Bulk Student Editor
 

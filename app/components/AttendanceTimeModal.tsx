@@ -27,7 +27,7 @@ export default function AttendanceTimeModal({
     <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
       <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 animate-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between mb-6">
-          <h3 className="text-xl font-black text-gray-900 tracking-tight">
+          <h3 className="ui-page-title font-black text-gray-900 tracking-tight">
             ⏰ SET ATTENDANCE TIME
           </h3>
           <button

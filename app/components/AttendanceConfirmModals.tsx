@@ -46,7 +46,7 @@ export function BulkMarkConfirmModal({
           </div>
 
           <div className="flex-1 min-w-0">
-            <h3 className="text-lg font-bold text-[#e8fff5] mb-2 font-sans tracking-wide">
+            <h3 className="ui-page-title font-bold text-[#e8fff5] mb-2 font-sans tracking-wide">
               Confirm Attendance
             </h3>
             <p className="text-sm text-[#a3d5be] leading-relaxed font-medium mb-6">
@@ -131,7 +131,7 @@ export function UnmarkConfirmModal({
           </div>
 
           <div className="flex-1 min-w-0">
-            <h3 className="text-lg font-bold text-[#fff0f0] mb-2 font-sans tracking-wide">
+            <h3 className="ui-page-title font-bold text-[#fff0f0] mb-2 font-sans tracking-wide">
               Confirm Unmark Attendance
             </h3>
             <p className="text-sm text-[#f5c2c2] leading-relaxed font-medium mb-6 font-sans">

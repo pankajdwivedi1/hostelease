@@ -7,7 +7,8 @@ import {
   ShieldAlert, 
   AlertTriangle, 
   Sparkles, 
-  RefreshCw 
+  RefreshCw,
+  Camera
 } from "lucide-react";
 import { 
   loadFaceApiModels, 
@@ -492,6 +493,9 @@ export default function GateCameraScanner({
     const lastInferenceTimeRef = useRef<number>(0);
     const lastFullMatchAtRef = useRef<number>(0);
     const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const cameraCancelledRef = useRef<boolean>(false);
+    const rvfcIdRef = useRef<number | null>(null);
+    const frameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const updateStandbyState = (newVal: boolean) => {
         isStandbyRef.current = newVal;
@@ -668,18 +672,6 @@ export default function GateCameraScanner({
         window.addEventListener("hosteleaze:gallery_synced", handleSyncEvent);
         window.addEventListener("hosteleaze:student_status_updated", handleLocalStatusUpdate);
 
-        const initAI = async () => {
-            try {
-                await Promise.allSettled([
-                    loadFaceApiModels(false),
-                    initClientMiniFASNet()
-                ]);
-            } catch (err) {
-                console.warn("AI warmup warning:", err);
-            }
-        };
-
-        initAI();
         return () => {
             isMounted = false;
             window.removeEventListener("hosteleaze:gallery_synced", handleSyncEvent);
@@ -687,8 +679,89 @@ export default function GateCameraScanner({
         };
     }, []);
 
-    // 2. Camera Stream Lifecycle (Exact Copy of Identifier Modal Settings)
+    // 1b. Defer heavy face-api + MiniFASNet WASM warmup until AFTER first live camera frame renders
+    //     so getUserMedia() and video painting get 100% of the main thread on open.
+    useEffect(() => {
+        if (!isCameraActive) return;
+        let active = true;
+
+        const faceTimer = setTimeout(() => {
+            if (!active) return;
+            loadFaceApiModels(false).catch((err) => {
+                console.warn("AI warmup warning:", err);
+            });
+        }, 60);
+
+        const fasTimer = setTimeout(() => {
+            if (!active) return;
+            initClientMiniFASNet().catch((err) => {
+                console.warn("MiniFASNet warmup warning:", err);
+            });
+        }, 180);
+
+        return () => {
+            active = false;
+            clearTimeout(faceTimer);
+            clearTimeout(fasTimer);
+        };
+    }, [isCameraActive]);
+
+    // 2. Camera Stream Lifecycle (first-real-frame check, safe cancel & clean error handling)
+    const clearFrameWatchers = useCallback(() => {
+        if (frameTimerRef.current) {
+            clearTimeout(frameTimerRef.current);
+            frameTimerRef.current = null;
+        }
+        const anyVideo = videoRef.current as (HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void }) | null;
+        if (rvfcIdRef.current !== null && anyVideo && typeof anyVideo.cancelVideoFrameCallback === "function") {
+            try {
+                anyVideo.cancelVideoFrameCallback(rvfcIdRef.current);
+            } catch {}
+        }
+        rvfcIdRef.current = null;
+    }, []);
+
+    const waitForFirstRealFrame = useCallback((videoEl: HTMLVideoElement) => {
+        clearFrameWatchers();
+        const anyVideo = videoEl as HTMLVideoElement & {
+            requestVideoFrameCallback?: (cb: () => void) => number;
+        };
+
+        const markReady = () => {
+            if (cameraCancelledRef.current) return;
+            clearFrameWatchers();
+            setIsCameraActive(true);
+            lastActivityRef.current = Date.now();
+            setScanStatus("Point camera at student's face...");
+        };
+
+        const checkReady = () => {
+            if (cameraCancelledRef.current) return;
+            if (videoEl.videoWidth > 0 && videoEl.readyState >= 2) {
+                markReady();
+                return;
+            }
+            frameTimerRef.current = setTimeout(checkReady, 40);
+        };
+
+        if (typeof anyVideo.requestVideoFrameCallback === "function") {
+            rvfcIdRef.current = anyVideo.requestVideoFrameCallback(() => {
+                if (videoEl.videoWidth > 0) {
+                    markReady();
+                } else {
+                    checkReady();
+                }
+            });
+            // Safety cap in case a quirky Android WebView never invokes rVFC
+            frameTimerRef.current = setTimeout(checkReady, 600);
+        } else {
+            checkReady();
+        }
+    }, [clearFrameWatchers]);
+
     const stopCamera = useCallback(() => {
+        cameraCancelledRef.current = true;
+        clearFrameWatchers();
         if (animFrameRef.current) {
             cancelAnimationFrame(animFrameRef.current);
             animFrameRef.current = null;
@@ -702,13 +775,15 @@ export default function GateCameraScanner({
         }
         setIsCameraActive(false);
         setActiveFaceBox(null);
-    }, []);
+    }, [clearFrameWatchers]);
 
     const startCamera = useCallback(async () => {
         stopCamera();
+        cameraCancelledRef.current = false;
         setCameraError(null);
         setSpoofWarning(null);
         setActiveFaceBox(null);
+        setScanStatus("Opening camera...");
 
         try {
             const constraints: MediaStreamConstraints = {
@@ -723,33 +798,60 @@ export default function GateCameraScanner({
             let stream: MediaStream | null = null;
             try {
                 stream = await navigator.mediaDevices.getUserMedia(constraints);
-            } catch (_) {
-                // Mobile hardware fallback if 1280x720 is rejected
+            } catch (constraintErr: any) {
+                const errName = constraintErr?.name || "";
+                if (
+                    errName === "NotAllowedError" ||
+                    errName === "PermissionDeniedError" ||
+                    errName === "NotReadableError" ||
+                    errName === "TrackStartError" ||
+                    errName === "NotFoundError" ||
+                    errName === "DevicesNotFoundError"
+                ) {
+                    throw constraintErr;
+                }
+                // Mobile hardware fallback only if resolution/facingMode constraints were rejected
                 stream = await navigator.mediaDevices.getUserMedia({
                     video: { facingMode: { ideal: facingMode } },
                     audio: false,
                 });
             }
+
+            if (cameraCancelledRef.current) {
+                stream.getTracks().forEach((track) => {
+                    try { track.stop(); } catch {}
+                });
+                return;
+            }
+
             streamRef.current = stream;
 
-            if (videoRef.current) {
-                videoRef.current.srcObject = stream;
-                videoRef.current.onloadedmetadata = () => {
-                    videoRef.current?.play().then(() => {
-                        setIsCameraActive(true);
-                        lastActivityRef.current = Date.now();
-                        setScanStatus("Point camera at student's face...");
-                    }).catch((err) => {
-                        console.error("Video play error:", err);
-                        setCameraError("Unable to start video preview");
-                    });
-                };
+            const videoEl = videoRef.current;
+            if (videoEl) {
+                videoEl.srcObject = stream;
+                videoEl.muted = true;
+                videoEl.setAttribute("playsinline", "true");
+                videoEl.play().catch((err) => {
+                    console.warn("Video play interrupted:", err);
+                });
+                waitForFirstRealFrame(videoEl);
             }
         } catch (err: any) {
+            if (cameraCancelledRef.current) return;
             console.error("Camera access error:", err);
-            setCameraError("Unable to access camera device.");
+            const errName = err?.name || "";
+            if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+                setCameraError("Camera permission denied. Please allow camera access and tap Retry.");
+            } else if (errName === "NotReadableError" || errName === "TrackStartError") {
+                setCameraError("Camera is busy in another app. Close the other app and tap Retry.");
+            } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+                setCameraError("No camera found on this device.");
+            } else {
+                setCameraError("Unable to access camera device. Please check permissions and tap Retry.");
+            }
+            setIsCameraActive(false);
         }
-    }, [facingMode, stopCamera]);
+    }, [facingMode, stopCamera, waitForFirstRealFrame]);
 
     useEffect(() => {
         startCamera();
@@ -1242,7 +1344,7 @@ export default function GateCameraScanner({
     }, [isCameraActive, indexedGallery, facingMode, standbyMinutes, cooldownMinutes]);
 
     return (
-        <div className={`relative w-full h-full aspect-square rounded-2xl md:rounded-[28px] overflow-hidden bg-black flex items-center justify-center border-2 md:border-[4px] transition-all shadow-2xl ${
+        <div className={`relative w-full h-full aspect-square rounded-2xl md:rounded-[28px] overflow-hidden bg-slate-800 flex items-center justify-center border-2 md:border-[4px] transition-all shadow-2xl ${
             spoofWarning 
               ? "border-red-500 shadow-[0_0_25px_rgba(239,68,68,0.5)] animate-pulse" 
               : unrecognizedWarning
@@ -1257,8 +1359,56 @@ export default function GateCameraScanner({
                 autoPlay
                 playsInline
                 muted
-                className={`w-full h-full object-cover transition-opacity duration-500 ${isStandby ? "opacity-20" : "opacity-100"} ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
+                onLoadedData={(e) => {
+                    const v = e.currentTarget;
+                    if (!cameraCancelledRef.current && v.videoWidth > 0 && v.readyState >= 2) {
+                        clearFrameWatchers();
+                        setIsCameraActive(true);
+                        lastActivityRef.current = Date.now();
+                    }
+                }}
+                onPlaying={(e) => {
+                    const v = e.currentTarget;
+                    if (!cameraCancelledRef.current && v.videoWidth > 0 && v.readyState >= 2) {
+                        clearFrameWatchers();
+                        setIsCameraActive(true);
+                        lastActivityRef.current = Date.now();
+                    }
+                }}
+                className={`w-full h-full object-cover transition-opacity duration-150 ${
+                    isStandby ? "opacity-20" : isCameraActive ? "opacity-100" : "opacity-0"
+                } ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
             />
+
+            {/* Camera Error Overlay with Retry */}
+            {cameraError && (
+                <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-slate-800 to-slate-900 p-5 text-center">
+                    <Camera className="w-9 h-9 text-red-400/90" />
+                    <p className="text-xs sm:text-sm font-semibold text-red-200 max-w-xs leading-relaxed">
+                        {cameraError}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={startCamera}
+                        className="px-4 py-1.5 bg-red-600/80 hover:bg-red-600 text-white border border-red-400/50 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                    >
+                        Retry Camera
+                    </button>
+                </div>
+            )}
+
+            {/* Smooth Loading Overlay (eliminates black screen flash) */}
+            {!isCameraActive && !cameraError && !isStandby && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-gradient-to-b from-slate-800 to-slate-900 text-slate-200 px-4 text-center pointer-events-none">
+                    <div className="w-8 h-8 rounded-full border-[3px] border-slate-600 border-t-emerald-400 animate-spin" />
+                    <p className="text-xs sm:text-sm font-semibold tracking-tight text-white">
+                        Opening camera...
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                        Starting live video preview
+                    </p>
+                </div>
+            )}
 
             {/* Camera Switch Pill (Top Left on Mobile, Top Right on Desktop - Compact rounded-md) */}
             <div className="absolute top-2 left-2 md:left-auto md:top-3 md:right-3 z-20 flex items-center gap-1 bg-slate-900/85 backdrop-blur-md px-1.5 py-0.5 rounded-md border border-slate-700 text-[8px] text-white font-bold shadow-md">

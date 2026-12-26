@@ -10,7 +10,7 @@ export const TAB_PREFETCHERS: Record<string, () => Promise<any>> = {
   wifi_sync: () => import("./AdminWifiSyncTab"),
   alerts: () => import("./DeanDisciplinaryAlertsConsole"),
   payments: () => import("./AdminPaymentsTab"),
-  settings: () => import("./TenantSettingsView"),
+  settings: () => Promise.all([import("./TenantSettingsView"), import("./FieldEnforcementComponent")]),
   gatepass: () => import("./GatepassView"),
 };
 
@@ -129,7 +129,7 @@ export default function AdminNavTabsBar({
             setShowViewAsDropdown(prev => !prev);
           } else {
             setCurrentTab(tab.id as any);
-            if (tab.id === 'alerts' || tab.id === 'attendance' || tab.id === 'rooms') {
+            if (tab.id === 'alerts') {
               fetchAttendanceLogs();
             }
           }

@@ -774,6 +774,26 @@ export default function AdminDashboard({
   // ⚡ DELETED auto-show Effect to follow user preference for manual button trigger
 
   const [currentTab, setCurrentTab] = useState<"permissions" | "attendance" | "messaging" | "payments" | "settings" | "rooms" | "alerts" | "wifi_sync" | "add_student">("permissions");
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["permissions"]));
+  const [visitedSettingsTabs, setVisitedSettingsTabs] = useState<Set<string>>(() => new Set([title === "Super Admin Dashboard" ? "fieldEnforcement" : "profile"]));
+
+  useEffect(() => {
+    setVisitedTabs((prev) => {
+      if (prev.has(currentTab)) return prev;
+      const next = new Set(prev);
+      next.add(currentTab);
+      return next;
+    });
+  }, [currentTab]);
+
+  useEffect(() => {
+    setVisitedSettingsTabs((prev) => {
+      if (prev.has(settingsTab)) return prev;
+      const next = new Set(prev);
+      next.add(settingsTab);
+      return next;
+    });
+  }, [settingsTab]);
   const [selectedRoom, setSelectedRoom] = useState<string | null>(null);
   const [selectedRoomStudents, setSelectedRoomStudents] = useState<StudentDetails[]>([]);
   const [activeVisualHostel, setActiveVisualHostel] = useState<string>(() => {
@@ -4211,7 +4231,8 @@ export default function AdminDashboard({
                 userType={userType}
               />
 
-              {currentTab === "attendance" && (
+              {(visitedTabs.has("attendance") || currentTab === "attendance") && (
+              <div className={currentTab === "attendance" ? "" : "hidden"}>
               <AdminAttendanceTab
                 currentTab={currentTab}
                 attendanceViewMode={attendanceViewMode}
@@ -4283,10 +4304,11 @@ export default function AdminDashboard({
                 userType={userType}
                 onCameraAttendanceRecorded={handleCameraAttendanceRecorded}
               />
+              </div>
               )}
 
-              {currentTab === "settings" && (
-              <div className="block space-y-6">
+              {(visitedTabs.has("settings") || currentTab === "settings") && (
+              <div className={currentTab === "settings" ? "block space-y-6" : "hidden"}>
 
                   {/* Settings Sub-Navigation */}
 
@@ -4346,16 +4368,20 @@ export default function AdminDashboard({
                   {/* Settings Content */}
 
                   <div className="pt-2">
-                    {settingsTab === "fieldEnforcement" && title === "Super Admin Dashboard" && (
-                      <FieldEnforcementComponent hostels={hostels.map(h => h.name)} students={students} />
+                    {title === "Super Admin Dashboard" && (visitedSettingsTabs.has("fieldEnforcement") || settingsTab === "fieldEnforcement") && (
+                      <div className={settingsTab === "fieldEnforcement" ? "" : "hidden"}>
+                        <FieldEnforcementComponent hostels={hostels.map(h => h.name)} students={students} />
+                      </div>
                     )}
 
-                    {settingsTab !== "fieldEnforcement" && (
-                      <TenantSettingsView 
-                        mode={settingsTab === "subscription" ? "subscription" : "profile"} 
-                        onRenew={() => setShowRenewalModal(true)} 
-                        generateInvoicePDF={generateInvoicePDF} 
-                      />
+                    {(visitedSettingsTabs.has("profile") || visitedSettingsTabs.has("subscription") || settingsTab !== "fieldEnforcement") && (
+                      <div className={settingsTab !== "fieldEnforcement" ? "" : "hidden"}>
+                        <TenantSettingsView 
+                          mode={settingsTab === "subscription" ? "subscription" : "profile"} 
+                          onRenew={() => setShowRenewalModal(true)} 
+                          generateInvoicePDF={generateInvoicePDF} 
+                        />
+                      </div>
                     )}
 
                   </div>
@@ -4363,7 +4389,8 @@ export default function AdminDashboard({
               </div>
               )}
 
-              {currentTab === "wifi_sync" && (
+              {(visitedTabs.has("wifi_sync") || currentTab === "wifi_sync") && (
+              <div className={currentTab === "wifi_sync" ? "" : "hidden"}>
               <AdminWifiSyncTab
                 currentTab={currentTab}
                 wifiWhitelist={wifiWhitelist}
@@ -4376,9 +4403,11 @@ export default function AdminDashboard({
                 handleUpdateSettings={handleUpdateSettings}
                 students={students}
               />
+              </div>
               )}
 
-              {currentTab === "messaging" && (
+              {(visitedTabs.has("messaging") || currentTab === "messaging") && (
+              <div className={currentTab === "messaging" ? "" : "hidden"}>
               <AdminMessagingTab
                 currentTab={currentTab}
                 isWarden={isWarden}
@@ -4398,9 +4427,11 @@ export default function AdminDashboard({
                 handleDeleteNotification={handleDeleteNotification}
                 formatDateDDMMYYYY={formatDateDDMMYYYY}
               />
+              </div>
               )}
 
-              {currentTab === "payments" && (
+              {(visitedTabs.has("payments") || currentTab === "payments") && (
+              <div className={currentTab === "payments" ? "" : "hidden"}>
               <AdminPaymentsTab
                 currentTab={currentTab}
                 hostels={hostels}
@@ -4425,9 +4456,11 @@ export default function AdminDashboard({
                 handleManualPaymentAction={handleManualPaymentAction}
                 formatDateDDMMYYYY={formatDateDDMMYYYY}
               />
+              </div>
               )}
 
-              {currentTab === "rooms" && (
+              {(visitedTabs.has("rooms") || currentTab === "rooms") && (
+              <div className={currentTab === "rooms" ? "" : "hidden"}>
               <AdminRoomsTab
                 currentTab={currentTab}
                 isWarden={isWarden}
@@ -4456,9 +4489,11 @@ export default function AdminDashboard({
                 showAttendanceStatusUntilMidnight={showAttendanceStatusUntilMidnight}
                 showFlashingBlueDot={showFlashingBlueDot}
               />
+              </div>
               )}
 
-              {currentTab === "alerts" && (
+              {(visitedTabs.has("alerts") || currentTab === "alerts") && (
+              <div className={currentTab === "alerts" ? "" : "hidden"}>
               <DeanDisciplinaryAlertsConsole
                 currentTab={currentTab}
                 alertsConsoleFilter={alertsConsoleFilter}
@@ -4466,6 +4501,7 @@ export default function AdminDashboard({
                 disciplinaryAlerts={disciplinaryAlerts}
                 handleLockStudentProfile={handleLockStudentProfile}
               />
+              </div>
               )}
 
               {currentTab === "add_student" && (

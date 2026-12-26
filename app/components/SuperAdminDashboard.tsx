@@ -4285,7 +4285,7 @@ export default function SuperAdminDashboard() {
 
                                 </div>
 
-                                <h3 className="text-sm sm:text-lg font-bold tracking-tight leading-snug text-white mb-2 sm:mb-0">
+                                <h3 className="ui-page-title font-bold tracking-tight leading-snug text-white mb-2 sm:mb-0">
 
                                     Global network <span className="text-blue-400">infrastructure</span>
 

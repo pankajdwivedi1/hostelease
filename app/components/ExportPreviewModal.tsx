@@ -22,7 +22,7 @@ export function ExportOptionsModal({
         className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl relative"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-lg font-bold text-foreground mb-4">Export Options</h3>
+        <h3 className="ui-page-title font-bold text-foreground mb-4">Export Options</h3>
 
         <div className="space-y-3">
           <button
@@ -154,7 +154,7 @@ export function ExportPreviewModal({
         {/* Header Bar */}
         <div className="p-3 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-[#0e1424] shrink-0 gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="text-sm sm:text-lg font-black tracking-tight text-white flex items-center gap-1.5 truncate">
+            <h3 className="ui-page-title font-black tracking-tight text-white flex items-center gap-1.5 truncate">
               <span>🕹️</span> Export Data Preview
             </h3>
             <p className="text-[10px] sm:text-xs text-slate-400 font-medium truncate mt-0.5">

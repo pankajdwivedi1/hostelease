@@ -86,7 +86,7 @@ export default function EditStudentModal({
 
                 <div>
 
-                  <h3 className="text-sm sm:text-xl font-black text-gray-900 tracking-tight">EDIT STUDENT DETAILS</h3>
+                  <h3 className="ui-page-title font-black text-gray-900 tracking-tight">EDIT STUDENT DETAILS</h3>
 
                   <p className="text-[9px] sm:text-xs text-secondary font-bold uppercase tracking-wider sm:tracking-widest mt-0.5 sm:mt-1">Updating profile for {editStudentForm.name}</p>
 

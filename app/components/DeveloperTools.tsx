@@ -915,7 +915,7 @@ const DeveloperTools = ({
 
         <div className="text-center">
 
-          <h4 className="font-black text-red-900 uppercase tracking-tighter text-base sm:text-lg">Super Admin Tools Locked</h4>
+          <h4 className="ui-section-title font-black text-red-900 uppercase tracking-tighter">Super Admin Tools Locked</h4>
 
           <p className="text-[10px] sm:text-xs text-red-700 font-bold uppercase tracking-widest mt-1">Enter password to access powerful system overrides</p>
 
@@ -2147,7 +2147,7 @@ const DeveloperTools = ({
 
               </div>
 
-              <h2 className="text-base sm:text-lg font-black tracking-wider sm:tracking-widest uppercase">Confirm Academic Promotion</h2>
+              <h2 className="ui-page-title font-black tracking-wider sm:tracking-widest uppercase">Confirm Academic Promotion</h2>
 
               <p className="text-indigo-100 text-[11px] sm:text-xs mt-0.5 sm:mt-1 font-medium">
 
@@ -2265,7 +2265,7 @@ const DeveloperTools = ({
 
               </div>
 
-              <h2 className="text-base sm:text-lg font-black text-white tracking-wider sm:tracking-widest uppercase">Confirm Delete</h2>
+              <h2 className="ui-page-title font-black text-white tracking-wider sm:tracking-widest uppercase">Confirm Delete</h2>
 
               <p className="text-rose-100 text-[11px] sm:text-xs mt-0.5 sm:mt-1 font-medium">
 

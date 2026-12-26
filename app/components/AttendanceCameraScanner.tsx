@@ -198,6 +198,7 @@ export default function AttendanceCameraScanner({
   const isProcessingFrameRef = useRef(false);
 
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const [cameraRetryKey, setCameraRetryKey] = useState(0);
   const [modelsReady, setModelsReady] = useState(false);
   const [arcFaceReady, setArcFaceReady] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
@@ -355,33 +356,43 @@ export default function AttendanceCameraScanner({
     };
   }, [cameraReady, modelsReady, galleryIndexes.index512.length]);
 
-  // 3. Load lightweight face-api models (no heavy SSD download) + warm dual-scale MiniFASNet WASM non-blockingly
+  // 3. Load lightweight face-api models + warm dual-scale MiniFASNet WASM ONLY AFTER first live camera frame renders
+  //    so getUserMedia() and video painting get 100% of the main thread (eliminates cold-open lag & black screen).
   useEffect(() => {
+    if (!cameraReady || modelsReady) return;
     let active = true;
     unlockSpeechAudio();
 
-    // Warm up MiniFASNetV2 (@2.7x) + MiniFASNetV1SE (@4.0x) WASM in background;
-    // falls back to /api/biometrics/verify-live if WASM is blocked, and fails closed if both fail.
-    initClientMiniFASNet({ dualScale: true }).catch(() => false);
+    const timer = setTimeout(() => {
+      if (!active) return;
 
-    // Load TinyFace + full 68-point landmarks + 128D recognition only (skips 5.36 MB SSD MobileNet download).
-    loadScannerFaceModels(isDesktopDevice, { skipSsdPreload: true })
-      .then((faceOk) => {
+      // Load TinyFace + full 68-point landmarks + 128D recognition only (skips 5.36 MB SSD MobileNet download).
+      loadScannerFaceModels(isDesktopDevice, { skipSsdPreload: true })
+        .then((faceOk) => {
+          if (!active) return;
+          if (faceOk) {
+            setModelsReady(true);
+          } else {
+            setCameraError("Could not load local face detection models. Please refresh and try again.");
+          }
+        })
+        .catch(() => {
+          if (active) setCameraError("Failed to initialize local face models.");
+        });
+
+      // Warm up MiniFASNetV2 (@2.7x) + MiniFASNetV1SE (@4.0x) WASM slightly after face models begin
+      // so the first few live video frames stay silky smooth; falls back to /api/biometrics/verify-live if blocked.
+      setTimeout(() => {
         if (!active) return;
-        if (faceOk) {
-          setModelsReady(true);
-        } else {
-          setCameraError("Could not load local face detection models. Please refresh and try again.");
-        }
-      })
-      .catch(() => {
-        if (active) setCameraError("Failed to initialize local face models.");
-      });
+        initClientMiniFASNet({ dualScale: true }).catch(() => false);
+      }, 120);
+    }, 60);
 
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [isDesktopDevice]);
+  }, [cameraReady, modelsReady, isDesktopDevice]);
 
   // Keep status banner synced until both camera stream and local models are ready
   useEffect(() => {
@@ -422,6 +433,47 @@ export default function AttendanceCameraScanner({
 
   useEffect(() => {
     let cancelled = false;
+    let rvfcId: number | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const markReadyOnce = () => {
+      if (cancelled) return;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      setCameraReady(true);
+    };
+
+    const waitForFirstRealFrame = (videoEl: HTMLVideoElement) => {
+      const anyVideo = videoEl as HTMLVideoElement & {
+        requestVideoFrameCallback?: (cb: () => void) => number;
+        cancelVideoFrameCallback?: (id: number) => void;
+      };
+
+      const checkReady = () => {
+        if (cancelled) return;
+        if (videoEl.videoWidth > 0 && videoEl.readyState >= 2) {
+          markReadyOnce();
+          return;
+        }
+        fallbackTimer = setTimeout(checkReady, 40);
+      };
+
+      if (typeof anyVideo.requestVideoFrameCallback === "function") {
+        rvfcId = anyVideo.requestVideoFrameCallback(() => {
+          if (videoEl.videoWidth > 0) {
+            markReadyOnce();
+          } else {
+            checkReady();
+          }
+        });
+        // Safety cap in case a quirky WebView never invokes rVFC
+        fallbackTimer = setTimeout(checkReady, 600);
+      } else {
+        checkReady();
+      }
+    };
 
     const startCamera = async () => {
       setCameraReady(false);
@@ -446,7 +498,11 @@ export default function AttendanceCameraScanner({
           });
         } catch (constraintErr: any) {
           // External USB webcams on desktops can reject facingMode/resolution constraints
-          if (constraintErr?.name === "NotAllowedError" || constraintErr?.name === "PermissionDeniedError") {
+          if (
+            constraintErr?.name === "NotAllowedError" ||
+            constraintErr?.name === "PermissionDeniedError" ||
+            constraintErr?.name === "NotReadableError"
+          ) {
             throw constraintErr;
           }
           stream = await navigator.mediaDevices.getUserMedia({
@@ -461,16 +517,28 @@ export default function AttendanceCameraScanner({
         }
 
         streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => {});
+        const videoEl = videoRef.current;
+        if (videoEl) {
+          videoEl.srcObject = stream;
+          videoEl.muted = true;
+          videoEl.setAttribute("playsinline", "true");
+          await videoEl.play().catch(() => {});
           if (!cancelled) {
-            setCameraReady(true);
+            waitForFirstRealFrame(videoEl);
           }
         }
       } catch (err: any) {
         if (!cancelled) {
-          setCameraError(err?.message || "Camera permission denied. Please allow camera access.");
+          const name = err?.name || "";
+          if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+            setCameraError("Camera permission denied. Please allow camera access in browser/app settings and tap Retry.");
+          } else if (name === "NotReadableError" || name === "TrackStartError") {
+            setCameraError("Camera is currently in use by another app. Close the other app and tap Retry.");
+          } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+            setCameraError("No camera found on this device. Please connect a webcam or switch device.");
+          } else {
+            setCameraError(err?.message || "Could not start camera. Please check permissions and tap Retry.");
+          }
         }
       }
     };
@@ -479,9 +547,16 @@ export default function AttendanceCameraScanner({
 
     return () => {
       cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      const anyVideo = videoRef.current as (HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void }) | null;
+      if (rvfcId !== null && anyVideo && typeof anyVideo.cancelVideoFrameCallback === "function") {
+        try {
+          anyVideo.cancelVideoFrameCallback(rvfcId);
+        } catch {}
+      }
       stopCameraStream();
     };
-  }, [facingMode, stopCameraStream]);
+  }, [facingMode, cameraRetryKey, stopCameraStream]);
 
   // Smooth 60fps real-time face box renderer aligned to object-cover video coordinates
   useEffect(() => {
@@ -1023,43 +1098,45 @@ export default function AttendanceCameraScanner({
       {/* Live Camera Preview */}
       <div className="p-3 sm:p-4 space-y-2.5">
         {cameraError ? (
-          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold text-center">
-            {cameraError}
+          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold text-center space-y-2.5">
+            <p>{cameraError}</p>
+            <button
+              type="button"
+              onClick={() => setCameraRetryKey((k) => k + 1)}
+              className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+            >
+              Retry Camera
+            </button>
           </div>
         ) : (
-          <div className="relative mx-auto w-full max-w-md aspect-[4/3] bg-slate-900 rounded-xl overflow-hidden border border-gray-200">
+          <div className="relative mx-auto w-full max-w-md aspect-[4/3] bg-slate-100 rounded-xl overflow-hidden border border-gray-200">
             <video
               ref={videoRef}
               autoPlay
               playsInline
               muted
-              onLoadedMetadata={() => {
-                if (videoRef.current && videoRef.current.videoWidth > 0) {
-                  setCameraReady(true);
-                }
-              }}
               onLoadedData={() => {
-                if (videoRef.current && videoRef.current.videoWidth > 0) {
+                if (videoRef.current && videoRef.current.videoWidth > 0 && videoRef.current.readyState >= 2) {
                   setCameraReady(true);
                 }
               }}
               onPlaying={() => {
-                if (videoRef.current && videoRef.current.videoWidth > 0) {
+                if (videoRef.current && videoRef.current.videoWidth > 0 && videoRef.current.readyState >= 2) {
                   setCameraReady(true);
                 }
               }}
-              className={`w-full h-full object-cover transition-opacity duration-200 ${
+              className={`w-full h-full object-cover transition-opacity duration-150 ${
                 cameraReady ? "opacity-100" : "opacity-0"
               } ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
             />
             {!cameraReady && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-slate-900/95 text-slate-200 px-4 text-center pointer-events-none">
-                <div className="h-8 w-8 rounded-full border-2 border-slate-600 border-t-blue-400 animate-spin" />
-                <p className="text-xs sm:text-sm font-semibold tracking-tight">
-                  Initializing camera...
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-gradient-to-b from-slate-50 to-slate-100 text-slate-700 px-4 text-center pointer-events-none">
+                <div className="h-8 w-8 rounded-full border-[3px] border-slate-300 border-t-blue-600 animate-spin" />
+                <p className="text-xs sm:text-sm font-semibold tracking-tight text-slate-800">
+                  Opening camera...
                 </p>
-                <p className="text-[11px] text-slate-400">
-                  {modelsReady ? "Starting video stream" : "Loading face & liveness models"}
+                <p className="text-[11px] text-slate-500">
+                  Starting live video preview
                 </p>
               </div>
             )}

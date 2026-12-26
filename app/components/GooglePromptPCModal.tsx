@@ -149,7 +149,7 @@ export default function GooglePromptPCModal({
         </div>
 
         {/* Title */}
-        <h3 className="text-xl font-black text-white tracking-wide">
+        <h3 className="ui-page-title font-black text-white tracking-wide">
           {status === "APPROVED"
             ? "Access Approved!"
             : status === "REJECTED"

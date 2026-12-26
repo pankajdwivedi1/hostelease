@@ -103,6 +103,7 @@ export default function AdminDesktopSidebar({
         key={tabId}
         type="button"
         onMouseEnter={() => prefetchTabChunk(tabId)}
+        onTouchStart={() => prefetchTabChunk(tabId)}
         onFocus={() => prefetchTabChunk(tabId)}
         onClick={() => {
           if (tabId === "view_as") {
@@ -114,7 +115,6 @@ export default function AdminDesktopSidebar({
           } else {
             setShowAllStudents(false);
             setCurrentTab(tabId);
-            if (tabId === "attendance") fetchAttendanceLogs();
           }
         }}
         className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all text-left cursor-pointer ${
