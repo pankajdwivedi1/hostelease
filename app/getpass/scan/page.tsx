@@ -75,6 +75,7 @@ export default function StudentScannerPage() {
     const streamRef = useRef<MediaStream | null>(null);
     const scanIntervalRef = useRef<any>(null);
     const processingRef = useRef(false);
+    const historyInflightUidRef = useRef<string | null>(null);
 
     // ===================== Get student info + Installation ID =====================
     useEffect(() => {
@@ -210,6 +211,9 @@ export default function StudentScannerPage() {
 
     const fetchOutingHistory = async (uid: string, forceFull = false) => {
         if (!uid) return;
+        // Deduplicate simultaneous mount calls (init() + onAuthStateChanged) for the same student
+        if (!forceFull && historyInflightUidRef.current === uid) return;
+        historyInflightUidRef.current = uid;
         const cacheKey = `hosteleaze_outing_history_${uid}`;
         const syncKey = `hosteleaze_outing_history_sync_${uid}`;
 
@@ -239,7 +243,7 @@ export default function StudentScannerPage() {
         try {
             const useDelta = !forceFull && cachedRecords.length > 0 && Boolean(lastSync);
             const sinceParam = useDelta ? `&since=${encodeURIComponent(lastSync)}` : "";
-            const res = await fetch(`/api/getpass/history?firebaseUID=${uid}&limit=100${sinceParam}&t=${Date.now()}`);
+            const res = await fetch(`/api/getpass/history?firebaseUID=${uid}&limit=100&populate=false${sinceParam}&t=${Date.now()}`);
             const data = await res.json();
             if (data.success) {
                 const incoming: OutingRecord[] = data.records || [];
@@ -279,6 +283,10 @@ export default function StudentScannerPage() {
             }
         } catch (err) {
             console.error("Failed to fetch history:", err);
+        } finally {
+            if (historyInflightUidRef.current === uid) {
+                historyInflightUidRef.current = null;
+            }
         }
         setLoadingHistory(false);
     };

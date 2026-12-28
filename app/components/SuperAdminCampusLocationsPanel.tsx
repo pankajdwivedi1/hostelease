@@ -153,7 +153,7 @@ export default function SuperAdminCampusLocationsPanel({
       try {
         const res = await fetch(`/api/check-network${resolveTenantQuery(true)}`, {
           cache: "no-store",
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(12000),
         });
         if (res.ok) {
           serverData = await res.json();
@@ -277,7 +277,7 @@ export default function SuperAdminCampusLocationsPanel({
       setMatchedWifiName("");
     };
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastCheckAtRef.current > 15000) {
+      if (document.visibilityState === "visible" && Date.now() - lastCheckAtRef.current > 60000) {
         checkCampusWifiStatus(false);
       }
     };

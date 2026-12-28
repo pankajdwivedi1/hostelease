@@ -994,10 +994,12 @@ export default function AdminOverlays(props: any) {
         />
       )}
 
-      <ParentConsentVideoModal
-        url={activeConsentVideoUrl}
-        onClose={() => setActiveConsentVideoUrl(null)}
-      />
+      {activeConsentVideoUrl && (
+        <ParentConsentVideoModal
+          url={activeConsentVideoUrl}
+          onClose={() => setActiveConsentVideoUrl(null)}
+        />
+      )}
 
 
     </>

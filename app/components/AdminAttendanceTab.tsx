@@ -223,14 +223,17 @@ export default function AdminAttendanceTab({
                         </div>
 
                         {attendanceViewMode === "daily" && (
-                        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full sm:w-auto">
+                        <div className="flex flex-nowrap sm:flex-wrap items-center justify-between sm:justify-end gap-1 sm:gap-2 w-full sm:w-auto min-w-0 bg-white border border-gray-200 rounded-xl shadow-sm px-1.5 py-1 sm:bg-transparent sm:border-0 sm:rounded-none sm:shadow-none sm:p-0">
 
-                          <div className="flex items-center justify-center gap-1.5 bg-white p-1.5 rounded-xl border border-gray-200 shadow-sm w-full sm:w-auto">
+                          <div className="flex items-center justify-center gap-1 sm:gap-1.5 sm:bg-white sm:p-1.5 sm:rounded-xl sm:border sm:border-gray-200 sm:shadow-sm shrink-0">
 
-                            <label className="relative flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 border border-gray-200/80 cursor-pointer transition-colors">
-                              <svg className="w-3.5 h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <label className="relative flex items-center gap-0.5 sm:gap-1.5 px-0 sm:px-2 h-6 sm:h-8 sm:rounded-lg sm:bg-slate-50 sm:hover:bg-blue-50 sm:border sm:border-gray-200/80 cursor-pointer transition-colors whitespace-nowrap">
+                              <svg className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                               </svg>
+                              <span className="text-[8px] sm:text-xs font-bold text-gray-800 leading-none tabular-nums pointer-events-none">
+                                {formatDateDDMMYYYY(selectedDate)}
+                              </span>
                               <input
                                 type="date"
                                 value={selectedDate}
@@ -246,17 +249,20 @@ export default function AdminAttendanceTab({
                                   if (selectedEndDate < val) setSelectedEndDate(val);
                                 }}
                                 max={new Date(new Date().getTime() + (5.5 * 60 * 60 * 1000)).toISOString().split('T')[0]}
-                                className="h-7 sm:h-8 text-xs font-bold text-gray-800 bg-transparent focus:outline-none cursor-pointer"
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                                 title="Start Date"
                               />
                             </label>
 
-                            <span className="text-xs font-bold text-gray-400 px-0.5">to</span>
+                            <span className="text-[7.5px] sm:text-xs font-bold text-gray-400 px-0 sm:px-0.5 leading-none">to</span>
 
-                            <label className="relative flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 border border-gray-200/80 cursor-pointer transition-colors">
-                              <svg className="w-3.5 h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <label className="relative flex items-center gap-0.5 sm:gap-1.5 px-0 sm:px-2 h-6 sm:h-8 sm:rounded-lg sm:bg-slate-50 sm:hover:bg-blue-50 sm:border sm:border-gray-200/80 cursor-pointer transition-colors whitespace-nowrap">
+                              <svg className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                               </svg>
+                              <span className="text-[8px] sm:text-xs font-bold text-gray-800 leading-none tabular-nums pointer-events-none">
+                                {formatDateDDMMYYYY(selectedEndDate)}
+                              </span>
                               <input
                                 type="date"
                                 value={selectedEndDate}
@@ -269,14 +275,14 @@ export default function AdminAttendanceTab({
                                   } catch {}
                                 }}
                                 onChange={(e) => setSelectedEndDate(e.target.value)}
-                                className="h-7 sm:h-8 text-xs font-bold text-gray-800 bg-transparent focus:outline-none cursor-pointer"
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                                 title="End Date"
                               />
                             </label>
 
                           </div>
 
-                          <div className="w-full sm:w-auto flex items-center justify-center gap-1.5 sm:gap-2 flex-nowrap">
+                          <div className="flex items-center justify-end sm:justify-center gap-1 sm:gap-2 flex-nowrap min-w-0">
 
                             <select
 
@@ -294,7 +300,7 @@ export default function AdminAttendanceTab({
 
                               disabled={isWarden && authorizedHostels.length <= 1}
 
-                              className={`bg-blue-50 border-0 text-blue-900 px-2 sm:px-3 py-1 sm:py-2 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs focus:ring-0 focus:outline-none h-8 sm:h-9 ${isWarden && authorizedHostels.length <= 1 ? 'opacity-70 cursor-not-allowed' : ''}`}
+                              className={`bg-blue-50 border-0 text-blue-900 px-1 sm:px-3 py-0.5 sm:py-2 rounded-md sm:rounded-xl font-bold text-[8px] sm:text-xs focus:ring-0 focus:outline-none h-7 sm:h-9 max-w-[78px] sm:max-w-none truncate ${isWarden && authorizedHostels.length <= 1 ? 'opacity-70 cursor-not-allowed' : ''}`}
 
                             >
 
@@ -332,11 +338,11 @@ export default function AdminAttendanceTab({
 
                               onClick={exportAttendanceToExcel}
 
-                              className="px-2 sm:px-3 py-1 sm:py-2 text-[11px] sm:text-xs font-semibold text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 whitespace-nowrap"
+                              className="px-1.5 sm:px-3 py-0.5 sm:py-2 text-[8px] sm:text-xs font-semibold text-blue-600 bg-blue-50 rounded-md sm:rounded-lg hover:bg-blue-100 transition-colors flex items-center gap-0.5 sm:gap-1.5 h-7 sm:h-9 whitespace-nowrap shrink-0"
 
                             >
 
-                              <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                              <svg className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
 
                               Export Excel
 
@@ -348,7 +354,7 @@ export default function AdminAttendanceTab({
 
                                 onClick={() => handleCleanup("attendance")}
 
-                                className="px-2 sm:px-3 py-1 sm:py-2 text-[11px] sm:text-xs font-semibold text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition-colors h-8 sm:h-9 whitespace-nowrap"
+                                className="px-1.5 sm:px-3 py-0.5 sm:py-2 text-[8px] sm:text-xs font-semibold text-red-600 bg-red-50 rounded-md sm:rounded-lg hover:bg-red-100 transition-colors h-7 sm:h-9 whitespace-nowrap shrink-0"
 
                               >
 

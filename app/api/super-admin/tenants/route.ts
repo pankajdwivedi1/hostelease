@@ -7,6 +7,7 @@ import crypto from "crypto";
 import { isSuperAdminSession } from "@/lib/authSession";
 import { clearSettingsCache } from "@/lib/dbAdapter";
 import { clearSubscriptionStatusCache } from "@/lib/tenant";
+import { uploadDataUrlToR2IfNeeded } from "@/lib/r2Storage";
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -218,7 +219,7 @@ export async function POST(request: NextRequest) {
                     primaryColor: primaryColor || '#3b82f6',
                     isActive: true,
                     subscriptionEndDate: tenantEndDate,
-                    logoUrl: logoUrl || logo || null
+                    logoUrl: await uploadDataUrlToR2IfNeeded(logoUrl || logo || null, `tenants/${cleanSlug.replace(/[^a-z0-9-]/g, "")}/branding/logo`)
                 }
             }),
             prisma.adminSettings.create({
@@ -264,8 +265,11 @@ export async function PATCH(request: NextRequest) {
 
         const updateData: any = {};
         if (name) updateData.name = name;
-        if (logoUrl !== undefined) updateData.logoUrl = logoUrl;
-        else if (logo !== undefined) updateData.logoUrl = logo;
+        if (logoUrl !== undefined || logo !== undefined) {
+            const rawLogo = logoUrl !== undefined ? logoUrl : logo;
+            const safeFolder = String(id).toLowerCase().replace(/[^a-z0-9-]/g, "");
+            updateData.logoUrl = await uploadDataUrlToR2IfNeeded(rawLogo, `tenants/${safeFolder}/branding/logo`);
+        }
         if (typeof is_active !== 'undefined') updateData.isActive = is_active;
         if (subscriptionStatus) updateData.subscriptionStatus = subscriptionStatus;
         if (typeof subscriptionEndDate !== 'undefined') {

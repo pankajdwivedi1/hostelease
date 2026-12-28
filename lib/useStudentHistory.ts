@@ -63,6 +63,9 @@ export function useStudentHistory({
     const [studentHistoryCalendarMonth, setStudentHistoryCalendarMonth] = useState<Date>(new Date());
     const [selectedStudentHistoryDate, setSelectedStudentHistoryDate] = useState<Date | null>(null);
     const attendanceAutoSelectionRef = useRef(false);
+    const permissionsRef = useRef<any[]>(permissions);
+    permissionsRef.current = permissions;
+    const modalOpenFetchedKeyRef = useRef<string | null>(null);
 
     const getStudentHistoryDateKey = (value: string | Date | null | undefined) => {
         if (!value) return null;
@@ -180,8 +183,8 @@ export function useStudentHistory({
             if (studentId) gpQuery.set("studentId", String(studentId));
             if (regId) gpQuery.set("registrationId", regId);
             if (studentEmail) gpQuery.set("email", studentEmail);
-            gpQuery.set("limit", "500");
-            gpQuery.set("populate", "true");
+            gpQuery.set("limit", "1000");
+            gpQuery.set("populate", "false");
 
             const permQuery = new URLSearchParams();
             if (studentId) permQuery.set("studentId", String(studentId));
@@ -210,6 +213,14 @@ export function useStudentHistory({
             const gpRecords: any[] = (gpRes.status === "fulfilled" && Array.isArray(gpRes.value?.records)) 
                 ? gpRes.value.records 
                 : ((gpRes.status === "fulfilled" && Array.isArray(gpRes.value?.getpasses)) ? gpRes.value.getpasses : []);
+            // Reuse this single lightweight history response for the calendar tab too (no duplicate fetch!)
+            if (gpRes.status === "fulfilled" && gpRes.value?.success && Array.isArray(gpRecords)) {
+                setGatePasses(gpRecords);
+                try {
+                    const cacheKey = `cached_gatepasses_${studentId || regId}`;
+                    localStorage.setItem(cacheKey, JSON.stringify(gpRecords));
+                } catch {}
+            }
             const permData = permRes.status === "fulfilled" 
                 ? (permRes.value?.permissions || permRes.value?.records || []) 
                 : [];
@@ -217,7 +228,7 @@ export function useStudentHistory({
 
             // 1. ALL OFFICIAL PERMISSION RECORDS (Tab 1)
             // Fresh server records (permRecords) MUST override stale in-memory state (initialPerms)
-            const initialPerms = Array.isArray(permissions) ? permissions : [];
+            const initialPerms = Array.isArray(permissionsRef.current) ? permissionsRef.current : [];
             const combinedAllPerms = [...initialPerms, ...permRecords];
             const uniquePermsMap = new Map();
             combinedAllPerms.forEach((p: any) => {
@@ -457,7 +468,7 @@ export function useStudentHistory({
         } finally {
             setIsLoadingStudentHistory(false);
         }
-    }, [studentProfile?._id, (studentProfile as any)?.id, studentProfile?.registrationId, studentProfile?.email, permissions]);
+    }, [studentProfile?._id, (studentProfile as any)?.id, studentProfile?.registrationId, studentProfile?.email]);
 
     // Outing Calendar Helpers and Fetch Logic
     const monthNames = [
@@ -528,11 +539,26 @@ export function useStudentHistory({
     };
 
     useEffect(() => {
-        // Only fetch history when student actually opens the Outing/Permissions modal
-        if (showPermissionsHistory && (studentProfile?._id || (studentProfile as any)?.id || studentProfile?.registrationId)) {
-            fetchGatePassHistory(true);
-            fetchStudentHistoryData();
+        const studentKey = String(studentProfile?._id || (studentProfile as any)?.id || studentProfile?.registrationId || "");
+        if (!showPermissionsHistory) {
+            modalOpenFetchedKeyRef.current = null;
+            return;
         }
+        if (!studentKey || modalOpenFetchedKeyRef.current === studentKey) {
+            return;
+        }
+        modalOpenFetchedKeyRef.current = studentKey;
+        // Hydrate calendar instantly from localStorage cache (0ms), then run ONE single lightweight history+permissions fetch
+        try {
+            const cachedPassesStr = localStorage.getItem(`cached_gatepasses_${studentKey}`);
+            if (cachedPassesStr) {
+                const cachedPasses = JSON.parse(cachedPassesStr);
+                if (Array.isArray(cachedPasses) && cachedPasses.length > 0) {
+                    setGatePasses(cachedPasses);
+                }
+            }
+        } catch {}
+        fetchStudentHistoryData();
     }, [showPermissionsHistory, studentProfile?._id, (studentProfile as any)?.id, studentProfile?.registrationId, fetchStudentHistoryData]);
 
     const parseGatePassTime = (timeVal: any, dateVal?: any): Date | null => {

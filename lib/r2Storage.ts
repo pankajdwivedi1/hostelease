@@ -103,6 +103,34 @@ export async function uploadPhotoToR2(
   return `${R2_PHOTOS_PUBLIC_BASE}/${key}`;
 }
 
+/**
+ * If value is a base64 `data:image/...` URL, uploads it to Cloudflare R2 and returns the public URL.
+ * Otherwise returns the original value untouched (idempotent for existing HTTPS/R2 URLs).
+ */
+export async function uploadDataUrlToR2IfNeeded(
+  value: any,
+  keyPrefix: string
+): Promise<any> {
+  if (typeof value !== "string" || !value.startsWith("data:image/")) {
+    return value;
+  }
+  const match = value.match(/^data:(image\/([a-zA-Z0-9+.-]+));base64,(.+)$/);
+  if (!match) return value;
+
+  try {
+    const contentType = match[1];
+    const ext = match[2].toLowerCase().replace("jpeg", "jpg").replace("svg+xml", "svg");
+    const buffer = Buffer.from(match[3], "base64");
+    const crypto = await import("crypto");
+    const hash = crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 12);
+    const key = `${keyPrefix.replace(/^\/+|\/+$/g, "")}_${hash}.${ext}`;
+    return await uploadPhotoToR2(buffer, key, contentType);
+  } catch (err: any) {
+    console.warn("R2 data URL upload skipped:", err?.message || err);
+    return value;
+  }
+}
+
 /** Client-safe: true when URL is served directly from R2/CDN (no proxy hop). */
 export function isDirectConsentVideoUrl(url: string): boolean {
   if (!url) return false;

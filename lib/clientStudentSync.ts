@@ -6,12 +6,26 @@
  * into a single live /api/student/sync HTTP request.
  */
 
-let inflightSyncPromise: Promise<any> | null = null;
-let lastSyncData: any = null;
-let lastSyncTime = 0;
-let lastSyncKey = "";
+const inflightSyncMap = new Map<string, Promise<any>>();
+const lastSyncCache = new Map<string, { data: any; time: number }>();
 
-const SYNC_COALESCE_WINDOW_MS = 3000;
+const SYNC_COALESCE_WINDOW_MS = 10000;
+
+function resolveNormalizedTenant(explicitTenant?: string): string {
+    const clean = (explicitTenant || "").trim().toLowerCase();
+    if (clean && clean !== "default") return clean;
+    if (typeof window === "undefined") return "";
+    try {
+        const urlTenant = new URLSearchParams(window.location.search).get("tenant")?.trim().toLowerCase();
+        if (urlTenant && urlTenant !== "default") return urlTenant;
+        const cookieMatch = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
+        const cookieTenant = cookieMatch ? decodeURIComponent(cookieMatch[1]).trim().toLowerCase() : "";
+        if (cookieTenant && cookieTenant !== "default") return cookieTenant;
+        const stored = (localStorage.getItem("lastTenantSlug") || "").trim().toLowerCase();
+        if (stored && stored !== "default") return stored;
+    } catch {}
+    return "";
+}
 
 export interface StudentSyncRequestParams {
     studentId?: string;
@@ -37,23 +51,23 @@ export async function getSharedStudentSync(
 ): Promise<any> {
     if (typeof window === "undefined") return null;
 
-    const key = `${params.studentId || ""}|${params.firebaseUID || ""}|${params.tenant || ""}`;
+    const normalizedTenant = resolveNormalizedTenant(params.tenant);
+    const identityKey = String(params.studentId || params.registrationId || params.email || "").trim().toLowerCase();
+    // Dedupe strictly by student identity + tenant (never firebaseUID, which caused duplicate parallel sync calls)
+    const key = `${identityKey}|${normalizedTenant}`;
     const now = Date.now();
 
-    if (
-        !forceFresh &&
-        lastSyncData &&
-        lastSyncKey === key &&
-        now - lastSyncTime < SYNC_COALESCE_WINDOW_MS
-    ) {
-        return lastSyncData;
+    if (!forceFresh) {
+        const cached = lastSyncCache.get(key);
+        if (cached && now - cached.time < SYNC_COALESCE_WINDOW_MS) {
+            return cached.data;
+        }
+        const inflight = inflightSyncMap.get(key);
+        if (inflight) {
+            return inflight;
+        }
     }
 
-    if (!forceFresh && inflightSyncPromise && lastSyncKey === key) {
-        return inflightSyncPromise;
-    }
-
-    lastSyncKey = key;
     const sp = new URLSearchParams();
     if (params.studentId) sp.set("studentId", params.studentId);
     if (params.firebaseUID) sp.set("firebaseUID", params.firebaseUID);
@@ -61,7 +75,7 @@ export async function getSharedStudentSync(
     if (params.registrationId) sp.set("registrationId", params.registrationId);
     if (params.email) sp.set("email", params.email);
     if (params.hostelName) sp.set("hostelName", params.hostelName);
-    if (params.tenant) sp.set("tenant", params.tenant);
+    if (normalizedTenant) sp.set("tenant", normalizedTenant);
     if (params.versionCheck && params.updatedAt) {
         sp.set("versionCheck", "true");
         sp.set("updatedAt", params.updatedAt);
@@ -77,7 +91,7 @@ export async function getSharedStudentSync(
         sp.set("manualPull", "true");
     }
 
-    inflightSyncPromise = fetch(`/api/student/sync?${sp.toString()}`, {
+    const promise = fetch(`/api/student/sync?${sp.toString()}`, {
         cache: "no-store",
         headers: {
             "Cache-Control": "no-cache, no-store",
@@ -89,15 +103,17 @@ export async function getSharedStudentSync(
             if (!res.ok) return null;
             const data = await res.json().catch(() => null);
             if (data?.success) {
-                lastSyncData = data;
-                lastSyncTime = Date.now();
+                lastSyncCache.set(key, { data, time: Date.now() });
             }
             return data;
         })
         .catch(() => null)
         .finally(() => {
-            inflightSyncPromise = null;
+            if (inflightSyncMap.get(key) === promise) {
+                inflightSyncMap.delete(key);
+            }
         });
 
-    return inflightSyncPromise;
+    inflightSyncMap.set(key, promise);
+    return promise;
 }

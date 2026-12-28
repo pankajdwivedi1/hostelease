@@ -667,37 +667,7 @@ export default function AdminDashboard({
     fetchStudentProfileHistory,
   } = useAdminStudentHistory(selectedStudent, permissions);
 
-  // ⚡ Preload Map Chunk & Tile CDN Connections in Background for Instant Opening
-
-  useEffect(() => {
-    import("./LocationPickerMap").catch(() => {});
-
-    const tileHosts = [
-      "https://server.arcgisonline.com",
-      "https://services.arcgisonline.com",
-      "https://mt0.google.com",
-      "https://mt1.google.com",
-      "https://mt2.google.com",
-      "https://mt3.google.com",
-      "https://cdnjs.cloudflare.com"
-    ];
-
-    tileHosts.forEach(href => {
-      try {
-        if (!document.querySelector(`link[href="${href}"]`)) {
-          const link = document.createElement("link");
-          link.rel = "preconnect";
-          link.href = href;
-          link.crossOrigin = "anonymous";
-          document.head.appendChild(link);
-          const dnsLink = document.createElement("link");
-          dnsLink.rel = "dns-prefetch";
-          dnsLink.href = href;
-          document.head.appendChild(dnsLink);
-        }
-      } catch (e) {}
-    });
-  }, []);
+  // LocationPickerMap loads lazily via next/dynamic only when the location modal opens.
 
   // ⚡ Helper to format gate name cleanly for display matching configured campus gate settings
 
@@ -1216,37 +1186,7 @@ export default function AdminDashboard({
     } catch (e) { }
   }, []);
 
-  // ⚡ AUTO-PREWARM Face Biometric AI Models & Student Gallery on App Start
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const prewarm = async () => {
-      try {
-        const { loadFaceApiModels } = await import("@/lib/faceMatching");
-        loadFaceApiModels(false);
-
-        if (!sessionStorage.getItem("hosteleaze_identifier_gallery_v6")) {
-          fetch("/api/students/identifier-gallery")
-
-            .then(res => res.json())
-            .then(data => {
-              if (Array.isArray(data.students)) {
-                sessionStorage.setItem("hosteleaze_identifier_gallery_v6", JSON.stringify(data.students));
-              }
-            })
-
-            .catch(() => {});
-        }
-      } catch (_) {}
-    };
-
-    if ("requestIdleCallback" in window) {
-      (window as any).requestIdleCallback(prewarm, { timeout: 2000 });
-    } else {
-      setTimeout(prewarm, 500);
-    }
-  }, []);
+  // Face biometric models & identifier gallery load on demand when Identifier/camera opens.
 
   // Map view switcher outside click handler
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/authSession";
 import { extractFaceDescriptorServer } from "@/lib/serverBossFaceAuth";
 import { prisma } from "@/lib/prisma";
+import { uploadDataUrlToR2IfNeeded } from "@/lib/r2Storage";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest) {
     authSettings.faceDescriptor = finalDescriptor;
     authSettings.enrolledAt = new Date().toISOString();
     if (photoUrl && typeof photoUrl === "string") {
-      authSettings.photoUrl = photoUrl;
+      authSettings.photoUrl = await uploadDataUrlToR2IfNeeded(photoUrl, "platform/superadmin/photo");
     }
 
     await prisma.platformSetting.upsert({

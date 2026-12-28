@@ -786,27 +786,18 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         }
       }
 
-      // Fetch attendance summary asynchronously in the background so it never freezes the UI
-
+      // Fetch lightweight above-the-fold data first so heavy students?light=true (1MB) never blocks UI settings/counts
+      fetchSystemSettings(false);
       fetchAttendanceSummary();
-
-      // Fetch students, hostels, notifications, and live settings (bank + attendance times + whitelist) in parallel without duplicate /api/admin/settings calls
-
-      fetchStudents();
       fetchHostels();
-      fetchAdminNotifications();
-
-      // Always fetch permissions fresh from the server on load
-
       fetchPermissions('all', true);
+      fetchAdminNotifications();
+      fetchStudents();
     };
     loadData();
-
-    if (title === "Super Admin Dashboard") {
-      fetchHostelLocations();
-    }
-
-    fetchSystemSettings(false);
+    // Note: hostelLocations are now hydrated from settings.locations inside fetchSystemSettings(false)
+    // (eliminates duplicate /api/admin/locations DB queries & HTTP slot contention on mount).
+    // Add/edit/delete location actions and manual SYNC DATA still call fetchHostelLocations() directly.
   }, [title]);
 
   useEffect(() => {
@@ -1232,7 +1223,14 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
         console.warn("⚠️ EventSource setup failed:", err);
       }
     };
-    connectSSE();
+    // Defer initial SSE connection briefly so it doesn't occupy 1 of Chrome's 6 HTTP/1.1 slots during initial load
+    if (typeof document === "undefined" || document.visibilityState === "visible") {
+      reconnectTimeout = setTimeout(() => {
+        if (typeof document === "undefined" || document.visibilityState === "visible") {
+          connectSSE();
+        }
+      }, 1500);
+    }
 
     // ⚡ RESILIENT AUTO-SYNC & TAB SLEEP:
     // When tab is hidden/minimized: disconnect SSE to avoid background connections.
@@ -1240,6 +1238,7 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
     // Fetch one snapshot after returning to catch up on events missed while disconnected.
 
     let wasHidden = false;
+    let lastVisibilitySummaryAt = Date.now();
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
         if (!eventSource) {
@@ -1248,7 +1247,10 @@ export function useAdminDataLoaders(props: UseAdminDataLoadersProps) {
 
         if (wasHidden) {
           wasHidden = false;
-          fetchAttendanceSummary();
+          if (Date.now() - lastVisibilitySummaryAt >= 60000) {
+            lastVisibilitySummaryAt = Date.now();
+            fetchAttendanceSummary();
+          }
         }
       } else if (document.visibilityState === "hidden") {
         wasHidden = true;

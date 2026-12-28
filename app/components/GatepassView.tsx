@@ -1391,18 +1391,10 @@ export default function GatepassView({
             const handleResume = () => {
                 if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
                 if (!eventSource) connectSSE();
-                fetchLiveData(false);
+                if (Date.now() - lastLiveSyncAtRef.current >= 60_000) {
+                    fetchLiveData(false);
+                }
             };
-
-            const isLocalHostDev =
-                window.location.hostname === "localhost" ||
-                window.location.hostname === "127.0.0.1";
-            // In local dev (.bat on localhost:3000 while phone apps hit Railway), lightly sync every 20s without overlapping
-            const devSyncTimer = isLocalHostDev
-                ? setInterval(() => {
-                    if (document.visibilityState === "visible") fetchLiveData(false);
-                }, 20000)
-                : null;
 
             document.addEventListener("visibilitychange", handleResume);
             window.addEventListener("focus", handleResume);
@@ -1413,7 +1405,6 @@ export default function GatepassView({
                     clearTimeout(liveReconcileTimerRef.current);
                     liveReconcileTimerRef.current = null;
                 }
-                if (devSyncTimer) clearInterval(devSyncTimer);
                 if (eventSource) {
                     eventSource.close();
                     eventSource = null;
@@ -2118,10 +2109,10 @@ export default function GatepassView({
             {/* =================== RIGHT PANEL: LIVE OUTING HISTORY =================== */}
             <div className="w-full md:w-[58%] flex flex-col p-2 sm:p-3 md:px-2.5 md:py-4 bg-gradient-to-b from-[#0d1117] to-[#0a0e14] min-h-[500px] md:h-full md:overflow-hidden overflow-visible">
                 {/* Summary Cards */}
-                <div className="flex flex-row justify-between items-center gap-1.5 sm:gap-4 mb-2">
-                    <h2 className="ui-page-title font-bold text-white m-0 flex items-center gap-1.5 sm:gap-2 shrink-0">
-                        <span className="p-1 sm:p-2 bg-[rgba(59,130,246,0.1)] rounded-[5px] sm:rounded-lg text-blue-400 text-xs sm:text-base">📊</span>
-                        <span>Live Campus Status</span>
+                <div className="flex flex-row justify-between items-center gap-1 sm:gap-4 mb-2 min-w-0">
+                    <h2 className="font-bold text-white m-0 flex items-center gap-1 sm:gap-2 min-w-0">
+                        <span className="p-0.5 sm:p-2 bg-[rgba(59,130,246,0.1)] rounded-[4px] sm:rounded-lg text-blue-400 text-[10px] sm:text-base leading-none shrink-0">📊</span>
+                        <span className="text-[11px] sm:text-sm md:text-base leading-tight whitespace-nowrap truncate">Live Campus Status</span>
                     </h2>
                     <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                         <button
@@ -2129,11 +2120,11 @@ export default function GatepassView({
                                 resetManualSearch();
                                 setIsManualModalOpen(true);
                             }}
-                            className="bg-[rgba(59,130,246,0.1)] border border-[rgba(59,130,246,0.2)] text-[#60a5fa] px-2 sm:px-3 py-1 sm:py-1.5 rounded-[5px] sm:rounded-xl flex items-center gap-1 sm:gap-1.5 font-bold transition-all hover:bg-[rgba(59,130,246,0.2)] active:scale-95"
+                            className="bg-[rgba(59,130,246,0.1)] border border-[rgba(59,130,246,0.2)] text-[#60a5fa] px-1.5 sm:px-3 py-0.5 sm:py-1.5 rounded-[4px] sm:rounded-xl flex items-center gap-0.5 sm:gap-1.5 font-bold leading-none transition-all hover:bg-[rgba(59,130,246,0.2)] active:scale-95 whitespace-nowrap"
                             title="Manual ID Entry"
                         >
-                            <span className="text-[8.5px] sm:text-[10px] uppercase tracking-wider">Manual Entry</span>
-                            <span className="text-xs sm:text-sm">⌨️</span>
+                            <span className="text-[7.5px] sm:text-[10px] uppercase tracking-tight sm:tracking-wider">Manual Entry</span>
+                            <span className="text-[10px] sm:text-sm leading-none">⌨️</span>
                         </button>
                         {onClose && (
                             <button
@@ -2146,11 +2137,11 @@ export default function GatepassView({
                         )}
                         <button
                             onClick={() => setShowAiSyncModal(true)}
-                            className="bg-[rgba(16,185,129,0.15)] border border-[rgba(16,185,129,0.35)] text-[#34d399] hover:bg-[rgba(16,185,129,0.25)] px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-[5px] sm:rounded-xl flex items-center gap-1 sm:gap-1.5 font-bold transition-all active:scale-95 shadow-sm cursor-pointer"
+                            className="bg-[rgba(16,185,129,0.15)] border border-[rgba(16,185,129,0.35)] text-[#34d399] hover:bg-[rgba(16,185,129,0.25)] px-1.5 sm:px-3 py-0.5 sm:py-1.5 rounded-[4px] sm:rounded-xl flex items-center gap-0.5 sm:gap-1.5 font-bold leading-none transition-all active:scale-95 shadow-sm cursor-pointer whitespace-nowrap"
                             title="Sync AI Models & Student Biometrics to this PC"
                         >
-                            <span className="text-xs sm:text-sm">⚡</span>
-                            <span className="text-[8.5px] sm:text-[10px] uppercase tracking-wider font-extrabold">Sync AI & Data</span>
+                            <span className="text-[10px] sm:text-sm leading-none">⚡</span>
+                            <span className="text-[7.5px] sm:text-[10px] uppercase tracking-tight sm:tracking-wider font-extrabold">Sync AI & Data</span>
                         </button>
                         <button
                             onClick={handleLogout}
@@ -2162,7 +2153,7 @@ export default function GatepassView({
                         </button>
                         <button
                             onClick={toggleFullscreen}
-                            className="bg-[rgba(255,255,255,0.05)] border border-[rgba(255,255,255,0.1)] text-white w-7 h-7 sm:w-9 sm:h-9 rounded-[5px] sm:rounded-xl flex items-center justify-center text-xs sm:text-base transition-all hover:bg-[rgba(255,255,255,0.1)] active:scale-95"
+                            className="bg-[rgba(255,255,255,0.05)] border border-[rgba(255,255,255,0.1)] text-white w-6 h-6 sm:w-9 sm:h-9 rounded-[4px] sm:rounded-xl flex items-center justify-center text-[10px] sm:text-base shrink-0 transition-all hover:bg-[rgba(255,255,255,0.1)] active:scale-95"
                         >
                             {isFullscreen ? "⊡" : "⊞"}
                         </button>

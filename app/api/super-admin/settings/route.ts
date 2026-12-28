@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isSuperAdminSession } from "@/lib/authSession";
+import { uploadDataUrlToR2IfNeeded } from "@/lib/r2Storage";
 
 const DEFAULT_SETTINGS = {
     bankName: "PNB Bank",
@@ -63,6 +64,14 @@ export async function POST(request: NextRequest) {
     try {
     if (!isSuperAdminSession(request)) return NextResponse.json({ success: false, error: "Super admin access required" }, { status: 403 });
         const settings = await request.json();
+        if (settings && typeof settings === "object") {
+            if (typeof settings.customQrCodeUrl === "string" && settings.customQrCodeUrl.startsWith("data:image/")) {
+                settings.customQrCodeUrl = await uploadDataUrlToR2IfNeeded(settings.customQrCodeUrl, "platform/payment/qr");
+            }
+            if (typeof settings.qrCodeUrl === "string" && settings.qrCodeUrl.startsWith("data:image/")) {
+                settings.qrCodeUrl = await uploadDataUrlToR2IfNeeded(settings.qrCodeUrl, "platform/payment/qr");
+            }
+        }
 
         await prisma.platformSetting.upsert({
             where: { id: 'boss_payment_config' },

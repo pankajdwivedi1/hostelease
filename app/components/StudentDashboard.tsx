@@ -502,7 +502,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         let lastCheckAt = Date.now();
         checkNetwork(true);
         const handleVisibility = () => {
-            if (document.visibilityState === "visible" && Date.now() - lastCheckAt > 15000) {
+            if (document.visibilityState === "visible" && Date.now() - lastCheckAt > 60000) {
                 lastCheckAt = Date.now();
                 checkNetwork(false);
             }
@@ -1920,10 +1920,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
         connectSSE();
 
         // ⚡ TAB AUTO-SLEEP: Disconnect SSE the instant phone/tab sleeps; reconnect instantly on wakeup
+        let lastSettingsSyncAt = Date.now();
+        const SETTINGS_FOCUS_COOLDOWN_MS = 5 * 60 * 1000;
         const handleVisibilityChange = () => {
             if (document.visibilityState === "visible") {
                 connectSSE();
-                fetchSystemSettings();
+                if (Date.now() - lastSettingsSyncAt >= SETTINGS_FOCUS_COOLDOWN_MS) {
+                    lastSettingsSyncAt = Date.now();
+                    fetchSystemSettings();
+                }
             } else {
                 disconnectSSE();
             }
@@ -2687,16 +2692,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                     const currentDeviceId = await getInstallationId();
                     
                     const isUnbound = !studentProfile.deviceId || 
-                                      studentProfile.deviceId.trim() === "" || 
-                                      studentProfile.deviceId === "no-binding";
+                                      studentProfile.deviceId.trim() === "";
                     
-                    if (isUnbound || studentProfile.deviceId !== currentDeviceId) {
-                        console.log(`📱 [Device Sync] Updating device ID in DB from "${studentProfile.deviceId || 'none'}" to "${currentDeviceId}"`);
-                        
-                        const response = await fetch(`/api/students/${studentProfile._id}${getTenantParam(true)}`, {
-                            method: "PATCH",
+                    if (isUnbound) {
+                        // First-time device binding only via dedicated endpoint (backend strictly rejects student deviceId overwrites via PATCH /api/students/[id])
+                        const response = await fetch(`/api/students/register-device${getTenantParam(true)}`, {
+                            method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({
+                                studentId: studentProfile._id,
                                 deviceId: currentDeviceId
                             }),
                         });
@@ -2706,15 +2710,16 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             if (data.success && data.student) {
                                 setStudentProfile(data.student);
                                 storeDeviceId(currentDeviceId);
-                                console.log("✅ [Device Sync] Device ID successfully synchronized and saved.");
                             }
-                        } else {
-                            console.warn("⚠️ [Device Sync] Failed to synchronize device ID with DB:", response.status);
+                        } else if (response.status !== 403) {
+                            console.warn("⚠️ [Device Sync] Failed to register device ID:", response.status);
                         }
-                    } else {
-                        // Already in sync, make sure local storage is populated
+                    } else if (studentProfile.deviceId === currentDeviceId) {
+                        // Already bound to this device, make sure local storage is populated
                         storeDeviceId(currentDeviceId);
                     }
+                    // If already bound to a different device (or "no-binding"), do NOT attempt PATCH /api/students/[id]
+                    // because the server intentionally rejects student deviceId overwrites with 403.
                 } catch (err) {
                     console.error("Error during automatic device ID synchronization:", err);
                 }

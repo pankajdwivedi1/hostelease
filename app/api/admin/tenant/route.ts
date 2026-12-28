@@ -3,6 +3,7 @@ import { getTenantFromRequest } from "@/lib/tenant";
 import { db } from "@/lib/dbAdapter";
 import { prisma } from "@/lib/prisma";
 import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
+import { uploadDataUrlToR2IfNeeded } from "@/lib/r2Storage";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +71,10 @@ export async function POST(request: NextRequest) {
 
         const prismaData: any = {};
         if (name) prismaData.name = name;
-        if (logo !== undefined) prismaData.logoUrl = logo;
+        if (logo !== undefined) {
+            const slugClean = String(tenant.slug || tenantId || "tenant").toLowerCase().replace(/[^a-z0-9-]/g, "");
+            prismaData.logoUrl = await uploadDataUrlToR2IfNeeded(logo, `tenants/${slugClean}/branding/logo`);
+        }
         if (primaryColor) prismaData.primaryColor = primaryColor;
         if (secondaryColor) prismaData.secondaryColor = secondaryColor;
 

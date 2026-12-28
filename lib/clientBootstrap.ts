@@ -3,54 +3,68 @@
 /**
  * Coalesces simultaneous startup calls from MaintenanceGuard, TenantGuard,
  * and StudentDashboard into a single live /api/bootstrap HTTP request.
- * Uses a 3-second mount-burst window so every page open / refresh is 100% real-time.
+ * Uses a 15-second mount-burst window (manual pulls still force fresh).
  */
 
-let inflightPromise: Promise<any> | null = null;
-let lastBootstrapData: any = null;
-let lastBootstrapTime = 0;
-let lastTenantKey = "";
+const inflightBootstrapMap = new Map<string, Promise<any>>();
+const lastBootstrapCache = new Map<string, { data: any; time: number }>();
 
-const COALESCE_WINDOW_MS = 3000;
+const COALESCE_WINDOW_MS = 15000;
+
+function resolveBootstrapTenant(explicitSlug?: string): string {
+    const clean = (explicitSlug || "").trim().toLowerCase();
+    if (clean && clean !== "default") return clean;
+    if (typeof window === "undefined") return "";
+    try {
+        const urlTenant = new URLSearchParams(window.location.search).get("tenant")?.trim().toLowerCase();
+        if (urlTenant && urlTenant !== "default") return urlTenant;
+        const cookieMatch = document.cookie.match(/(?:^|;\s*)tenant-slug=([^;]+)/);
+        const cookieTenant = cookieMatch ? decodeURIComponent(cookieMatch[1]).trim().toLowerCase() : "";
+        if (cookieTenant && cookieTenant !== "default") return cookieTenant;
+        const stored = (localStorage.getItem("lastTenantSlug") || "").trim().toLowerCase();
+        if (stored && stored !== "default") return stored;
+    } catch {}
+    return "";
+}
 
 export async function getSharedBootstrap(tenantSlug?: string, forceFresh = false): Promise<any> {
     if (typeof window === "undefined") return null;
 
-    const normalizedTenant = (tenantSlug || "").trim().toLowerCase();
+    const normalizedTenant = resolveBootstrapTenant(tenantSlug);
+    const key = normalizedTenant || "default";
     const now = Date.now();
 
-    if (
-        !forceFresh &&
-        lastBootstrapData &&
-        lastTenantKey === normalizedTenant &&
-        now - lastBootstrapTime < COALESCE_WINDOW_MS
-    ) {
-        return lastBootstrapData;
+    if (!forceFresh) {
+        const cached = lastBootstrapCache.get(key);
+        if (cached && now - cached.time < COALESCE_WINDOW_MS) {
+            return cached.data;
+        }
+        const inflight = inflightBootstrapMap.get(key);
+        if (inflight) {
+            return inflight;
+        }
     }
 
-    if (!forceFresh && inflightPromise && lastTenantKey === normalizedTenant) {
-        return inflightPromise;
-    }
-
-    lastTenantKey = normalizedTenant;
     const query = normalizedTenant ? `?tenant=${encodeURIComponent(normalizedTenant)}` : "";
 
-    inflightPromise = fetch(`/api/bootstrap${query}`, { cache: "no-store" })
+    const promise = fetch(`/api/bootstrap${query}`, { cache: "no-store" })
         .then(async (res) => {
             if (!res.ok) return null;
             const contentType = res.headers.get("content-type");
             if (!contentType || !contentType.includes("application/json")) return null;
             const data = await res.json();
             if (data?.success) {
-                lastBootstrapData = data;
-                lastBootstrapTime = Date.now();
+                lastBootstrapCache.set(key, { data, time: Date.now() });
             }
             return data;
         })
         .catch(() => null)
         .finally(() => {
-            inflightPromise = null;
+            if (inflightBootstrapMap.get(key) === promise) {
+                inflightBootstrapMap.delete(key);
+            }
         });
 
-    return inflightPromise;
+    inflightBootstrapMap.set(key, promise);
+    return promise;
 }

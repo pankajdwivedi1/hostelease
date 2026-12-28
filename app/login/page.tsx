@@ -426,32 +426,59 @@ function LoginForm() {
         tenant = localStorage.getItem("lastTenantSlug");
       }
 
+      // Reuse shared /api/bootstrap response (coalesced with MaintenanceGuard & TenantGuard)
+      // instead of firing a duplicate /api/tenant/config request on login page mount.
+      const boot = await getSharedBootstrap(tenant || undefined);
+      const data = boot?.tenant ? { success: true, ...boot.tenant } : null;
+
+      if (data && data.success && data.name) {
+        setTenantName(data.name);
+
+        setTenantLogo(data.logo || "");
+
+        if (data.defaultCountryCode) {
+          setParentCountryCode(data.defaultCountryCode);
+        }
+
+        // ⚡ Persist for instant load next time
+
+        localStorage.setItem("lastTenantName", data.name);
+
+        localStorage.setItem("lastTenantLogo", data.logo || "");
+
+        localStorage.setItem("lastTenantSlug", data.slug || tenant || "");
+
+        if (data.slug || tenant) {
+          document.cookie = `tenant-slug=${data.slug || tenant}; path=/; max-age=15552000; SameSite=Lax`; // 6 months
+        }
+        return;
+      }
+
+      // Fallback only if bootstrap failed
       const res = await fetch(
         `/api/tenant/config${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`,
       );
 
       if (res.ok) {
-        const data = await res.json();
+        const fallbackData = await res.json();
 
-        if (data.success && data.name) {
-          setTenantName(data.name);
+        if (fallbackData.success && fallbackData.name) {
+          setTenantName(fallbackData.name);
 
-          setTenantLogo(data.logo || "");
+          setTenantLogo(fallbackData.logo || "");
 
-          if (data.defaultCountryCode) {
-            setParentCountryCode(data.defaultCountryCode);
+          if (fallbackData.defaultCountryCode) {
+            setParentCountryCode(fallbackData.defaultCountryCode);
           }
 
-          // ⚡ Persist for instant load next time
+          localStorage.setItem("lastTenantName", fallbackData.name);
 
-          localStorage.setItem("lastTenantName", data.name);
+          localStorage.setItem("lastTenantLogo", fallbackData.logo || "");
 
-          localStorage.setItem("lastTenantLogo", data.logo || "");
+          localStorage.setItem("lastTenantSlug", fallbackData.slug || tenant || "");
 
-          localStorage.setItem("lastTenantSlug", data.slug || tenant || "");
-
-          if (data.slug || tenant) {
-            document.cookie = `tenant-slug=${data.slug || tenant}; path=/; max-age=15552000; SameSite=Lax`; // 6 months
+          if (fallbackData.slug || tenant) {
+            document.cookie = `tenant-slug=${fallbackData.slug || tenant}; path=/; max-age=15552000; SameSite=Lax`;
           }
         }
       }

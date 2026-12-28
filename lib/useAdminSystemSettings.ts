@@ -424,7 +424,7 @@ export function useAdminSystemSettings({
       const data = await res.json();
 
       if (data.success && data.tenant) {
-        setTenantFormData({
+        const nextTenant = {
           name: data.tenant.name || "",
           slug: data.tenant.slug || "",
           logo: data.tenant.logo || "",
@@ -436,7 +436,13 @@ export function useAdminSystemSettings({
           contactPhone: data.tenant.contactPhone || "",
           primaryColor: data.tenant.primaryColor || "#3b82f6",
           secondaryColor: data.tenant.secondaryColor || "#1e40af"
-        });
+        };
+        setTenantFormData(nextTenant);
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem(`cached_admin_tenant_${targetSlug}`, JSON.stringify(nextTenant));
+          } catch (_) {}
+        }
       }
     } catch (e) {
       console.warn("Silent fallback: Failed to fetch tenant branding config", e);
@@ -473,7 +479,7 @@ export function useAdminSystemSettings({
     }
   };
 
-  const applySettings = (settingsData: any) => {
+  const applySettings = (settingsData: any, isFreshFromServer = false) => {
     if (!settingsData || !settingsData.success) return;
     const config = settingsData.registrationFieldsConfig || {};
     setRequireUndertaking(!!config.requireUndertaking);
@@ -595,8 +601,30 @@ export function useAdminSystemSettings({
       setNotificationSettings((prev: any) => ({ ...prev, ...settingsData.notificationSettings }));
     }
 
-    if (Array.isArray(settingsData.locations) && settingsData.locations.length > 0) {
-      setHostelLocations((prev: any[]) => (Array.isArray(prev) && prev.length > 0) ? prev : settingsData.locations);
+    if (Array.isArray(settingsData.locations)) {
+      const liveHostels = Array.isArray(hostels) ? hostels : [];
+      const enrichedLocations = settingsData.locations.map((loc: any) => {
+        const locName = (loc?.name || "").toLowerCase().trim();
+        const matchedHostel = liveHostels.find((h: any) => {
+          const hName = (h?.name || "").toLowerCase().trim();
+          return hName && (hName === locName || locName.includes(hName) || hName.includes(locName));
+        });
+        return {
+          ...loc,
+          attendanceMode: matchedHostel?.attendanceMode || loc?.attendanceMode || "strict",
+        };
+      });
+      if (isFreshFromServer || enrichedLocations.length > 0) {
+        setHostelLocations((prev: any[]) =>
+          isFreshFromServer || !Array.isArray(prev) || prev.length === 0 ? enrichedLocations : prev
+        );
+        if (isFreshFromServer && typeof window !== "undefined") {
+          try {
+            const targetSlug = getActiveTenantSlug();
+            localStorage.setItem(`cached_admin_locations_${targetSlug}`, JSON.stringify(enrichedLocations));
+          } catch (_) {}
+        }
+      }
     }
   };
 
@@ -605,21 +633,38 @@ export function useAdminSystemSettings({
       const targetSlug = getActiveTenantSlug();
       const userTypeHeader = (typeof window !== "undefined" ? localStorage.getItem("userType") : null) || "superadmin";
 
-      // ⚡ FAST HYDRATION BEFORE NETWORK: Read cached settings at 0ms without blocking behind fetchTenantConfig()
+      // ⚡ FAST HYDRATION BEFORE NETWORK: Read cached settings & tenant branding at 0ms
       const cacheKey = `cached_admin_sys_settings_${targetSlug}`;
+      const tenantCacheKey = `cached_admin_tenant_${targetSlug}`;
+      let hasCachedTenant = false;
       if (typeof window !== "undefined") {
         try {
           const cached = localStorage.getItem(cacheKey);
           if (cached) {
             const { data } = JSON.parse(cached);
             if (data?.success) {
-              applySettings(data);
+              applySettings(data, false);
+            }
+          }
+        } catch (_) {}
+        try {
+          const cachedTenant = localStorage.getItem(tenantCacheKey);
+          if (cachedTenant) {
+            const parsedTenant = JSON.parse(cachedTenant);
+            if (parsedTenant && typeof parsedTenant === "object" && parsedTenant.slug) {
+              setTenantFormData((prev: any) => (prev?.slug ? prev : parsedTenant));
+              hasCachedTenant = true;
             }
           }
         } catch (_) {}
       }
 
-      // ⚡ PARALLEL LIVE FETCH: Fetch tenant branding and fresh settings together (eliminates sequential waterfall)
+      // ⚡ PARALLEL LIVE FETCH: Only fetch /api/admin/tenant on mount if uncached or in boss proxy mode;
+      // always refresh it when System Settings modal opens (includeHostels === true).
+      const isBossProxy =
+        typeof window !== "undefined" && sessionStorage.getItem("bossProxySession") === "true";
+      const shouldFetchTenant = includeHostels || !hasCachedTenant || isBossProxy;
+
       const requests: Promise<any>[] = [
         fetch(`/api/admin/settings?tenant=${targetSlug}`, {
           cache: "no-cache",
@@ -628,7 +673,7 @@ export function useAdminSystemSettings({
           if (settingsRes.ok) {
             const freshData = await settingsRes.json();
             if (freshData?.success) {
-              applySettings(freshData);
+              applySettings(freshData, true);
               if (typeof window !== "undefined") {
                 try {
                   localStorage.setItem(cacheKey, JSON.stringify({ data: freshData, ts: Date.now() }));
@@ -639,8 +684,11 @@ export function useAdminSystemSettings({
         }).catch((fErr) => {
           console.warn("Silent fallback: Error refreshing admin settings:", fErr);
         }),
-        fetchTenantConfig(),
       ];
+
+      if (shouldFetchTenant) {
+        requests.push(fetchTenantConfig());
+      }
 
       if (includeHostels) {
         requests.push(

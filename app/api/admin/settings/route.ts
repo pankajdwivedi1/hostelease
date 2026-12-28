@@ -179,9 +179,22 @@ export async function POST(request: NextRequest) {
         if (universityBankDetails) {
             const existingSettings = await db.settings.get();
             const existingBankDetails = existingSettings?.universityBankDetails || {};
+            const bankCopy = { ...universityBankDetails };
+            if (typeof bankCopy.qrImage === "string" && bankCopy.qrImage.startsWith("data:image/")) {
+                const { uploadDataUrlToR2IfNeeded } = await import("@/lib/r2Storage");
+                const tenantForQr = await getTenantFromRequest().catch(() => null);
+                const slugClean = String(tenantForQr?.slug || "default").toLowerCase().replace(/[^a-z0-9-]/g, "");
+                bankCopy.qrImage = await uploadDataUrlToR2IfNeeded(bankCopy.qrImage, `tenants/${slugClean}/payment/qr`);
+            }
+            if (typeof bankCopy.customQrCodeUrl === "string" && bankCopy.customQrCodeUrl.startsWith("data:image/")) {
+                const { uploadDataUrlToR2IfNeeded } = await import("@/lib/r2Storage");
+                const tenantForQr = await getTenantFromRequest().catch(() => null);
+                const slugClean = String(tenantForQr?.slug || "default").toLowerCase().replace(/[^a-z0-9-]/g, "");
+                bankCopy.customQrCodeUrl = await uploadDataUrlToR2IfNeeded(bankCopy.customQrCodeUrl, `tenants/${slugClean}/payment/qr`);
+            }
             updateData.universityBankDetails = {
                 ...existingBankDetails,
-                ...universityBankDetails
+                ...bankCopy
             };
         }
         if (hostelFeeAmount !== undefined) updateData.hostelFeeAmount = hostelFeeAmount;
