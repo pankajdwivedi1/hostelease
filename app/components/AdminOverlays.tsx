@@ -224,6 +224,7 @@ export default function AdminOverlays(props: any) {
     enforceUniquePhone,
     enforceUniqueEmail,
     enforceUniqueFace,
+    aadhaarVerificationMode,
     qrScanCooldownMinutes,
     allowEmergencyExitWithoutCooldown,
     enableGateCameraScan,
@@ -729,6 +730,7 @@ export default function AdminOverlays(props: any) {
           enforceUniqueEmail={enforceUniqueEmail}
           enforceUniquePhone={enforceUniquePhone}
           enforceUniqueFace={enforceUniqueFace}
+          aadhaarVerificationMode={aadhaarVerificationMode}
           enforceUniqueErpId={enforceUniqueErpId}
           prioritizeAssignedHostel={prioritizeAssignedHostel}
           allowEmergencyExitWithoutCooldown={allowEmergencyExitWithoutCooldown}

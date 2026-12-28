@@ -11,6 +11,10 @@ import * as faceMatching from "@/lib/faceMatching";
 import { formatDateDDMMYYYY } from "@/lib/dateFormat";
 import { saveBiometricDescriptor } from "@/lib/biometricVault";
 import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
+import AadhaarQrVerifyCard, {
+  type AadhaarVerificationMode,
+  type VerifiedAadhaarStudentData,
+} from "@/app/components/AadhaarQrVerifyCard";
 
 const resolveClientTenantSlug = (): string => {
   if (typeof window === "undefined") return "";
@@ -137,6 +141,11 @@ export default function OnboardingPage() {
   const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
   const [tenantSlug, setTenantSlug] = useState<string>("");
   const [tenantDisplayName, setTenantDisplayName] = useState<string>("");
+  const [aadhaarMode, setAadhaarMode] = useState<AadhaarVerificationMode>("off");
+  const [aadhaarVerifiedStudent, setAadhaarVerifiedStudent] = useState<VerifiedAadhaarStudentData | null>(null);
+  const [aadhaarToken, setAadhaarToken] = useState<string>("");
+  const [aadhaarManualReviewRequested, setAadhaarManualReviewRequested] = useState(false);
+  const [aadhaarManualReviewReason, setAadhaarManualReviewReason] = useState("");
 
 
 
@@ -163,9 +172,13 @@ export default function OnboardingPage() {
     }
   }, []);
 
-  // ⚡ Pre-fill email in formData for new user onboarding
+  // ⚡ Pre-fill email in formData for new user onboarding (live Firebase email always wins over cache)
   useEffect(() => {
-    const savedEmail = user?.email || (typeof window !== 'undefined' ? (localStorage.getItem('userEmail') || localStorage.getItem('studentEmail') || '') : '');
+    const isVerifiedFirebaseUser = user?.source === 'firebase' && Boolean(user?.email);
+    const savedEmail = (
+      user?.email ||
+      (typeof window !== 'undefined' ? (localStorage.getItem('userEmail') || localStorage.getItem('studentEmail') || '') : '')
+    ).toLowerCase().trim();
     if (savedEmail) {
       setFormData(prev => {
         const updated = { ...prev };
@@ -174,15 +187,24 @@ export default function OnboardingPage() {
           const lowerId = f.id.toLowerCase();
           const lowerLbl = (f.label || '').toLowerCase();
           if (f.type === 'email' || lowerId.includes('email') || lowerLbl.includes('email')) {
-            if (!updated[f.id]) {
+            if (!updated[f.id] || (isVerifiedFirebaseUser && String(updated[f.id]).toLowerCase().trim() !== savedEmail)) {
               updated[f.id] = savedEmail;
               changed = true;
             }
           }
         });
-        if (!updated.email) { updated.email = savedEmail; changed = true; }
-        if (!updated.emailAddress) { updated.emailAddress = savedEmail; changed = true; }
-        if (!updated.studentEmail) { updated.studentEmail = savedEmail; changed = true; }
+        if (!updated.email || (isVerifiedFirebaseUser && String(updated.email).toLowerCase().trim() !== savedEmail)) {
+          updated.email = savedEmail;
+          changed = true;
+        }
+        if (!updated.emailAddress || (isVerifiedFirebaseUser && String(updated.emailAddress).toLowerCase().trim() !== savedEmail)) {
+          updated.emailAddress = savedEmail;
+          changed = true;
+        }
+        if (!updated.studentEmail || (isVerifiedFirebaseUser && String(updated.studentEmail).toLowerCase().trim() !== savedEmail)) {
+          updated.studentEmail = savedEmail;
+          changed = true;
+        }
         return changed ? updated : prev;
       });
     }
@@ -271,6 +293,12 @@ export default function OnboardingPage() {
 
         if (data.success) {
           setFormConfig(data.registrationFieldsConfig || {});
+          const rawMode = String(
+            data.aadhaarVerificationMode ||
+            data.registrationFieldsConfig?.aadhaarVerificationMode ||
+            "off"
+          ).toLowerCase();
+          setAadhaarMode(rawMode === "optional" || rawMode === "required" ? rawMode : "off");
         }
 
         const resolvedConfig =
@@ -317,9 +345,29 @@ export default function OnboardingPage() {
       let userResolved = false;
 
       const unsubscribe = onAuthStateChanged(firebaseAuth, async (currentUser) => {
-        const activeEmail = (currentUser?.email || storedUserEmail || "").toLowerCase().trim();
+        const liveEmail = (currentUser?.email || "").toLowerCase().trim();
+        const activeEmail = liveEmail || storedUserEmail || "";
         if (currentUser || activeEmail) {
           userResolved = true;
+
+          // ⚡ Account switch check: if Firebase signed in with a DIFFERENT email than cached localStorage,
+          // purge the previous student's cache immediately while keeping same-email sessions instant.
+          if (typeof window !== 'undefined' && liveEmail) {
+            const cachedEmail = (localStorage.getItem("userEmail") || localStorage.getItem("studentEmail") || "").toLowerCase().trim();
+            if (cachedEmail && cachedEmail !== liveEmail) {
+              [
+                "cachedStudentData",
+                "cachedStudentPermissions",
+                "cachedParentStudentData",
+                "studentStatus",
+                "studentName",
+                "firebaseUID",
+              ].forEach((k) => {
+                try { localStorage.removeItem(k); } catch {}
+              });
+              try { sessionStorage.removeItem("cached_student_network_v1"); } catch {}
+            }
+          }
 
           const uid = currentUser?.uid || activeEmail;
           setUser({ uid, email: activeEmail, source: currentUser ? 'firebase' : 'cached' });
@@ -328,14 +376,18 @@ export default function OnboardingPage() {
               localStorage.setItem("userEmail", activeEmail);
               localStorage.setItem("studentEmail", activeEmail);
               localStorage.setItem("userType", "student");
+              if (currentUser?.uid) {
+                localStorage.setItem("firebaseUID", currentUser.uid);
+              }
             }
+            // Live Firebase email ALWAYS overwrites any pre-filled stale cached email
             setFormData(prev => ({
               ...prev,
-              email: prev.email || activeEmail,
-              studentEmail: prev.studentEmail || activeEmail,
-              emailAddress: prev.emailAddress || activeEmail,
-              email_address: prev.email_address || activeEmail,
-              emailId: prev.emailId || activeEmail
+              email: liveEmail ? liveEmail : (prev.email || activeEmail),
+              studentEmail: liveEmail ? liveEmail : (prev.studentEmail || activeEmail),
+              emailAddress: liveEmail ? liveEmail : (prev.emailAddress || activeEmail),
+              email_address: liveEmail ? liveEmail : (prev.email_address || activeEmail),
+              emailId: liveEmail ? liveEmail : (prev.emailId || activeEmail)
             }));
           }
           try {
@@ -462,6 +514,27 @@ export default function OnboardingPage() {
               setFormData(initialForm);
               if (s.isProfileLocked !== undefined) setIsProfileLocked(s.isProfileLocked === true);
               if (s.profilePicture) setCapturedImage(s.profilePicture);
+              if (dyn?.aadhaarVerified === true) {
+                setAadhaarVerifiedStudent({
+                  name: nameVal,
+                  dob: dobVal,
+                  dobRaw: dobVal,
+                  gender: genderVal,
+                  fatherName: fatherNameVal,
+                  careOf: dyn.aadhaarCareOf || fatherNameVal,
+                  permanentAddress: permanentAddressVal,
+                  homeState: homeStateVal,
+                  pincode: dyn.aadhaarPincode || "",
+                  district: dyn.aadhaarDistrict || "",
+                  aadhaarLast4: dyn.aadhaarLast4 || "",
+                  mobileLast4: dyn.aadhaarMobileLast4 || "",
+                  qrVersion: dyn.aadhaarQrVersion || "",
+                  aadhaarPhotoUrl: dyn.aadhaarPhotoUrl || "",
+                });
+              } else if (dyn?.aadhaarManualReviewRequested === true) {
+                setAadhaarManualReviewRequested(true);
+                setAadhaarManualReviewReason(String(dyn.aadhaarManualReviewReason || ""));
+              }
             }
           } catch (error) {
             console.error("Error fetching Firebase student data:", error);
@@ -543,6 +616,10 @@ export default function OnboardingPage() {
 
     if (formConfig.requireUndertaking && !agreeUndertaking) {
       newErrors["undertaking"] = "You must accept the undertaking to proceed";
+    }
+
+    if (aadhaarMode === "required" && !aadhaarVerifiedStudent && !aadhaarManualReviewRequested) {
+      newErrors["aadhaar"] = "Please verify your Aadhaar Secure QR code (or request warden manual check) before submitting";
     }
 
     setErrors(newErrors);
@@ -770,6 +847,13 @@ export default function OnboardingPage() {
           deviceId: currentDeviceId,
           faceDescriptor: faceDescriptor ? Array.from(faceDescriptor) : undefined,
           ...(faceFivePoints ? { faceFivePoints, faceFivePointsDims } : {}),
+          ...(aadhaarToken ? { aadhaarToken } : {}),
+          ...(aadhaarManualReviewRequested
+            ? {
+                aadhaarManualReviewRequested: true,
+                aadhaarManualReviewReason: aadhaarManualReviewReason || "Old Aadhaar card or unreadable QR",
+              }
+            : {}),
           dynamicFields: Object.keys(formData).reduce((acc: any, key) => {
             const coreKeys = [
               'firebaseUID', 'supabase_id', 'name', 'email', 'phoneNumber',
@@ -1357,7 +1441,90 @@ export default function OnboardingPage() {
     }
   };
 
+  const isFieldAadhaarLocked = (fieldId: string): boolean => {
+    if (!aadhaarVerifiedStudent) return false;
+    const lower = String(fieldId || "").toLowerCase();
+    if (["name", "fullname", "studentname"].includes(lower) && aadhaarVerifiedStudent.name) return true;
+    if (["fathername", "fathersname", "father_name"].includes(lower) && aadhaarVerifiedStudent.fatherName) return true;
+    if (["dob", "dateofbirth", "birthdate"].includes(lower) && aadhaarVerifiedStudent.dob) return true;
+    if (["gender", "sex"].includes(lower) && aadhaarVerifiedStudent.gender) return true;
+    if (["permanentaddress", "address", "homepincode", "permanent_address"].includes(lower) && aadhaarVerifiedStudent.permanentAddress) return true;
+    if (["homestate", "state", "home_state"].includes(lower) && aadhaarVerifiedStudent.homeState) return true;
+    return false;
+  };
+
+  const handleAadhaarVerified = ({
+    student,
+    aadhaarToken: signedToken,
+  }: {
+    student: VerifiedAadhaarStudentData;
+    aadhaarToken: string;
+    verifiedAt: string;
+  }) => {
+    setAadhaarVerifiedStudent(student);
+    setAadhaarToken(signedToken);
+    setAadhaarManualReviewRequested(false);
+    setAadhaarManualReviewReason("");
+
+    setFormData((prev) => {
+      const next: Record<string, string> = { ...prev };
+      if (student.name) {
+        next.name = student.name;
+        next.fullName = student.name;
+        next.studentName = student.name;
+      }
+      if (student.fatherName) {
+        next.fatherName = student.fatherName;
+        next.fathersName = student.fatherName;
+        next.father_name = student.fatherName;
+      }
+      if (student.dob) {
+        next.dob = student.dob;
+        next.dateOfBirth = student.dob;
+      }
+      if (student.gender) {
+        next.gender = student.gender;
+      }
+      if (student.permanentAddress) {
+        next.permanentAddress = student.permanentAddress;
+        next.address = student.permanentAddress;
+        next.homePinCode = student.permanentAddress;
+      }
+      if (student.homeState) {
+        next.homeState = student.homeState;
+        next.state = student.homeState;
+      }
+      return next;
+    });
+
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.aadhaar;
+      delete copy.name;
+      delete copy.fatherName;
+      delete copy.dob;
+      delete copy.gender;
+      delete copy.permanentAddress;
+      delete copy.address;
+      delete copy.homeState;
+      return copy;
+    });
+    setStepErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.aadhaar;
+      delete copy.name;
+      delete copy.fatherName;
+      delete copy.dob;
+      delete copy.gender;
+      delete copy.permanentAddress;
+      delete copy.address;
+      delete copy.homeState;
+      return copy;
+    });
+  };
+
   const handleChange = (field: string, value: string) => {
+    if (isFieldAadhaarLocked(field)) return;
     let formattedValue = value;
     const lowerId = String(field || "").toLowerCase();
     
@@ -1572,10 +1739,17 @@ export default function OnboardingPage() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               };
 
-              const renderField = (field: any) => (
+              const renderField = (field: any) => {
+                const aadhaarLocked = isFieldAadhaarLocked(field.id);
+                return (
                 <div key={field.id} className={field.type === 'image' || field.type === 'textarea' ? 'col-span-2' : ''}>
-                  <label htmlFor={field.id} className={`block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1 px-1 ${isCameraOpen ? "hidden md:block" : ""}`}>
-                    {field.label} {field.required && <span className="text-red-500">*</span>}
+                  <label htmlFor={field.id} className={`flex items-center justify-between gap-1 text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1 px-1 ${isCameraOpen ? "hidden md:flex" : ""}`}>
+                    <span>{field.label} {field.required && <span className="text-red-500">*</span>}</span>
+                    {aadhaarLocked && (
+                      <span className="text-[8px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full tracking-wider shrink-0">
+                        🔒 Aadhaar
+                      </span>
+                    )}
                   </label>
 
                   {field.type === "image" ? (
@@ -1705,8 +1879,8 @@ export default function OnboardingPage() {
                       id={field.id}
                       value={(formData as any)[field.id] || ""}
                       onChange={(e) => handleChange(field.id, e.target.value)}
-                      disabled={isProfileLocked || (field.id === "hostelName" && hostelsLoading)}
-                      className={`w-full h-11 px-4 rounded-xl border-2 transition-all font-bold text-xs uppercase ${errors[field.id] ? "border-red-500 bg-red-50" : "border-gray-100 bg-gray-50/50 focus:border-blue-500 focus:bg-white"} outline-none`}
+                      disabled={isProfileLocked || aadhaarLocked || (field.id === "hostelName" && hostelsLoading)}
+                      className={`w-full h-11 px-4 rounded-xl border-2 transition-all font-bold text-xs uppercase ${aadhaarLocked ? "border-emerald-200 bg-emerald-50/60 text-emerald-950 cursor-not-allowed" : errors[field.id] ? "border-red-500 bg-red-50" : "border-gray-100 bg-gray-50/50 focus:border-blue-500 focus:bg-white"} outline-none`}
                     >
                       <option value="">SELECT {field.label.toUpperCase()}</option>
                       {field.id === "hostelName" ? (
@@ -1731,8 +1905,8 @@ export default function OnboardingPage() {
                         value={(formData as any)[field.id] || ""}
                         onChange={(e) => handleChange(field.id, e.target.value)}
                         placeholder={field.label.toLowerCase().includes("address") ? "🏡 VILLAGE FORMAT: Devendra Singh, Village Rampur, Post Office Kolar, Near Government Primary School, Tehsil Huzur, Bhopal, Madhya Pradesh, PIN: 462042\n\n🏙️ CITY FORMAT: Rahul Sharma, Flat 402, Alpine Apartments, 12th Main Road, Indiranagar, Bengaluru, Karnataka, PIN: 560038" : `Enter ${field.label.toLowerCase()}`}
-                        disabled={isProfileLocked}
-                        className={`w-full p-3.5 rounded-xl border-2 transition-all font-medium text-[11px] placeholder:text-[9px] placeholder:font-bold placeholder:leading-normal min-h-[125px] ${errors[field.id] ? "border-red-500 bg-red-50" : "border-gray-100 bg-gray-50/50 focus:border-blue-500 focus:bg-white"} outline-none`}
+                        disabled={isProfileLocked || aadhaarLocked}
+                        className={`w-full p-3.5 rounded-xl border-2 transition-all font-medium text-[11px] placeholder:text-[9px] placeholder:font-bold placeholder:leading-normal min-h-[125px] ${aadhaarLocked ? "border-emerald-200 bg-emerald-50/60 text-emerald-950 cursor-not-allowed" : errors[field.id] ? "border-red-500 bg-red-50" : "border-gray-100 bg-gray-50/50 focus:border-blue-500 focus:bg-white"} outline-none`}
                       />
                       {field.label.toLowerCase().includes("address") && (() => {
                         const addressVal = (formData as any)[field.id] || "";
@@ -1769,13 +1943,15 @@ export default function OnboardingPage() {
                         }
                       }}
                       placeholder={`Enter ${field.label.toLowerCase()}`}
-                      disabled={isProfileLocked}
+                      disabled={isProfileLocked || aadhaarLocked}
                       className={`w-full h-11 px-4 rounded-xl border-2 transition-all font-bold text-xs uppercase ${
-                        duplicateWarnings[field.id] 
-                          ? "border-red-500 bg-red-50 focus:border-red-600 focus:bg-red-50/10 text-red-900" 
-                          : errors[field.id]
-                            ? "border-red-500 bg-red-50 font-medium"
-                            : "border-gray-100 bg-gray-50/50 focus:border-blue-500 focus:bg-white"
+                        aadhaarLocked
+                          ? "border-emerald-200 bg-emerald-50/60 text-emerald-950 cursor-not-allowed"
+                          : duplicateWarnings[field.id]
+                            ? "border-red-500 bg-red-50 focus:border-red-600 focus:bg-red-50/10 text-red-900"
+                            : errors[field.id]
+                              ? "border-red-500 bg-red-50 font-medium"
+                              : "border-gray-100 bg-gray-50/50 focus:border-blue-500 focus:bg-white"
                       } outline-none`}
                     />
                   )}
@@ -1785,7 +1961,8 @@ export default function OnboardingPage() {
                     </p>
                   )}
                 </div>
-              );
+                );
+              };
 
               return (
                 <div className={isCameraOpen ? "h-full space-y-5 md:block md:h-auto md:space-y-5" : "space-y-5"}>
@@ -1817,6 +1994,40 @@ export default function OnboardingPage() {
                           {visibleFields.filter((f: any) => (f.section || 'General') === currentSection).length} fields
                         </p>
                       </div>
+                    </div>
+                  )}
+
+                  {/* ── AADHAAR SECURE QR VERIFICATION (Shown when admin enables optional/required) ── */}
+                  {aadhaarMode !== "off" && !isCameraOpen && (currentStep === 0 || (isLastStep && !aadhaarVerifiedStudent)) && (
+                    <div className="space-y-1.5">
+                      <AadhaarQrVerifyCard
+                        mode={aadhaarMode}
+                        tenantSlug={tenantSlug || resolveClientTenantSlug()}
+                        email={formData.email || user?.email || ""}
+                        disabled={isProfileLocked || loading || isSavingDB}
+                        verifiedStudent={aadhaarVerifiedStudent}
+                        manualReviewRequested={aadhaarManualReviewRequested}
+                        manualReviewReason={aadhaarManualReviewReason}
+                        onVerified={handleAadhaarVerified}
+                        onRequestManualReview={(reason) => {
+                          setAadhaarManualReviewRequested(true);
+                          setAadhaarManualReviewReason(reason);
+                          setErrors((prev) => {
+                            const copy = { ...prev };
+                            delete copy.aadhaar;
+                            return copy;
+                          });
+                        }}
+                        onCancelManualReview={() => {
+                          setAadhaarManualReviewRequested(false);
+                          setAadhaarManualReviewReason("");
+                        }}
+                      />
+                      {errors.aadhaar && (
+                        <p className="text-[10px] text-red-600 font-black uppercase tracking-widest px-1">
+                          ⚠️ {errors.aadhaar}
+                        </p>
+                      )}
                     </div>
                   )}
 

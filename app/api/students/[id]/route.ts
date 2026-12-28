@@ -5,6 +5,7 @@ import { adminAuth } from "@/lib/firebase-admin";
 import { db } from "@/lib/dbAdapter";
 import { writeAdminAuditLog, writeHostelActivityLog } from "@/lib/auditLog";
 import { canEditStudent, getAuthSession, isPrivilegedSession } from "@/lib/authSession";
+import { AADHAAR_LOCKED_STUDENT_FIELDS, preserveAadhaarDynamicFields } from "@/lib/aadhaarVerify";
 
 export async function DELETE(
   request: NextRequest,
@@ -247,6 +248,23 @@ export async function PATCH(
           return NextResponse.json({ error: "Students may only update editable profile fields" }, { status: 403 });
         }
       }
+
+      // 🛡️ AADHAAR LOCK ENFORCEMENT: Students cannot overwrite Aadhaar-verified identity fields
+      // or spoof server-controlled dynamicFields.aadhaar* keys.
+      const existingDyn = (student.dynamicFields && typeof student.dynamicFields === "object") ? student.dynamicFields : {};
+      if (body.dynamicFields && typeof body.dynamicFields === "object") {
+        body.dynamicFields = preserveAadhaarDynamicFields(body.dynamicFields, existingDyn);
+      }
+      if ((existingDyn as any).aadhaarVerified === true) {
+        for (const lockedKey of AADHAAR_LOCKED_STUDENT_FIELDS) {
+          if (lockedKey in body) {
+            delete body[lockedKey];
+          }
+        }
+        if (body.dynamicFields && typeof body.dynamicFields === "object" && (existingDyn as any).gender) {
+          body.dynamicFields.gender = (existingDyn as any).gender;
+        }
+      }
     }
     if (session?.role === "warden" && ["hostelName", "hostel_name", "deviceId", "device_id", "webAuthnCredentials", "web_authn_credentials", "faceDescriptor", "face_descriptor", "studentStatus", "student_status"].some((key) => key in body)) {
       return NextResponse.json({ error: "Wardens cannot change hostel assignment, device, biometric credentials, or attendance status through this route" }, { status: 403 });
@@ -341,7 +359,9 @@ export async function PATCH(
           delete body[key];
         });
         
-        body.dynamicFields = mergedDynamicFields;
+        body.dynamicFields = session?.role === "student"
+          ? preserveAadhaarDynamicFields(mergedDynamicFields, currentDynamicFields)
+          : mergedDynamicFields;
       } catch (err: any) {
         console.error("❌ Failed to process dynamic fields update:", err);
       }

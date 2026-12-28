@@ -248,6 +248,22 @@ function LoginForm() {
       }
       fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
       document.cookie = "userType=; path=/; max-age=0; SameSite=Lax";
+      // Clear only previous account session keys (preserve tenant branding & non-user app caches)
+      [
+        "userType",
+        "firebaseUID",
+        "userEmail",
+        "studentEmail",
+        "studentStatus",
+        "studentName",
+        "getpass_uid",
+        "cachedStudentData",
+        "cachedStudentPermissions",
+        "cachedParentStudentData",
+      ].forEach((k) => {
+        try { localStorage.removeItem(k); } catch {}
+      });
+      try { sessionStorage.removeItem("cached_student_network_v1"); } catch {}
 
       setShowLogoutToast(true);
 
@@ -708,6 +724,23 @@ function LoginForm() {
 
     const cleanEmail = user.email.toLowerCase().trim();
 
+    // ⚡ Account-switch check: if logging in with a DIFFERENT email than previously cached on this device,
+    // clear only the previous student's cache (same email keeps instant cached dashboard loading).
+    const prevCachedEmail = (localStorage.getItem("userEmail") || localStorage.getItem("studentEmail") || "").toLowerCase().trim();
+    if (prevCachedEmail && prevCachedEmail !== cleanEmail) {
+      [
+        "cachedStudentData",
+        "cachedStudentPermissions",
+        "cachedParentStudentData",
+        "studentStatus",
+        "studentName",
+        "firebaseUID",
+      ].forEach((k) => {
+        try { localStorage.removeItem(k); } catch {}
+      });
+      try { sessionStorage.removeItem("cached_student_network_v1"); } catch {}
+    }
+
     // Mark as student in localStorage & cookie & preserve email for onboarding pre-fill
 
     localStorage.setItem("userType", "student");
@@ -719,6 +752,9 @@ function LoginForm() {
       localStorage.setItem("userEmail", cleanEmail);
 
       localStorage.setItem("studentEmail", cleanEmail);
+    }
+    if (user.uid) {
+      localStorage.setItem("firebaseUID", user.uid);
     }
 
     setLoadingText("Verifying Account...");
@@ -787,13 +823,34 @@ function LoginForm() {
     }
 
     if (studentDataObj) {
-      // Existing student found — cache and open dashboard directly
-
+      // Existing student found — ONLY merge with cache if it belongs to the SAME student;
+      // otherwise replace cleanly so old account fields never leak into a new email login.
       const cached = localStorage.getItem("cachedStudentData");
+      let existing: any = null;
+      try {
+        existing = cached ? JSON.parse(cached) : null;
+      } catch {
+        existing = null;
+      }
+      const existingEmail = String(existing?.email || "").toLowerCase().trim();
+      const incomingEmail = String(studentDataObj?.email || cleanEmail || "").toLowerCase().trim();
+      const existingId = String(existing?._id || existing?.id || "").trim();
+      const incomingId = String(studentDataObj?._id || studentDataObj?.id || "").trim();
+      const existingReg = String(existing?.registrationId || "").toUpperCase().trim();
+      const incomingReg = String(studentDataObj?.registrationId || "").toUpperCase().trim();
+      const isSameStudent = Boolean(
+        existing &&
+        ((existingId && incomingId && existingId === incomingId) ||
+          (existingReg && incomingReg && existingReg === incomingReg) ||
+          (existingEmail && incomingEmail && existingEmail === incomingEmail))
+      );
 
-      const existing = cached ? JSON.parse(cached) : {};
-
-      const merged = { ...existing, ...studentDataObj };
+      const merged = isSameStudent ? { ...existing, ...studentDataObj } : studentDataObj;
+      if (!isSameStudent) {
+        try { localStorage.removeItem("cachedStudentPermissions"); } catch {}
+        try { localStorage.removeItem("cachedParentStudentData"); } catch {}
+        try { sessionStorage.removeItem("cached_student_network_v1"); } catch {}
+      }
 
       localStorage.setItem("userType", "student");
 
@@ -809,7 +866,12 @@ function LoginForm() {
 
       setLoadingText("Opening your dashboard...");
 
-      router.replace(tenantSlugRes ? `/?tenant=${encodeURIComponent(tenantSlugRes)}` : `/${getTenantQuery()}`);
+      const targetUrl = tenantSlugRes ? `/?tenant=${encodeURIComponent(tenantSlugRes)}` : `/${getTenantQuery()}`;
+      if (typeof window !== "undefined") {
+        window.location.replace(targetUrl);
+      } else {
+        router.replace(targetUrl);
+      }
 
       return;
     } else {
@@ -828,8 +890,16 @@ function LoginForm() {
 
         localStorage.setItem("studentEmail", cleanEmail);
       }
+      if (user.uid) {
+        localStorage.setItem("firebaseUID", user.uid);
+      }
 
-      router.replace(`/onboarding${getTenantQuery()}`);
+      const onboardingUrl = `/onboarding${getTenantQuery()}`;
+      if (typeof window !== "undefined") {
+        window.location.replace(onboardingUrl);
+      } else {
+        router.replace(onboardingUrl);
+      }
 
       return;
     }

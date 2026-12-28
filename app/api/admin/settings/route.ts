@@ -6,6 +6,7 @@ import { broadcastGateSettingsUpdate } from "@/lib/eventEmitter";
 import { invalidateTenantWhitelistCache } from "@/lib/wifiWhitelistCache";
 import { getTenantFromRequest } from "@/lib/tenant";
 import { buildDefaultFormBuilderConfig } from "@/lib/formTemplates";
+import { normalizeAadhaarMode } from "@/lib/aadhaarVerify";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,7 @@ export async function GET(request: NextRequest) {
             startTime: settings?.attendanceStartTime || "21:00",
             endTime: settings?.attendanceEndTime || "22:00",
             registrationFieldsConfig: settings?.registrationFieldsConfig || {},
+            aadhaarVerificationMode: normalizeAadhaarMode((settings?.registrationFieldsConfig as any)?.aadhaarVerificationMode),
             formBuilderConfig: effectiveFormBuilderConfig,
             formBuilderVersions: settings?.formBuilderVersions || [],
             universityBankDetails: settings?.universityBankDetails || {},
@@ -159,7 +161,16 @@ export async function POST(request: NextRequest) {
         if (locations) updateData.hostelLocations = locations;
         if (startTime) updateData.attendanceStartTime = startTime;
         if (endTime) updateData.attendanceEndTime = endTime;
-        if (registrationFieldsConfig) updateData.registrationFieldsConfig = registrationFieldsConfig;
+        if (registrationFieldsConfig) {
+            const existingForReg = await db.settings.get();
+            const existingReg = (existingForReg?.registrationFieldsConfig && typeof existingForReg.registrationFieldsConfig === "object")
+                ? existingForReg.registrationFieldsConfig
+                : {};
+            updateData.registrationFieldsConfig = {
+                ...existingReg,
+                ...registrationFieldsConfig,
+            };
+        }
         
         if (formBuilderConfig) {
             updateData.formBuilderConfig = formBuilderConfig;
@@ -215,6 +226,22 @@ export async function POST(request: NextRequest) {
         if (body.enforceUniquePhone !== undefined) updateData.enforceUniquePhone = body.enforceUniquePhone;
         if (body.enforceUniqueEmail !== undefined) updateData.enforceUniqueEmail = body.enforceUniqueEmail;
         if (body.enforceUniqueFace !== undefined) updateData.enforceUniqueFace = body.enforceUniqueFace;
+
+        // Aadhaar Secure QR onboarding mode (off | optional | required), stored in registrationFieldsConfig JSON
+        if (body.aadhaarVerificationMode !== undefined) {
+            const currentSettings = await db.settings.get();
+            const existingRegCfg = (currentSettings?.registrationFieldsConfig && typeof currentSettings.registrationFieldsConfig === "object")
+                ? currentSettings.registrationFieldsConfig
+                : {};
+            const baseRegCfg = (updateData.registrationFieldsConfig && typeof updateData.registrationFieldsConfig === "object")
+                ? updateData.registrationFieldsConfig
+                : existingRegCfg;
+            updateData.registrationFieldsConfig = {
+                ...existingRegCfg,
+                ...baseRegCfg,
+                aadhaarVerificationMode: normalizeAadhaarMode(body.aadhaarVerificationMode),
+            };
+        }
 
         // Manual registration delegation rules
         const tenantId = await db.getTenantIdOrThrow();

@@ -9,6 +9,12 @@ import { writeHostelActivityLog } from "@/lib/auditLog";
 import { Prisma } from "@prisma/client";
 import { getAuthSession, isPrivilegedSession, unauthorizedJson } from "@/lib/authSession";
 import { classifyOutingBadge, isShortLeaveType } from "@/lib/leaveRules";
+import {
+  buildVerifiedDynamicFieldsMeta,
+  normalizeAadhaarMode,
+  preserveAadhaarDynamicFields,
+  verifyAadhaarVerificationToken,
+} from "@/lib/aadhaarVerify";
 
 export async function POST(request: NextRequest) {
   try {
@@ -53,15 +59,21 @@ export async function POST(request: NextRequest) {
     // Load admin settings for uniqueness configuration and prefix mapping
     const adminSettings = await db.settings.get();
 
-    // Find existing student by firebaseUID, or supabase_id, or email, or phoneNumber fallback
-    let existingStudent = await db.students.findOne({ firebaseUID });
-    if (!existingStudent && supabase_id) {
-      existingStudent = await db.students.findOne({ supabaseId: supabase_id });
+    // Find existing student strictly by Registration ID / Email first (Rule #3: never match another email by colliding Firebase UID)
+    let existingStudent: any = null;
+    if (body.registrationId) {
+      existingStudent = await db.students.findOne({ registrationId: String(body.registrationId).trim() });
     }
     if (!existingStudent && email) {
       existingStudent = await db.students.findOne({ email: email.toLowerCase().trim() });
     }
-    if (!existingStudent && phoneNumber) {
+    if (!existingStudent && !email && firebaseUID) {
+      existingStudent = await db.students.findOne({ firebaseUID });
+    }
+    if (!existingStudent && !email && supabase_id) {
+      existingStudent = await db.students.findOne({ supabaseId: supabase_id });
+    }
+    if (!existingStudent && !email && phoneNumber) {
       existingStudent = await db.students.findOne({ phoneNumber: phoneNumber.trim() });
     }
 
@@ -312,12 +324,82 @@ export async function POST(request: NextRequest) {
       ...(faceDescriptor && { faceDescriptor }),
       ...(supabase_id && { supabaseId: supabase_id }),
       authProvider: supabase_id ? 'supabase' : 'firebase',
-      dynamicFields: {
-        ...(existingStudent?.dynamicFields && typeof existingStudent.dynamicFields === 'object' ? existingStudent.dynamicFields : {}),
-        ...(body.dynamicFields && typeof body.dynamicFields === 'object' ? body.dynamicFields : {}),
-        ...(Array.isArray(faceDescriptor) && faceDescriptor.length >= 68 ? { requiresFaceRecapture: false } : {})
-      },
+      dynamicFields: preserveAadhaarDynamicFields(
+        {
+          ...(existingStudent?.dynamicFields && typeof existingStudent.dynamicFields === 'object' ? existingStudent.dynamicFields : {}),
+          ...(body.dynamicFields && typeof body.dynamicFields === 'object' ? body.dynamicFields : {}),
+          ...(Array.isArray(faceDescriptor) && faceDescriptor.length >= 68 ? { requiresFaceRecapture: false } : {})
+        },
+        existingStudent?.dynamicFields
+      ),
     };
+
+    // 🛡️ AADHAAR SECURE QR ENFORCEMENT (server-verified HMAC token; never trust browser-edited fields)
+    const aadhaarMode = normalizeAadhaarMode((adminSettings?.registrationFieldsConfig as any)?.aadhaarVerificationMode);
+    const verifiedAadhaarPayload = body.aadhaarToken
+      ? verifyAadhaarVerificationToken(body.aadhaarToken, tenantId || undefined)
+      : null;
+    const isExistingAadhaarVerified = Boolean((existingStudent?.dynamicFields as any)?.aadhaarVerified);
+    const requestSession = getAuthSession(request);
+    const isStaffBypass = isPrivilegedSession(requestSession) || requestSession?.role === "warden";
+
+    if (body.aadhaarToken && !verifiedAadhaarPayload) {
+      return NextResponse.json(
+        { error: "Aadhaar verification session expired or invalid. Please re-scan your Aadhaar Secure QR code." },
+        { status: 400 }
+      );
+    }
+
+    if (verifiedAadhaarPayload) {
+      const aStudent = verifiedAadhaarPayload.student;
+      if (aStudent.name) updateData.name = validators.sanitizeInput(aStudent.name);
+      if (aStudent.fatherName) updateData.fatherName = validators.sanitizeInput(aStudent.fatherName);
+      if (aStudent.dob) {
+        const parsedDob = validators.formatDateForDB(aStudent.dob);
+        if (parsedDob) updateData.dob = parsedDob;
+      }
+      if (aStudent.permanentAddress) {
+        const cleanAddr = validators.sanitizeInput(aStudent.permanentAddress);
+        updateData.permanentAddress = cleanAddr;
+        updateData.homePinCode = cleanAddr;
+      }
+      if (aStudent.homeState) updateData.homeState = validators.sanitizeInput(aStudent.homeState);
+      updateData.dynamicFields = buildVerifiedDynamicFieldsMeta(
+        updateData.dynamicFields,
+        aStudent,
+        verifiedAadhaarPayload.verifiedAt
+      );
+      if (aStudent.gender) updateData.dynamicFields.gender = aStudent.gender;
+    } else if (isExistingAadhaarVerified && !isStaffBypass) {
+      // Preserve previously Aadhaar-verified fields against overwrite
+      if (existingStudent?.name) updateData.name = existingStudent.name;
+      if (existingStudent?.fatherName) updateData.fatherName = existingStudent.fatherName;
+      if (existingStudent?.dob) updateData.dob = existingStudent.dob;
+      if (existingStudent?.permanentAddress) {
+        updateData.permanentAddress = existingStudent.permanentAddress;
+        updateData.homePinCode = existingStudent.permanentAddress;
+      }
+      if (existingStudent?.homeState) updateData.homeState = existingStudent.homeState;
+      const existingGender = (existingStudent?.dynamicFields as any)?.gender;
+      if (existingGender) updateData.dynamicFields.gender = existingGender;
+    } else if (body.isOnboarding && aadhaarMode === "required" && !isStaffBypass) {
+      if (body.aadhaarManualReviewRequested === true) {
+        updateData.dynamicFields = {
+          ...updateData.dynamicFields,
+          aadhaarVerified: false,
+          aadhaarManualReviewRequested: true,
+          aadhaarManualReviewReason: validators.sanitizeInput(
+            String(body.aadhaarManualReviewReason || "Old Aadhaar card or unreadable QR").slice(0, 200)
+          ),
+          aadhaarManualReviewRequestedAt: new Date().toISOString(),
+        };
+      } else {
+        return NextResponse.json(
+          { error: "Aadhaar Secure QR verification is required to complete onboarding. Please scan/upload your Aadhaar QR code or request warden manual review." },
+          { status: 400 }
+        );
+      }
+    }
 
     if (deviceId) {
       if (!existingStudent || !existingStudent.deviceId || existingStudent.deviceId.trim() === "") {
@@ -453,6 +535,22 @@ export async function PUT(request: NextRequest) {
     if (body.floorNumber !== undefined) updateFields.floorNumber = body.floorNumber;
     if (body.deviceId !== undefined) updateFields.deviceId = body.deviceId;
     if (body.webAuthnCredentials !== undefined) updateFields.webAuthnCredentials = body.webAuthnCredentials;
+
+    // 🛡️ Preserve Aadhaar-verified fields against student edits via PUT
+    const putSession = getAuthSession(request);
+    const isPutStaff = isPrivilegedSession(putSession) || putSession?.role === "warden";
+    if (!isPutStaff) {
+      const existingForPut = await db.students.getById(targetId).catch(() => null);
+      if ((existingForPut?.dynamicFields as any)?.aadhaarVerified === true) {
+        delete updateFields.name;
+        delete updateFields.fatherName;
+        delete updateFields.dob;
+        delete updateFields.permanentAddress;
+        delete updateFields.homePinCode;
+        delete updateFields.homeState;
+        delete updateFields.gender;
+      }
+    }
 
     // 🛡️ STRICT DATABASE UNIQUENESS CHECK
     // Prevents duplicate Student Mobile Number, ERP ID, Registration ID, and Email from mistakenly overwriting another student.
@@ -650,7 +748,8 @@ export async function GET(request: NextRequest) {
       // ⚡ AUTOMATIC REAL UID UPGRADE & LINKING (safe):
       // Only allow unauthenticated upgrade when existing UID is empty/placeholder.
       // Never let an attacker overwrite a real UID just by knowing the email.
-      if (student && firebaseUID && firebaseUID.trim() && student.firebaseUID !== firebaseUID.trim()) {
+      // Only link firebaseUID when student email matches (never let a colliding UID hijack another student)
+      if (student && firebaseUID && firebaseUID.trim() && student.firebaseUID !== firebaseUID.trim() && (!email || String(student.email || "").toLowerCase().trim() === email)) {
         const existingUid = String(student.firebaseUID || "").trim();
         const isPlaceholder = !existingUid || existingUid.startsWith("pending_") || existingUid.startsWith("temp_") || existingUid === "undefined";
         const session = getAuthSession(request);

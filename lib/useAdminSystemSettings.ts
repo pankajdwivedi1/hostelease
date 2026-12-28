@@ -97,6 +97,7 @@ export function useAdminSystemSettings({
   const [enforceUniquePhone, setEnforceUniquePhone] = useState(false);
   const [enforceUniqueEmail, setEnforceUniqueEmail] = useState(false);
   const [enforceUniqueFace, setEnforceUniqueFace] = useState(false);
+  const [aadhaarVerificationMode, setAadhaarVerificationMode] = useState<"off" | "optional" | "required">("off");
   const [qrScanCooldownMinutes, setQrScanCooldownMinutes] = useState(5);
   const [allowEmergencyExitWithoutCooldown, setAllowEmergencyExitWithoutCooldown] = useState(true);
   const [enableGateCameraScan, setEnableGateCameraScan] = useState(false);
@@ -563,6 +564,13 @@ export function useAdminSystemSettings({
     if (settingsData.enforceUniquePhone !== undefined) setEnforceUniquePhone(settingsData.enforceUniquePhone);
     if (settingsData.enforceUniqueEmail !== undefined) setEnforceUniqueEmail(settingsData.enforceUniqueEmail);
     if (settingsData.enforceUniqueFace !== undefined) setEnforceUniqueFace(settingsData.enforceUniqueFace);
+    if (settingsData.aadhaarVerificationMode !== undefined) {
+      const m = String(settingsData.aadhaarVerificationMode).toLowerCase();
+      setAadhaarVerificationMode(m === "optional" || m === "required" ? m : "off");
+    } else if (settingsData.registrationFieldsConfig?.aadhaarVerificationMode !== undefined) {
+      const m = String(settingsData.registrationFieldsConfig.aadhaarVerificationMode).toLowerCase();
+      setAadhaarVerificationMode(m === "optional" || m === "required" ? m : "off");
+    }
     if (settingsData.qrScanCooldownMinutes !== undefined) setQrScanCooldownMinutes(settingsData.qrScanCooldownMinutes);
     if (settingsData.allowEmergencyExitWithoutCooldown !== undefined) setAllowEmergencyExitWithoutCooldown(settingsData.allowEmergencyExitWithoutCooldown);
     if (settingsData.enableGateCameraScan !== undefined) setEnableGateCameraScan(Boolean(settingsData.enableGateCameraScan));
@@ -675,10 +683,14 @@ export function useAdminSystemSettings({
     }
   }, [showSystemSettingsModal, showHostelSettingsModal]);
 
-  const handleToggleDeveloperSetting = async (key: string, value: boolean) => {
+  const handleToggleDeveloperSetting = async (key: string, value: boolean | string) => {
     // 🚀 Optimistic UI update: 0ms instant touch feedback
+    const prevValueMap: Record<string, any> = {
+      aadhaarVerificationMode,
+    };
+    const revertValue = Object.prototype.hasOwnProperty.call(prevValueMap, key) ? prevValueMap[key] : !value;
 
-    const setterMap: Record<string, (v: boolean) => void> = {
+    const setterMap: Record<string, (v: any) => void> = {
       overlapRadius: setOverlapRadius,
       prioritizeAssignedHostel: setPrioritizeAssignedHostel,
       enableManualAttendance: setEnableManualAttendance,
@@ -686,6 +698,7 @@ export function useAdminSystemSettings({
       enforceUniquePhone: setEnforceUniquePhone,
       enforceUniqueEmail: setEnforceUniqueEmail,
       enforceUniqueFace: setEnforceUniqueFace,
+      aadhaarVerificationMode: setAadhaarVerificationMode,
       allowEmergencyExitWithoutCooldown: setAllowEmergencyExitWithoutCooldown,
       enableGateCameraScan: setEnableGateCameraScan,
       allowWardenAddStudent: setAllowWardenAddStudent,
@@ -732,7 +745,7 @@ export function useAdminSystemSettings({
       const data = await res.json();
 
       if (!data.success) {
-        if (setterMap[key]) setterMap[key](!value); // Revert on failure
+        if (setterMap[key]) setterMap[key](revertValue); // Revert on failure
 
         // Revert in-place 24h cache on failure
 
@@ -746,7 +759,7 @@ export function useAdminSystemSettings({
               const parsed = JSON.parse(cached);
 
               if (parsed?.data) {
-                parsed.data[key] = !value;
+                parsed.data[key] = revertValue;
                 localStorage.setItem(cacheKey, JSON.stringify(parsed));
               }
             }
@@ -882,6 +895,8 @@ export function useAdminSystemSettings({
     setEnforceUniqueEmail,
     enforceUniqueFace,
     setEnforceUniqueFace,
+    aadhaarVerificationMode,
+    setAadhaarVerificationMode,
     qrScanCooldownMinutes,
     setQrScanCooldownMinutes,
     allowEmergencyExitWithoutCooldown,

@@ -54,6 +54,7 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
     enforceUniqueEmail,
     enforceUniquePhone,
     enforceUniqueFace,
+    aadhaarVerificationMode = "off",
     enforceUniqueErpId,
     prioritizeAssignedHostel,
     allowEmergencyExitWithoutCooldown,
@@ -2936,6 +2937,56 @@ export default function SystemSettingsModal(props: SystemSettingsModalProps) {
                             <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
 
                           </label>
+
+                        </div>
+
+
+
+                        <div className="bg-white p-4 rounded-2xl border-2 border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm hover:border-indigo-100 transition-all">
+
+                          <div className="flex items-center gap-3">
+
+                            <div className="p-2 bg-indigo-50 rounded-lg text-indigo-600 shrink-0">
+
+                              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2" /></svg>
+
+                            </div>
+
+                            <div>
+
+                              <h3 className="text-xs sm:text-sm font-bold text-slate-900">Aadhaar Secure QR Onboarding</h3>
+
+                              <p className="text-[10px] text-slate-500 font-medium mt-0.5">Auto-fills &amp; locks Name, Father/C/O, DOB, Address &amp; last 4 digits during onboarding</p>
+
+                            </div>
+
+                          </div>
+
+                          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 shrink-0 self-start sm:self-auto">
+
+                            {(["off", "optional", "required"] as const).map((modeOpt) => {
+                              const isActive = (aadhaarVerificationMode || "off") === modeOpt;
+                              return (
+                                <button
+                                  key={modeOpt}
+                                  type="button"
+                                  onClick={() => handleToggleDeveloperSetting("aadhaarVerificationMode", modeOpt)}
+                                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
+                                    isActive
+                                      ? modeOpt === "required"
+                                        ? "bg-indigo-600 text-white shadow-sm"
+                                        : modeOpt === "optional"
+                                          ? "bg-emerald-600 text-white shadow-sm"
+                                          : "bg-slate-800 text-white shadow-sm"
+                                      : "text-slate-500 hover:text-slate-800"
+                                  }`}
+                                >
+                                  {modeOpt}
+                                </button>
+                              );
+                            })}
+
+                          </div>
 
                         </div>
 

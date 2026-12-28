@@ -1029,6 +1029,8 @@ export default function AdminDashboard({
     setEnforceUniqueEmail,
     enforceUniqueFace,
     setEnforceUniqueFace,
+    aadhaarVerificationMode,
+    setAadhaarVerificationMode,
     qrScanCooldownMinutes,
     setQrScanCooldownMinutes,
     allowEmergencyExitWithoutCooldown,
@@ -4799,6 +4801,7 @@ export default function AdminDashboard({
         enforceUniquePhone={enforceUniquePhone}
         enforceUniqueEmail={enforceUniqueEmail}
         enforceUniqueFace={enforceUniqueFace}
+        aadhaarVerificationMode={aadhaarVerificationMode}
         qrScanCooldownMinutes={qrScanCooldownMinutes}
         allowEmergencyExitWithoutCooldown={allowEmergencyExitWithoutCooldown}
         enableGateCameraScan={enableGateCameraScan}

@@ -2948,22 +2948,95 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
 
     useEffect(() => {
         let isMounted = true;
+        let authLoadGeneration = 0;
         let unsubscribeFirebase: (() => void) | null = null;
 
         const loadData = async (user: { uid: string; email: string | null; source: 'firebase' | 'supabase' }) => {
-            // ⚡ STEP 0: Instant Load from Device Cache (0ms latency, zero database wait)
+            const myGen = ++authLoadGeneration;
+            const liveEmail = String(user.email || "").toLowerCase().trim();
+            const isStale = () => {
+                if (!isMounted || myGen !== authLoadGeneration) return true;
+                if (user.source === "firebase" && liveEmail) {
+                    const activeFbEmail = String(firebaseAuth.currentUser?.email || "").toLowerCase().trim();
+                    if (activeFbEmail && activeFbEmail !== liveEmail) return true;
+                }
+                return false;
+            };
+            // Never let a stale Firebase event override a different active Firebase user
+            if (isStale()) return;
+
+            const isAccountMismatch = (candidate: any): boolean => {
+                if (!candidate || typeof candidate !== "object") return false;
+                const candEmail = String(candidate.email || "").toLowerCase().trim();
+                if (liveEmail && candEmail && candEmail !== liveEmail) return true;
+                const candUid = String(candidate.firebaseUID || candidate.firebaseUid || "").trim();
+                if (
+                    user.source === "firebase" &&
+                    user.uid &&
+                    candUid &&
+                    !candUid.startsWith("pending_") &&
+                    !candUid.startsWith("temp_") &&
+                    candUid !== user.uid &&
+                    (!liveEmail || !candEmail)
+                ) {
+                    return true;
+                }
+                return false;
+            };
+
+            const clearStaleStudentCache = () => {
+                if (typeof window === "undefined") return;
+                [
+                    "cachedStudentData",
+                    "cachedStudentPermissions",
+                    "cachedParentStudentData",
+                    "studentStatus",
+                    "studentName",
+                ].forEach((k) => {
+                    try { localStorage.removeItem(k); } catch {}
+                });
+                try { sessionStorage.removeItem("cached_student_network_v1"); } catch {}
+                if (liveEmail) {
+                    try {
+                        localStorage.setItem("userEmail", liveEmail);
+                        localStorage.setItem("studentEmail", liveEmail);
+                    } catch {}
+                }
+                if (user.source === "firebase" && user.uid) {
+                    try { localStorage.setItem("firebaseUID", user.uid); } catch {}
+                }
+            };
+
+            // ⚡ STEP 0: Instant Load from Device Cache (0ms latency) ONLY if it matches the live signed-in email
             let currentStudent = initialData;
+            if (currentStudent && isAccountMismatch(currentStudent)) {
+                console.warn("[Dashboard] Live account email differs from initial cached student — clearing stale cache & reloading live profile.");
+                clearStaleStudentCache();
+                currentStudent = null;
+                if (isMounted) {
+                    setStudentProfile(null);
+                    setPermissions([]);
+                    setIsFullProfileLoaded(false);
+                    setLoading(true);
+                }
+            }
             if (!currentStudent && typeof window !== 'undefined') {
                 try {
                     const cachedStr = localStorage.getItem("cachedStudentData");
                     if (cachedStr) {
-                        currentStudent = JSON.parse(cachedStr);
-                        if (isMounted) {
-                            setStudentProfile(currentStudent);
-                            setIsFullProfileLoaded(true);
-                            setLoading(false);
-                            console.log("⚡ [Device Caching] Profile loaded instantly from local device storage!");
-                            checkFieldEnforcement(currentStudent);
+                        const parsed = JSON.parse(cachedStr);
+                        if (isAccountMismatch(parsed)) {
+                            console.warn("[Dashboard] Live account email differs from localStorage cache — clearing stale cache.");
+                            clearStaleStudentCache();
+                        } else {
+                            currentStudent = parsed;
+                            if (isMounted) {
+                                setStudentProfile(currentStudent);
+                                setIsFullProfileLoaded(true);
+                                setLoading(false);
+                                console.log("⚡ [Device Caching] Profile loaded instantly from local device storage!");
+                                checkFieldEnforcement(currentStudent);
+                            }
                         }
                     }
                 } catch (e) {
@@ -2978,9 +3051,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         ? `supabaseId=${user.uid}${user.email ? `&email=${encodeURIComponent(user.email)}` : ''}`
                         : `firebaseUID=${user.uid}${user.email ? `&email=${encodeURIComponent(user.email)}` : ''}`;
                     const minimalResponse = await fetch(`/api/students?${queryParam}&minimal=true${getTenantParam(false)}`, { cache: 'no-store' });
+                    if (isStale()) return;
                     
                     // ⚡ NEW USER / DELETED USER: If not found, purge cache and redirect to onboarding immediately
                     if (minimalResponse.status === 404) {
+                        const storedEmailNow = (typeof window !== 'undefined' ? (localStorage.getItem("userEmail") || localStorage.getItem("studentEmail") || "") : "").toLowerCase().trim();
+                        if (isStale() || (storedEmailNow && liveEmail && storedEmailNow !== liveEmail)) {
+                            console.warn('[Dashboard] Ignoring stale 404 for previous account:', liveEmail);
+                            return;
+                        }
                         console.log('[Dashboard] Student not found on server (404), wiping local cache and redirecting...');
                         if (typeof window !== 'undefined') {
                             localStorage.removeItem("cachedStudentData");
@@ -2991,13 +3070,14 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         }
                         if (isMounted) {
                             setLoading(false);
-                            router.push('/onboarding');
+                            window.location.replace('/onboarding');
                         }
                         return;
                     }
                     
                     if (!minimalResponse.ok) throw new Error(`Failed to fetch minimal data: ${minimalResponse.status}`);
                     const minimalData = await minimalResponse.json();
+                    if (isStale()) return;
                     if (minimalData.student) {
                         currentStudent = {
                             ...minimalData.student,
@@ -3007,6 +3087,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         if (isMounted) {
                             setStudentProfile(currentStudent);
                             localStorage.setItem("cachedStudentData", JSON.stringify(currentStudent));
+                            if (currentStudent.email) {
+                                const cleanEmail = String(currentStudent.email).toLowerCase().trim();
+                                localStorage.setItem("userEmail", cleanEmail);
+                                localStorage.setItem("studentEmail", cleanEmail);
+                            }
                             setLoading(false);
                             checkFieldEnforcement(currentStudent);
                         }
@@ -3062,9 +3147,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         const fullResponse = syncData?.student
                             ? { status: syncData.student.status, ok: syncData.student.ok, json: async () => syncData.student.data }
                             : await fetch(`/api/students?${queryParam}${versionCheckParam}${getTenantParam(false)}`, { cache: 'no-store' });
+                        if (isStale()) return;
                         
                         // ⚡ LIVE WIPE: If server returns 404 during background check, purge local cache immediately!
                         if (fullResponse.status === 404) {
+                            const storedEmailNow = (typeof window !== 'undefined' ? (localStorage.getItem("userEmail") || localStorage.getItem("studentEmail") || "") : "").toLowerCase().trim();
+                            if (isStale() || (storedEmailNow && liveEmail && storedEmailNow !== liveEmail)) {
+                                console.warn('[Profile] Ignoring stale background 404 for previous account:', liveEmail);
+                                return;
+                            }
                             console.warn(`[Profile] Student was deleted on server (404). Wiping local device cache.`);
                             if (typeof window !== 'undefined') {
                                 localStorage.removeItem("cachedStudentData");
@@ -3075,7 +3166,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             }
                             if (isMounted) {
                                 setLoading(false);
-                                router.push('/onboarding');
+                                window.location.replace('/onboarding');
                             }
                             return;
                         }
@@ -3086,6 +3177,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                         }
 
                         const fullData = await fullResponse.json();
+                        if (isStale()) return;
 
                         // ⚡ 304 NOT MODIFIED: Server confirmed profile has NOT changed! 0 KB downloaded!
                         if (fullData.notModified) {
@@ -3135,6 +3227,11 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                             setStudentProfile(fullStudentData);
                             setIsFullProfileLoaded(true);
                             localStorage.setItem("cachedStudentData", JSON.stringify(fullStudentData));
+                            if (fullStudentData.email) {
+                                const cleanEmail = String(fullStudentData.email).toLowerCase().trim();
+                                localStorage.setItem("userEmail", cleanEmail);
+                                localStorage.setItem("studentEmail", cleanEmail);
+                            }
                             checkFieldEnforcement(fullStudentData);
 
                             // ⚡ NEW: Check for Missing Required Fields (Strict Mode)
@@ -3312,7 +3409,7 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                 return;
             }
 
-            // Auth: Firebase session only (Supabase removed)
+        // Auth: Firebase session only (Supabase removed)
             unsubscribeFirebase = onAuthStateChanged(firebaseAuth, (user) => {
                 if (user) {
                     loadData({ uid: user.uid, email: user.email, source: 'firebase' });

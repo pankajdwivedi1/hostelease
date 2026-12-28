@@ -176,20 +176,25 @@ export default function Dashboard() {
           return;
         }
 
-        // ⚡ FAST PATH FOR STUDENTS: Instant load from cache
+        // ⚡ FAST PATH FOR STUDENTS: Instant load from cache ONLY when cached email matches saved login email
         if (storedUserType === "student") {
           import("./components/StudentDashboard").catch(() => {});
           const cachedStudent = localStorage.getItem("cachedStudentData");
           if (cachedStudent) {
             try {
               const parsedStudent = JSON.parse(cachedStudent);
-              if (parsedStudent && typeof parsedStudent === 'object') {
+              const savedEmail = (localStorage.getItem("userEmail") || localStorage.getItem("studentEmail") || "").toLowerCase().trim();
+              const cachedEmail = String(parsedStudent?.email || "").toLowerCase().trim();
+              const emailMatches = !savedEmail || !cachedEmail || savedEmail === cachedEmail;
+              if (parsedStudent && typeof parsedStudent === 'object' && emailMatches) {
                 preloadFastImage(resolveStudentAvatarUrl(parsedStudent.profilePicture));
                 setStudentData(parsedStudent);
                 setUserType("student");
                 setLoading(false);
                 // StudentDashboard performs the live versionCheck & 404 verification on mount.
                 return;
+              } else if (!emailMatches) {
+                localStorage.removeItem("cachedStudentData");
               }
             } catch (e) {
               console.error("Cache parsing error", e);
@@ -261,10 +266,34 @@ export default function Dashboard() {
                       data.student.tenantSubscription = data.tenantSubscription;
                     }
                     const cached = localStorage.getItem("cachedStudentData");
-                    const existing = cached ? JSON.parse(cached) : {};
-                    const merged = { ...existing, ...data.student };
+                    let existing: any = null;
+                    try {
+                      existing = cached ? JSON.parse(cached) : null;
+                    } catch {
+                      existing = null;
+                    }
+                    const existingEmail = String(existing?.email || "").toLowerCase().trim();
+                    const incomingEmail = String(data.student?.email || user.email || "").toLowerCase().trim();
+                    const existingId = String(existing?._id || existing?.id || "").trim();
+                    const incomingId = String(data.student?._id || data.student?.id || "").trim();
+                    const existingReg = String(existing?.registrationId || "").toUpperCase().trim();
+                    const incomingReg = String(data.student?.registrationId || "").toUpperCase().trim();
+                    const isSameStudent = Boolean(
+                      existing &&
+                      ((existingId && incomingId && existingId === incomingId) ||
+                        (existingReg && incomingReg && existingReg === incomingReg) ||
+                        (existingEmail && incomingEmail && existingEmail === incomingEmail))
+                    );
+                    const merged = isSameStudent ? { ...existing, ...data.student } : data.student;
+                    if (!isSameStudent) {
+                      try { localStorage.removeItem("cachedStudentPermissions"); } catch {}
+                    }
                     localStorage.setItem("userType", "student");
                     localStorage.setItem("cachedStudentData", JSON.stringify(merged));
+                    if (incomingEmail) {
+                      localStorage.setItem("userEmail", incomingEmail);
+                      localStorage.setItem("studentEmail", incomingEmail);
+                    }
                     document.cookie = "userType=student; path=/; max-age=315360000; SameSite=Lax";
                     setStudentData(merged);
                     setUserType("student");

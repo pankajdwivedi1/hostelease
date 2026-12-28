@@ -993,56 +993,63 @@ export const db = {
 
         findOneFast: async (filter: { firebaseUID?: string; email?: string; phoneNumber?: string }, options: { minimal?: boolean } = {}) => {
             let student = null;
-            if (filter.firebaseUID) {
-                const uid = String(filter.firebaseUID).trim();
-                try {
-                    student = await prisma.student.findUnique({
-                        where: { firebaseUid: uid }
-                    });
-                } catch (e) {}
-                if (!student) {
-                    try {
-                        student = await prisma.student.findUnique({
-                            where: { id: uid }
-                        });
-                    } catch (e) {}
-                }
-            }
-            if (!student && filter.email) {
-                const cleanEmail = String(filter.email).toLowerCase().trim();
+            const cleanEmail = filter.email ? String(filter.email).toLowerCase().trim() : "";
+
+            // Rule #3: NEVER let Firebase UID match a different student's email.
+            // When email is provided, match strictly by email first.
+            if (cleanEmail) {
                 try {
                     student = await prisma.student.findUnique({
                         where: { email: cleanEmail }
                     });
                 } catch (e) {}
-            }
-            if (!student && filter.phoneNumber) {
-                const cleanPhone = String(filter.phoneNumber).trim();
-                try {
-                    student = await prisma.student.findFirst({
-                        where: { phoneNumber: cleanPhone }
-                    });
-                } catch (e) {}
-            }
-            if (!student) {
-                const conditions: any[] = [];
-                if (filter.firebaseUID) {
-                    const uid = String(filter.firebaseUID).trim();
-                    conditions.push({ id: uid }, { firebaseUid: uid }, { supabaseId: uid });
-                }
-                if (filter.email) {
-                    const cleanEmail = String(filter.email).toLowerCase().trim();
-                    conditions.push({ email: { equals: cleanEmail, mode: 'insensitive' } });
-                }
-                if (filter.phoneNumber) {
-                    conditions.push({ phoneNumber: String(filter.phoneNumber).trim() });
-                }
-                if (conditions.length > 0) {
+                if (!student) {
                     try {
                         student = await prisma.student.findFirst({
-                            where: { OR: conditions }
+                            where: { email: { equals: cleanEmail, mode: 'insensitive' } }
                         });
                     } catch (e) {}
+                }
+            } else {
+                if (filter.firebaseUID) {
+                    const uid = String(filter.firebaseUID).trim();
+                    try {
+                        student = await prisma.student.findUnique({
+                            where: { firebaseUid: uid }
+                        });
+                    } catch (e) {}
+                    if (!student) {
+                        try {
+                            student = await prisma.student.findUnique({
+                                where: { id: uid }
+                            });
+                        } catch (e) {}
+                    }
+                }
+                if (!student && filter.phoneNumber) {
+                    const cleanPhone = String(filter.phoneNumber).trim();
+                    try {
+                        student = await prisma.student.findFirst({
+                            where: { phoneNumber: cleanPhone }
+                        });
+                    } catch (e) {}
+                }
+                if (!student) {
+                    const conditions: any[] = [];
+                    if (filter.firebaseUID) {
+                        const uid = String(filter.firebaseUID).trim();
+                        conditions.push({ id: uid }, { firebaseUid: uid }, { supabaseId: uid });
+                    }
+                    if (filter.phoneNumber) {
+                        conditions.push({ phoneNumber: String(filter.phoneNumber).trim() });
+                    }
+                    if (conditions.length > 0) {
+                        try {
+                            student = await prisma.student.findFirst({
+                                where: { OR: conditions }
+                            });
+                        } catch (e) {}
+                    }
                 }
             }
 
@@ -1202,17 +1209,37 @@ export const db = {
 
         save: async (firebaseUID: string, updateData: any) => {
             const tenantId = await getTenantIdOrThrow();
+            const cleanIncomingEmail = updateData.email ? String(updateData.email).toLowerCase().trim() : "";
 
-            const existing = await db.students.findOne({
-                firebaseUID,
-                email: updateData.email,
-                phoneNumber: updateData.phoneNumber,
-                supabaseId: updateData.supabaseId || updateData.supabase_id
-            });
+            // Rule #3: Match by email / registrationId first so a colliding Firebase UID never overwrites another student.
+            let existing: any = null;
+            if (updateData.registrationId) {
+                existing = await db.students.findOne({ registrationId: updateData.registrationId });
+            }
+            if (!existing && cleanIncomingEmail) {
+                existing = await db.students.findOne({ email: cleanIncomingEmail });
+            }
+            if (!existing && !cleanIncomingEmail) {
+                existing = await db.students.findOne({
+                    firebaseUID,
+                    phoneNumber: updateData.phoneNumber,
+                    supabaseId: updateData.supabaseId || updateData.supabase_id
+                });
+            }
 
             if (existing) {
                 const targetId = existing.id || existing._id;
                 const prismaData = filterStudentForPrisma(updateData, true);
+                // Prevent hijacking another row's unique firebaseUid column
+                if (prismaData.firebaseUid && prismaData.firebaseUid !== existing.firebaseUID) {
+                    const uidOwner = await prisma.student.findUnique({
+                        where: { firebaseUid: prismaData.firebaseUid },
+                        select: { id: true }
+                    }).catch(() => null);
+                    if (uidOwner && uidOwner.id !== targetId) {
+                        delete prismaData.firebaseUid;
+                    }
+                }
                 const updated = await prisma.student.update({
                     where: { id: targetId },
                     data: prismaData
@@ -1220,11 +1247,19 @@ export const db = {
                 return mapStudentToCamelCase(updated);
             } else {
                 const id = updateData.id || updateData._id || crypto.randomUUID();
+                let safeFirebaseUid = firebaseUID || updateData.firebaseUid || updateData.firebaseUID || id;
+                const uidConflict = await prisma.student.findUnique({
+                    where: { firebaseUid: safeFirebaseUid },
+                    select: { id: true }
+                }).catch(() => null);
+                if (uidConflict) {
+                    safeFirebaseUid = `uid_${id}`;
+                }
                 const prismaData = {
                     ...filterStudentForPrisma(updateData),
                     id,
                     tenantId,
-                    firebaseUid: firebaseUID || updateData.firebaseUid || updateData.firebaseUID || id
+                    firebaseUid: safeFirebaseUid
                 };
                 const created = await prisma.student.create({
                     data: prismaData

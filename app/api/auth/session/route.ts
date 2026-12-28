@@ -43,25 +43,22 @@ export async function POST(request: NextRequest) {
     let sessionTenantSlug: string | undefined = requestTenant?.slug;
 
     try {
+      // Rule #3: Match student strictly by Email when present (never let a colliding Firebase UID attach another student's ID)
+      const identityFilter = cleanEmail
+        ? { email: { equals: cleanEmail, mode: "insensitive" as const } }
+        : { firebaseUid: decoded.uid };
+
       let student = await prisma.student.findFirst({
         where: {
           ...(requestTenant?._id ? { tenantId: requestTenant._id } : {}),
-          OR: [
-            { firebaseUid: decoded.uid },
-            ...(cleanEmail ? [{ email: { equals: cleanEmail, mode: "insensitive" as const } }] : []),
-          ],
+          ...identityFilter,
         },
         select: { id: true, registrationId: true, tenantId: true },
       });
 
       if (!student) {
         student = await prisma.student.findFirst({
-          where: {
-            OR: [
-              { firebaseUid: decoded.uid },
-              ...(cleanEmail ? [{ email: { equals: cleanEmail, mode: "insensitive" as const } }] : []),
-            ],
-          },
+          where: identityFilter,
           select: { id: true, registrationId: true, tenantId: true },
         });
       }
