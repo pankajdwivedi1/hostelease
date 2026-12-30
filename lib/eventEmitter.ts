@@ -30,6 +30,7 @@ export interface GateStatusEvent {
     checkOutTime?: string;
     checkInISTTime?: string;
     checkInTime?: string;
+    durationMinutes?: number;
     timestamp: number;
 }
 

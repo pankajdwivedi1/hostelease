@@ -13,6 +13,7 @@ import {
   initClientMiniFASNet,
   resetClientLivenessBuffer,
 } from "@/lib/clientMiniFASNet";
+import { initClientArcFace } from "@/lib/clientArcFace";
 import { pickBestGateVoice, warmupGateVoices } from "@/lib/gatepassAudio";
 import { getClientTenantKey, loadBiometricGalleryWithSync } from "@/lib/localFaceGallery";
 import { getActiveTenantSlug } from "@/lib/adminConstants";
@@ -370,6 +371,10 @@ export function preloadAttendanceScannerBackground(options?: { skipGallery?: boo
     // Skip heavy 5.36 MB desktop SSD download for instant lag-free camera opening
     loadScannerFaceModels(isDesktop, { skipSsdPreload: true }).catch(() => false);
     initClientMiniFASNet({ dualScale: true }).catch(() => false);
+    // Warm ArcFace 512-D in parallel on desktop so camera scanning starts near-instantly
+    if (isDesktop) {
+      initClientArcFace().catch(() => false);
+    }
     if (!options?.skipGallery) {
       const tenantKey = getActiveTenantSlug() || getClientTenantKey();
       loadBiometricGalleryWithSync(() => {}, tenantKey).catch(() => {});

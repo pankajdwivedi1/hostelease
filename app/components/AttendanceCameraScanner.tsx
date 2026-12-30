@@ -334,10 +334,10 @@ export default function AttendanceCameraScanner({
   const arcFaceReadyRef = useRef<boolean>(arcFaceReady);
   arcFaceReadyRef.current = arcFaceReady;
 
-  // 2b. Lazily warm ArcFace MobileFaceNet (w600k_mbf.onnx, 12.99 MB) ONLY AFTER camera preview is live
-  //     AND at least one student has a 512-D embedding (0 bytes downloaded if not needed).
+  // 2b. Warm ArcFace MobileFaceNet (w600k_mbf.onnx, 12.99 MB) in PARALLEL right after camera preview is live
+  //     (no longer waits for modelsReady to finish first) when at least one student has a 512-D embedding.
   useEffect(() => {
-    if (!cameraReady || !modelsReady || galleryIndexes.index512.length === 0) return;
+    if (!cameraReady || galleryIndexes.index512.length === 0) return;
     if (isClientArcFaceReady()) {
       setArcFaceReady(true);
       return;
@@ -354,7 +354,7 @@ export default function AttendanceCameraScanner({
       alive = false;
       clearTimeout(timer);
     };
-  }, [cameraReady, modelsReady, galleryIndexes.index512.length]);
+  }, [cameraReady, galleryIndexes.index512.length]);
 
   // 3. Load lightweight face-api models + warm dual-scale MiniFASNet WASM ONLY AFTER first live camera frame renders
   //    so getUserMedia() and video painting get 100% of the main thread (eliminates cold-open lag & black screen).

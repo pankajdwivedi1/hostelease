@@ -110,9 +110,9 @@ export function useAdminStudentActions({
       if (matchingPerm?.reason) {
         reason = matchingPerm.reason;
       } else {
-        const input = window.prompt(`Enter reason for marking ${requestType} (e.g. Medical leave, Emergency leave approved verbally):`, "Management Override");
+        const input = window.prompt(`Enter reason for marking ${requestType} (e.g. Medical leave, Emergency leave approved verbally). Leave blank to use your name:`, "");
         if (input === null) return;
-        reason = input || "Management Override";
+        reason = input.trim();
       }
     }
 
@@ -128,7 +128,7 @@ export function useAdminStudentActions({
           action: currentStatus === 'out' ? 'in' : 'out',
 
           requestType,
-          reason: reason || "Manual Override",
+          reason: reason || "",
           operator: (typeof window !== "undefined" ? (localStorage.getItem("adminEmail") || localStorage.getItem("wardenEmail") || auth.currentUser?.email || "") : "") || storedUserType
         }),
       });

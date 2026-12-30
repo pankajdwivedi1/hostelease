@@ -562,12 +562,15 @@ export async function POST(request: NextRequest) {
             // Close ALL open gate passes found
             let totalDuration = 0;
             let lastUpdatedPass: any = null;
+            let mainPassCheckOutTime: string | undefined;
+            let mainPassCheckOutISTTime: string | undefined;
+            let mainPassDurationMinutes: number | undefined;
 
             for (let i = 0; i < openPasses.length; i++) {
                 const pass = openPasses[i];
                 if (!pass) continue;
                 const passId = pass._id || pass.id;
-                const diffMs = now.getTime() - new Date(pass.checkOutTime).getTime();
+                const diffMs = Math.max(0, now.getTime() - new Date(pass.checkOutTime).getTime());
                 const durationMinutes = Math.round(diffMs / 60000);
                 totalDuration = durationMinutes; // Use the most relevant duration
 
@@ -585,7 +588,16 @@ export async function POST(request: NextRequest) {
                     durationMinutes
                 });
 
-                if (isMainRecord) lastUpdatedPass = updated;
+                if (isMainRecord) {
+                    lastUpdatedPass = updated;
+                    mainPassDurationMinutes = durationMinutes;
+                    const rawOut = pass.checkOutTime;
+                    if (rawOut) {
+                        const outDate = new Date(rawOut);
+                        if (!isNaN(outDate.getTime())) mainPassCheckOutTime = outDate.toISOString();
+                    }
+                    mainPassCheckOutISTTime = (pass as any).checkOutISTTime || (pass as any).checkOutIstTime || undefined;
+                }
 
                 if (pass.permissionId) {
                     try {
@@ -643,8 +655,11 @@ export async function POST(request: NextRequest) {
                 year: student.year,
                 semester: student.semester,
                 istTime: istTime,
+                checkOutISTTime: mainPassCheckOutISTTime,
+                checkOutTime: mainPassCheckOutTime,
                 checkInISTTime: istTime,
-                checkInTime: new Date().toISOString()
+                checkInTime: now.toISOString(),
+                durationMinutes: mainPassDurationMinutes
             });
 
             // Send Web Push Notification to Parent (Fire & Forget)

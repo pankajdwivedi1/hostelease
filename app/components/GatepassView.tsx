@@ -1144,6 +1144,42 @@ export default function GatepassView({
                 hour12: true
             });
 
+            const isSameStudent = (r: any) => {
+                const rStudentId = String(typeof r.studentId === 'object' ? (r.studentId?._id || r.studentId?.id || "") : (r.studentId || "")).trim();
+                const rRegId = String(r.registrationId || (typeof r.studentId === 'object' ? r.studentId?.registrationId : "") || "").trim().toLowerCase();
+                const rName = String(r.studentName || r.name || (typeof r.studentId === 'object' ? r.studentId?.name : "") || "").trim().toLowerCase();
+
+                const targetStudentId = String(studentId).trim();
+                const targetRegId = String(regId).trim().toLowerCase();
+                const targetName = String(studentName).trim().toLowerCase();
+
+                return (targetStudentId && (rStudentId === targetStudentId || r._id === targetStudentId)) ||
+                       (targetRegId && rRegId && rRegId === targetRegId) ||
+                       (targetName && rName && rName === targetName);
+            };
+
+            const existingMatch = [...newCurrentlyOut, ...newRecent].find(isSameStudent);
+            const resolvedCheckOutTime = isCheckOut
+                ? (studentData.checkOutTime || nowIso)
+                : (studentData.checkOutTime || existingMatch?.checkOutTime || "");
+            const resolvedCheckOutISTTime = isCheckOut
+                ? (studentData.checkOutISTTime || currentIstTime)
+                : (studentData.checkOutISTTime || existingMatch?.checkOutISTTime || "");
+            const resolvedCheckInTime = !isCheckOut ? (studentData.checkInTime || nowIso) : undefined;
+            const resolvedCheckInISTTime = !isCheckOut ? (studentData.checkInISTTime || currentIstTime) : undefined;
+            let resolvedDurationMinutes: number | undefined = !isCheckOut
+                ? (typeof studentData.durationMinutes === "number" && !isNaN(studentData.durationMinutes)
+                    ? studentData.durationMinutes
+                    : undefined)
+                : undefined;
+            if (!isCheckOut && resolvedDurationMinutes === undefined && resolvedCheckOutTime && resolvedCheckInTime) {
+                const outMs = new Date(resolvedCheckOutTime).getTime();
+                const inMs = new Date(resolvedCheckInTime).getTime();
+                if (!isNaN(outMs) && !isNaN(inMs) && inMs >= outMs) {
+                    resolvedDurationMinutes = Math.round((inMs - outMs) / 60000);
+                }
+            }
+
             const mapped: any = {
                 _id: studentId,
                 studentId: studentId,
@@ -1161,30 +1197,16 @@ export default function GatepassView({
                 phoneNumber: studentData.phoneNumber || studentData.fatherNumber || studentData.motherNumber || "",
                 currentDurationText: "Just now",
                 currentDurationMinutes: 0,
-                checkOutTime: isCheckOut ? (studentData.checkOutTime || nowIso) : (studentData.checkOutTime || ""),
-                checkOutISTTime: isCheckOut ? (studentData.checkOutISTTime || currentIstTime) : (studentData.checkOutISTTime || ""),
-                checkInTime: !isCheckOut ? (studentData.checkInTime || nowIso) : undefined,
-                checkInISTTime: !isCheckOut ? (studentData.checkInISTTime || currentIstTime) : undefined,
-            };
-
-            const isSameStudent = (r: any) => {
-                const rStudentId = String(typeof r.studentId === 'object' ? (r.studentId?._id || r.studentId?.id || "") : (r.studentId || "")).trim();
-                const rRegId = String(r.registrationId || (typeof r.studentId === 'object' ? r.studentId?.registrationId : "") || "").trim().toLowerCase();
-                const rName = String(r.studentName || r.name || (typeof r.studentId === 'object' ? r.studentId?.name : "") || "").trim().toLowerCase();
-
-                const targetStudentId = String(studentId).trim();
-                const targetRegId = String(regId).trim().toLowerCase();
-                const targetName = String(studentName).trim().toLowerCase();
-
-                return (targetStudentId && (rStudentId === targetStudentId || r._id === targetStudentId)) ||
-                       (targetRegId && rRegId && rRegId === targetRegId) ||
-                       (targetName && rName && rName === targetName);
+                durationMinutes: resolvedDurationMinutes,
+                checkOutTime: resolvedCheckOutTime,
+                checkOutISTTime: resolvedCheckOutISTTime,
+                checkInTime: resolvedCheckInTime,
+                checkInISTTime: resolvedCheckInISTTime,
             };
 
             let finalCurrentlyOut = newCurrentlyOut;
             let finalRecent = newRecent;
 
-                const existingMatch = [...newCurrentlyOut, ...newRecent].find(isSameStudent);
                 const resolvedPhoto = studentData.profilePicture || studentData.photo || existingMatch?.profilePicture || existingMatch?.photo || existingMatch?.student?.profilePicture || "";
                 const enrichedMapped = resolvedPhoto && !mapped.profilePicture
                     ? { ...mapped, profilePicture: resolvedPhoto, photo: resolvedPhoto }
@@ -2479,7 +2501,7 @@ export default function GatepassView({
                                                                                 <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500 shadow-[0_0_8px_#ef4444] animate-rapid-blink"></span>
                                                                             </span>
                                                                         )}
-                                                                        <span className={`px-1.5 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest border transition-all flex items-center gap-1 shrink-0 ${
+                                                                        <span className={`px-1.5 py-0.5 rounded-[4px] text-[7.5px] font-black uppercase tracking-tight sm:tracking-wider leading-none border transition-all flex items-center gap-0.5 sm:gap-1 shrink-0 ${
                                                                             isOverdue
                                                                                 ? "bg-red-500/20 text-red-400 border-red-500/40"
                                                                                 : isShortLeave
@@ -2488,7 +2510,7 @@ export default function GatepassView({
                                                                                         ? "bg-amber-500/20 text-amber-400 border-amber-500/30"
                                                                                         : "bg-blue-500/20 text-blue-400 border-blue-500/30"
                                                                             }`}>
-                                                                            <span className="text-[9px]">{isShortLeave ? "⏱️" : isLeaveRecord ? "🏠" : "🎫"}</span>
+                                                                            <span className="text-[10px] leading-none">{isShortLeave ? "⏱️" : isLeaveRecord ? "🏠" : "🎫"}</span>
                                                                             <span>{isShortLeave ? "SHORT-LEAVE" : isLeaveRecord ? "HOME-LEAVE" : "GATE-PASS"}</span>
                                                                         </span>
                                                                     </div>

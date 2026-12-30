@@ -148,12 +148,28 @@ export default function AdminAttendanceTab({
   onCameraAttendanceRecorded,
 }: AdminAttendanceTabProps) {
   const preloadedScannerRef = React.useRef(false);
+  const immediatePreloadedRef = React.useRef(false);
 
-  // Load face models, MiniFASNetV2 WASM, and biometric gallery only when Camera mode is clicked
+  // Desktop-only: warm face models + WASM + ArcFace in background when Attendance tab opens.
+  // Mobile: defer until Camera mode is explicitly clicked so scrolling & RAM stay smooth.
   React.useEffect(() => {
-    if (currentTab !== "attendance" || attendanceViewMode !== "camera" || preloadedScannerRef.current) return;
-    preloadedScannerRef.current = true;
-    preloadAttendanceScannerBackground({ immediate: true });
+    if (currentTab !== "attendance") return;
+    if (attendanceViewMode === "camera") {
+      if (!immediatePreloadedRef.current) {
+        immediatePreloadedRef.current = true;
+        preloadedScannerRef.current = true;
+        preloadAttendanceScannerBackground({ immediate: true });
+      }
+      return;
+    }
+    if (preloadedScannerRef.current) return;
+    const isDesktop =
+      typeof navigator !== "undefined" &&
+      !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    if (isDesktop) {
+      preloadedScannerRef.current = true;
+      preloadAttendanceScannerBackground();
+    }
   }, [currentTab, attendanceViewMode]);
 
   const renderViewModeToggle = () => (
@@ -223,15 +239,15 @@ export default function AdminAttendanceTab({
                         </div>
 
                         {attendanceViewMode === "daily" && (
-                        <div className="flex flex-nowrap sm:flex-wrap items-center justify-between sm:justify-end gap-1 sm:gap-2 w-full sm:w-auto min-w-0 bg-white border border-gray-200 rounded-xl shadow-sm px-1.5 py-1 sm:bg-transparent sm:border-0 sm:rounded-none sm:shadow-none sm:p-0">
+                        <div className="flex flex-nowrap sm:flex-wrap items-center justify-between sm:justify-end gap-0 sm:gap-2 w-full sm:w-auto min-w-0 bg-blue-50 border border-blue-100 rounded-lg shadow-sm px-1 h-[26px] sm:h-auto sm:bg-transparent sm:border-0 sm:rounded-none sm:shadow-none sm:p-0">
 
-                          <div className="flex items-center justify-center gap-1 sm:gap-1.5 sm:bg-white sm:p-1.5 sm:rounded-xl sm:border sm:border-gray-200 sm:shadow-sm shrink-0">
+                          <div className="flex items-center justify-center gap-0.5 sm:gap-1.5 bg-transparent sm:bg-white px-0.5 sm:p-1.5 h-full sm:h-auto rounded-none sm:rounded-xl sm:border sm:border-gray-200 sm:shadow-sm shrink-0">
 
-                            <label className="relative flex items-center gap-0.5 sm:gap-1.5 px-0 sm:px-2 h-6 sm:h-8 sm:rounded-lg sm:bg-slate-50 sm:hover:bg-blue-50 sm:border sm:border-gray-200/80 cursor-pointer transition-colors whitespace-nowrap">
+                            <label className="relative flex items-center gap-0.5 sm:gap-1.5 px-0 sm:px-2 h-full sm:h-8 sm:rounded-lg sm:bg-slate-50 sm:hover:bg-blue-50 sm:border sm:border-gray-200/80 cursor-pointer transition-colors whitespace-nowrap">
                               <svg className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                               </svg>
-                              <span className="text-[8px] sm:text-xs font-bold text-gray-800 leading-none tabular-nums pointer-events-none">
+                              <span className="text-[9px] sm:text-xs font-bold text-gray-800 leading-none tabular-nums pointer-events-none">
                                 {formatDateDDMMYYYY(selectedDate)}
                               </span>
                               <input
@@ -254,13 +270,14 @@ export default function AdminAttendanceTab({
                               />
                             </label>
 
-                            <span className="text-[7.5px] sm:text-xs font-bold text-gray-400 px-0 sm:px-0.5 leading-none">to</span>
+                            <span className="sm:hidden h-3.5 w-px bg-blue-200 mx-1 shrink-0" aria-hidden="true" />
+                            <span className="hidden sm:inline text-xs font-bold text-gray-500 px-0.5 leading-none shrink-0">to</span>
 
-                            <label className="relative flex items-center gap-0.5 sm:gap-1.5 px-0 sm:px-2 h-6 sm:h-8 sm:rounded-lg sm:bg-slate-50 sm:hover:bg-blue-50 sm:border sm:border-gray-200/80 cursor-pointer transition-colors whitespace-nowrap">
+                            <label className="relative flex items-center gap-0.5 sm:gap-1.5 px-0 sm:px-2 h-full sm:h-8 sm:rounded-lg sm:bg-slate-50 sm:hover:bg-blue-50 sm:border sm:border-gray-200/80 cursor-pointer transition-colors whitespace-nowrap">
                               <svg className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-blue-600 shrink-0 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                               </svg>
-                              <span className="text-[8px] sm:text-xs font-bold text-gray-800 leading-none tabular-nums pointer-events-none">
+                              <span className="text-[9px] sm:text-xs font-bold text-gray-800 leading-none tabular-nums pointer-events-none">
                                 {formatDateDDMMYYYY(selectedEndDate)}
                               </span>
                               <input
@@ -282,7 +299,9 @@ export default function AdminAttendanceTab({
 
                           </div>
 
-                          <div className="flex items-center justify-end sm:justify-center gap-1 sm:gap-2 flex-nowrap min-w-0">
+                          <div className="flex items-center justify-end sm:justify-center gap-0 sm:gap-2 flex-nowrap h-full sm:h-auto min-w-0 ml-1 sm:ml-0">
+
+                            <span className="sm:hidden h-3.5 w-px bg-blue-200 mr-1 shrink-0" aria-hidden="true" />
 
                             <select
 
@@ -300,7 +319,7 @@ export default function AdminAttendanceTab({
 
                               disabled={isWarden && authorizedHostels.length <= 1}
 
-                              className={`bg-blue-50 border-0 text-blue-900 px-1 sm:px-3 py-0.5 sm:py-2 rounded-md sm:rounded-xl font-bold text-[8px] sm:text-xs focus:ring-0 focus:outline-none h-7 sm:h-9 max-w-[78px] sm:max-w-none truncate ${isWarden && authorizedHostels.length <= 1 ? 'opacity-70 cursor-not-allowed' : ''}`}
+                              className={`bg-transparent sm:bg-blue-50 border-0 text-blue-900 px-0.5 sm:px-3 py-0 sm:py-2 rounded-none sm:rounded-xl font-bold text-[9px] sm:text-xs leading-none text-right sm:text-left focus:ring-0 focus:outline-none h-full sm:h-9 w-auto max-w-[78px] sm:max-w-none truncate ${isWarden && authorizedHostels.length <= 1 ? 'opacity-70 cursor-not-allowed' : ''}`}
 
                             >
 
@@ -338,7 +357,7 @@ export default function AdminAttendanceTab({
 
                               onClick={exportAttendanceToExcel}
 
-                              className="px-1.5 sm:px-3 py-0.5 sm:py-2 text-[8px] sm:text-xs font-semibold text-blue-600 bg-blue-50 rounded-md sm:rounded-lg hover:bg-blue-100 transition-colors flex items-center gap-0.5 sm:gap-1.5 h-7 sm:h-9 whitespace-nowrap shrink-0"
+                              className="px-1 sm:px-3 py-0 sm:py-2 text-[9px] sm:text-xs leading-none font-semibold text-blue-600 bg-transparent sm:bg-blue-50 rounded-none sm:rounded-lg hover:bg-blue-100 transition-colors flex items-center gap-0.5 sm:gap-1.5 h-full sm:h-9 whitespace-nowrap shrink-0"
 
                             >
 
@@ -354,7 +373,7 @@ export default function AdminAttendanceTab({
 
                                 onClick={() => handleCleanup("attendance")}
 
-                                className="px-1.5 sm:px-3 py-0.5 sm:py-2 text-[8px] sm:text-xs font-semibold text-red-600 bg-red-50 rounded-md sm:rounded-lg hover:bg-red-100 transition-colors h-7 sm:h-9 whitespace-nowrap shrink-0"
+                                className="px-1 sm:px-3 py-0 sm:py-2 text-[9px] sm:text-xs leading-none font-semibold text-red-600 bg-transparent sm:bg-red-50 rounded-none sm:rounded-lg hover:bg-blue-100 sm:hover:bg-red-100 transition-colors h-full sm:h-9 whitespace-nowrap shrink-0"
 
                               >
 
@@ -1394,7 +1413,7 @@ export default function AdminAttendanceTab({
 
                           </h3>
 
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
 
                             {(showAllAbsentees ? displayedAbsentees : displayedAbsentees.slice(0, 12)).map(s => (
 

@@ -2812,10 +2812,20 @@ export const db = {
 
             // Exclude artificial manual toggle records
             whereClause.NOT = {
-                reason: {
-                    contains: 'Manual Management Override',
-                    mode: 'insensitive'
-                }
+                OR: [
+                    {
+                        reason: {
+                            contains: 'Manual Management Override',
+                            mode: 'insensitive'
+                        }
+                    },
+                    {
+                        reason: {
+                            contains: 'Manual Leave — By ',
+                            mode: 'insensitive'
+                        }
+                    }
+                ]
             };
 
             if (filters.status === 'hidden') {
@@ -2935,10 +2945,20 @@ export const db = {
 
             // Exclude artificial manual toggle records
             whereClause.NOT = {
-                reason: {
-                    contains: 'Manual Management Override',
-                    mode: 'insensitive'
-                }
+                OR: [
+                    {
+                        reason: {
+                            contains: 'Manual Management Override',
+                            mode: 'insensitive'
+                        }
+                    },
+                    {
+                        reason: {
+                            contains: 'Manual Leave — By ',
+                            mode: 'insensitive'
+                        }
+                    }
+                ]
             };
 
             if (filters.status === 'hidden') {

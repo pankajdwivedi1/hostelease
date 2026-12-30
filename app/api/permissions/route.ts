@@ -486,10 +486,20 @@ export async function GET(request: NextRequest) {
             isHidden: false,
             ...rolePendingWhere,
             NOT: {
-              reason: {
-                contains: "Manual Management Override",
-                mode: "insensitive",
-              },
+              OR: [
+                {
+                  reason: {
+                    contains: "Manual Management Override",
+                    mode: "insensitive",
+                  },
+                },
+                {
+                  reason: {
+                    contains: "Manual Leave — By ",
+                    mode: "insensitive",
+                  },
+                },
+              ],
             },
             toDateTime: { gt: new Date(nowMs) },
           },
@@ -510,10 +520,10 @@ export async function GET(request: NextRequest) {
     const cancelSyncIds: string[] = [];
     const expireSyncIds: string[] = [];
 
-    // Filter out artificial "Manual Management Override" records so only real student applications appear
+    // Filter out artificial manual override records so only real student applications appear
     const realPermissions = (permissions || []).filter((p: any) => {
       const reason = String(p.reason || '').trim().toLowerCase();
-      if (reason.includes('manual management override')) return false;
+      if (reason.includes('manual management override') || reason.includes('manual leave — by ')) return false;
 
       const permId = p._id || p.id;
 

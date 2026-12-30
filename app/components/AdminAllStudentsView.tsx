@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import { getOutingBadgeMeta } from "@/lib/leaveRules";
+import { getBirthdayFirstName, isBirthdayToday } from "@/lib/birthday";
 
 interface AdminAllStudentsViewProps {
   setShowAllStudents: React.Dispatch<React.SetStateAction<boolean>>;
@@ -765,6 +766,36 @@ export default function AdminAllStudentsView({
 
 
 
+                {/* 🎂 Today's Birthdays Strip (auto-hidden when 0 birthdays) */}
+                {!studentsLoading && (() => {
+                  const bdayList = (filteredStudents || []).filter((s) => isBirthdayToday(s?.dob));
+                  if (bdayList.length === 0) return null;
+                  return (
+                    <div
+                      className="mt-2.5 sm:mt-3 px-3 py-2 rounded-xl border border-amber-300/60 flex flex-wrap items-center gap-1.5 shadow-sm"
+                      style={{ background: "linear-gradient(90deg, rgba(254,243,199,0.85), rgba(243,232,255,0.7))" }}
+                    >
+                      <span className="text-xs leading-none">🎂</span>
+                      <span className="text-[10px] sm:text-xs font-black text-amber-900 uppercase tracking-wider">
+                        Today&apos;s Birthdays ({bdayList.length}):
+                      </span>
+                      {bdayList.slice(0, 6).map((bs) => (
+                        <button
+                          key={bs.id}
+                          type="button"
+                          onClick={() => handleProfileClick(bs.id)}
+                          className="px-2 py-0.5 rounded-full bg-white/90 text-purple-900 border border-amber-300 text-[10px] font-bold hover:bg-amber-100 transition-colors cursor-pointer"
+                        >
+                          {getBirthdayFirstName(bs.name)}
+                        </button>
+                      ))}
+                      {bdayList.length > 6 && (
+                        <span className="text-[10px] font-bold text-amber-800">+{bdayList.length - 6} more</span>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* ⚡ NEW: Warden Bulk Attendance Actions */}
 
                 {enableManualAttendance && !studentsLoading && filteredStudents.length > 0 && (statusFilter === 'all' || statusFilter === 'in') && (
@@ -1197,7 +1228,7 @@ export default function AdminAllStudentsView({
 
                       <>
 
-                        {(isListExpanded ? filteredStudents : filteredStudents.slice(0, 10)).map((student) => {
+                        {(isListExpanded ? filteredStudents : filteredStudents.slice(0, 12)).map((student) => {
 
                           const studentPermissions = permissionsByStudentId.get(String(student.id)) || [];
 
@@ -1303,37 +1334,33 @@ export default function AdminAllStudentsView({
 
                                           <h3 className="text-[11px] lg:text-[10.5px] font-bold text-gray-900 leading-tight group-hover:text-blue-600 transition-colors truncate min-w-0 flex-1 lg:flex-initial">{student.name}</h3>
 
-                                          {/* Mobile & Desktop (4-col) Status Badge: Right beside student name */}
+                                          {/* Mobile & Desktop (4-col) IN Badge: Right beside student name (OUT badges moved below action button) */}
 
-                                          {(() => {
+                                          {student.studentStatus !== 'out' && (
 
-                                            if (student.studentStatus === 'out') {
+                                            <span className="sm:hidden lg:inline-flex items-center flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider leading-none border bg-green-50 text-green-600 border-green-100">
 
-                                              const badge = getOutingBadgeMeta(student.outingType);
+                                              IN
 
-                                              return (
+                                            </span>
 
-                                                <span className={`sm:hidden lg:inline-flex flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border ${badge.className}`}>
+                                          )}
 
-                                                  {badge.mobileLabel}
+                                          {isBirthdayToday((student as any)?.dob) && (
 
-                                                </span>
+                                            <span
 
-                                              );
+                                              title="Today is this student's birthday!"
 
-                                            }
+                                              className="inline-flex items-center gap-0.5 flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider leading-none border bg-amber-100 text-amber-800 border-amber-300"
 
-                                            return (
+                                            >
 
-                                              <span className="sm:hidden lg:inline-flex flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border bg-green-50 text-green-600 border-green-100">
+                                              🎂 B&apos;DAY
 
-                                                IN
+                                            </span>
 
-                                              </span>
-
-                                            );
-
-                                          })()}
+                                          )}
 
                                         </div>
 
@@ -1403,9 +1430,9 @@ export default function AdminAllStudentsView({
 
 
 
-                                      {/* Mobile & Desktop (4-col) Action Buttons (top-right beside Name + IN badge) */}
+                                      {/* Mobile & Desktop (4-col) Action Buttons (top-right; OUT leave/gate-pass badge sits directly below) */}
 
-                                      <div className="flex sm:hidden lg:flex flex-shrink-0 items-center">
+                                      <div className="flex sm:hidden lg:flex flex-col items-end flex-shrink-0 gap-1">
 
                                         {enableManualAttendance && !presentStudentIds.includes(student.id) && student.studentStatus !== 'out' && (
 
@@ -1419,7 +1446,7 @@ export default function AdminAllStudentsView({
 
                                             }}
 
-                                            className="px-2 py-0.5 bg-green-50 text-green-600 rounded text-[9px] font-black uppercase tracking-wider border border-green-100 hover:bg-green-600 hover:text-white transition-all shadow-sm"
+                                            className="px-1.5 py-0.5 bg-green-50 text-green-600 rounded text-[8px] font-black uppercase tracking-wider leading-none border border-green-100 hover:bg-green-600 hover:text-white transition-all shadow-sm"
 
                                           >
 
@@ -1443,7 +1470,7 @@ export default function AdminAllStudentsView({
 
                                             }}
 
-                                            className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded text-[9px] font-black uppercase tracking-wider border border-indigo-100 hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
+                                            className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 rounded text-[8px] font-black uppercase tracking-wider leading-none border border-indigo-100 hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
 
                                           >
 
@@ -1459,9 +1486,9 @@ export default function AdminAllStudentsView({
 
                                           <div className="flex items-center">
 
-                                            <span className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-green-600 bg-green-50 px-2 py-0.5 rounded border border-green-100">
+                                            <span className="inline-flex items-center gap-0.5 text-[8px] font-black uppercase tracking-wider leading-none text-green-600 bg-green-50 px-1.5 py-0.5 rounded border border-green-100">
 
-                                              <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+                                              <svg className="w-2 h-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
 
                                               Present
 
@@ -1470,6 +1497,24 @@ export default function AdminAllStudentsView({
                                           </div>
 
                                         )}
+
+
+
+                                        {student.studentStatus === 'out' && (() => {
+
+                                          const badge = getOutingBadgeMeta(student.outingType);
+
+                                          return (
+
+                                            <span className={`inline-flex items-center flex-shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider leading-none border ${badge.className}`}>
+
+                                              {badge.mobileLabel}
+
+                                            </span>
+
+                                          );
+
+                                        })()}
 
                                       </div>
 
@@ -1611,7 +1656,7 @@ export default function AdminAllStudentsView({
 
                         })}
 
-                        {!isListExpanded && filteredStudents.length > 10 && (
+                        {!isListExpanded && filteredStudents.length > 12 && (
 
                           <button
 
@@ -1633,7 +1678,7 @@ export default function AdminAllStudentsView({
 
                             </svg>
 
-                            SEE MORE ({filteredStudents.length - 10} MORE STUDENTS)
+                            SEE MORE ({filteredStudents.length - 12} MORE STUDENTS)
 
                           </button>
 

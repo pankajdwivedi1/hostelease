@@ -33,6 +33,84 @@ function getISTStrings(date: Date) {
     return { istTime, istDate: istDateStr };
 }
 
+function formatRoleLabel(role: string): string {
+    switch (String(role || "").toLowerCase()) {
+        case "warden": return "Warden";
+        case "dean": return "Dean";
+        case "admin": return "Admin";
+        case "superadmin": return "Super Admin";
+        case "getpass": return "Gate";
+        default: return role ? role.charAt(0).toUpperCase() + role.slice(1) : "Staff";
+    }
+}
+
+function isGenericActorName(val: string, roleLabel: string): boolean {
+    const clean = val.trim().toLowerCase();
+    if (!clean) return true;
+    return (
+        clean === roleLabel.toLowerCase() ||
+        clean === "admin" ||
+        clean === "dean" ||
+        clean === "warden" ||
+        clean === "superadmin" ||
+        clean === "super admin" ||
+        clean === "getpass" ||
+        clean === "gate" ||
+        clean === "staff"
+    );
+}
+
+function resolveManualActorLabel(
+    session: { role: string; email?: string; phone?: string; hostelNames?: string[] },
+    operator: string | undefined,
+    settings: any
+): string {
+    const role = String(session.role || "").toLowerCase();
+    const roleLabel = formatRoleLabel(role);
+    let actorName = "";
+
+    // 1. Prefer real configured staff names from server settings (never spoofable)
+    if (role === "dean") {
+        const deanName = String(settings?.universityBankDetails?.deanName || "").trim();
+        if (deanName) actorName = deanName;
+    } else if (role === "warden") {
+        const accounts: any[] = Array.isArray(settings?.wardenAccounts) ? settings.wardenAccounts : [];
+        const sessionHostels = Array.isArray(session.hostelNames)
+            ? session.hostelNames.map((h) => String(h).trim().toLowerCase())
+            : [];
+        const matched = accounts.find((acc: any) => {
+            const accHostels: string[] = Array.isArray(acc?.hostels)
+                ? acc.hostels.map((h: any) => String(h).trim().toLowerCase())
+                : [];
+            return sessionHostels.length > 0 && accHostels.some((h) => sessionHostels.includes(h));
+        });
+        const accName = String(matched?.name || matched?.username || "").trim();
+        if (accName && !/^\+?\d{7,}$/.test(accName)) {
+            actorName = accName;
+        } else if (session.hostelNames && session.hostelNames.length > 0 && session.hostelNames[0]) {
+            actorName = String(session.hostelNames[0]).trim();
+        }
+    }
+
+    // 2. Fallback to session email local-part if it is descriptive
+    if (!actorName && session.email && session.email.includes("@")) {
+        const local = session.email.split("@")[0].trim();
+        if (!isGenericActorName(local, roleLabel)) actorName = local;
+    }
+
+    // 3. Fallback to operator string passed from dashboard (e.g. email/name), skipping generic role strings
+    if (!actorName && operator) {
+        const rawOp = String(operator).trim();
+        const opName = rawOp.includes("@") ? rawOp.split("@")[0].trim() : rawOp;
+        if (!isGenericActorName(opName, roleLabel)) actorName = opName;
+    }
+
+    if (actorName && !isGenericActorName(actorName, roleLabel)) {
+        return `By ${actorName} (${roleLabel})`;
+    }
+    return `By ${roleLabel}`;
+}
+
 /**
  * POST /api/getpass/manual-toggle
  * Allows Wardens/Admins to manually toggle a student's campus status
@@ -40,7 +118,7 @@ function getISTStrings(date: Date) {
 export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
-        const { studentId, studentIds, searchId, action, requestType = 'HOME-LEAVE', reason = 'Manual Management Override', operator = 'Admin', fromDateTime, toDateTime, source, enforceNoExistingLeave = false } = body;
+        const { studentId, studentIds, searchId, action, requestType = 'HOME-LEAVE', reason = '', operator = '', fromDateTime, toDateTime, source, enforceNoExistingLeave = false } = body;
         const targetIds: string[] = studentIds || (studentId ? [studentId] : []);
 
         // 1. Subscription Guard: Block toggling student status if subscription is expired
@@ -59,6 +137,14 @@ export async function POST(request: NextRequest) {
             return unauthorizedJson("Unauthorized access", 403);
         }
         const userType = session.role;
+        let cachedActorLabel: string | null = null;
+        const getActorLabel = async () => {
+            if (cachedActorLabel) return cachedActorLabel;
+            const shouldLoadSettings = userType === "dean" || userType === "warden";
+            const settings = shouldLoadSettings ? await db.settings.get().catch(() => null) : null;
+            cachedActorLabel = resolveManualActorLabel(session, operator, settings);
+            return cachedActorLabel;
+        };
 
         // 🔍 SEARCH ACTION: Just find and return student profile for verification
         if (action === 'find' && searchId) {
@@ -351,28 +437,33 @@ export async function POST(request: NextRequest) {
                 }
                 const isShortLeavePerm = isShortLeaveType(matchedLeave?.requestType || targetType);
 
+                const actorLabel = await getActorLabel();
+                const cleanInputReason = String(reason || "").trim();
+                const isPlaceholderReason = (
+                    !cleanInputReason ||
+                    cleanInputReason === "Home Leave (Manual Approval)" ||
+                    cleanInputReason === "Management Override" ||
+                    cleanInputReason === "Manual Override" ||
+                    cleanInputReason === "Manual Management Override"
+                );
+                const manualDefaultReason = `Manual Leave — ${actorLabel}`;
+
                 if (matchedLeave) {
                     targetType = isShortLeavePerm ? 'SHORT-LEAVE' : 'HOME-LEAVE';
-                    const hasCustomReason = Boolean(
-                        reason &&
-                        reason !== 'Home Leave (Manual Approval)' &&
-                        reason !== 'Management Override' &&
-                        reason !== 'Manual Override'
-                    );
                     const defaultLeaveReason = approvedHomeLeave
                         ? (isShortLeavePerm ? 'Approved Short Leave' : 'Approved Home Leave')
-                        : (isShortLeavePerm ? 'Short Leave (Manual Approval)' : 'Home Leave (Manual Approval)');
-                    passReason = hasCustomReason ? reason : (matchedLeave.reason || defaultLeaveReason);
+                        : manualDefaultReason;
+                    passReason = !isPlaceholderReason ? cleanInputReason : (matchedLeave.reason || defaultLeaveReason);
                     createdPermId = matchedLeave._id ? String(matchedLeave._id) : (matchedLeave.id ? String(matchedLeave.id) : undefined);
                 } else if (isShortLeavePerm) {
                     targetType = 'SHORT-LEAVE';
-                    passReason = passReason || 'Short Leave (Manual Approval)';
+                    passReason = !isPlaceholderReason ? cleanInputReason : manualDefaultReason;
                 } else if (targetType === 'HOME-LEAVE' || targetType === 'leave') {
                     targetType = 'HOME-LEAVE';
-                    passReason = passReason || 'Home Leave (Manual Approval)';
+                    passReason = !isPlaceholderReason ? cleanInputReason : manualDefaultReason;
                 } else {
                     targetType = 'GATE-PASS';
-                    passReason = passReason || 'Gate Pass (Outing)';
+                    passReason = !isPlaceholderReason ? cleanInputReason : `Gate Pass — ${actorLabel}`;
                 }
 
                 let permIdToUse = createdPermId;
@@ -423,7 +514,7 @@ export async function POST(request: NextRequest) {
                     type: targetType,
                     reason: passReason,
                     permissionId: permIdToUse,
-                    gateName: body.gateName || "Management Override",
+                    gateName: body.gateName || actorLabel,
                     qrTokenUsedOut: "MANUAL_BY_" + userType.toUpperCase(),
                 });
 
@@ -506,6 +597,10 @@ export async function POST(request: NextRequest) {
                     } catch (e) {}
                 }
 
+                let mainPassCheckOutTime: string | undefined;
+                let mainPassCheckOutISTTime: string | undefined;
+                let mainPassDurationMinutes: number | undefined;
+
                 if (uniqueOpenPasses.length > 0) {
                     for (let i = 0; i < uniqueOpenPasses.length; i++) {
                         const pass = uniqueOpenPasses[i];
@@ -514,16 +609,27 @@ export async function POST(request: NextRequest) {
                         if (!passId) continue;
                         const checkOutDateObj = pass.checkOutTime ? new Date(pass.checkOutTime) : now;
                         const diffMs = Math.max(0, now.getTime() - (isNaN(checkOutDateObj.getTime()) ? now.getTime() : checkOutDateObj.getTime()));
+                        const passDurationMinutes = Math.round(diffMs / 60000);
                         const isMainRecord = i === 0;
+                        const isCameraCheckIn = source === "face_camera" || source === "camera";
+                        const resolvedInGateName = body.gateName || (isCameraCheckIn ? (pass.gateName || "Main Gate") : await getActorLabel());
                         await db.gatePasses.update(passId, {
                             checkInTime: now,
                             checkInISTTime: istTime,
                             checkInISTDate: istDate,
                             status: isMainRecord ? "in" : "auto-resolved",
                             qrTokenUsedIn: "MANUAL_BY_" + userType.toUpperCase(),
-                            inGateName: body.gateName || pass.gateName || "Main Gate",
-                            durationMinutes: Math.round(diffMs / 60000)
+                            inGateName: resolvedInGateName,
+                            durationMinutes: passDurationMinutes
                         });
+
+                        if (isMainRecord) {
+                            mainPassDurationMinutes = passDurationMinutes;
+                            if (pass.checkOutTime && !isNaN(checkOutDateObj.getTime())) {
+                                mainPassCheckOutTime = checkOutDateObj.toISOString();
+                            }
+                            mainPassCheckOutISTTime = (pass as any).checkOutISTTime || (pass as any).checkOutIstTime || undefined;
+                        }
 
                         if (pass.permissionId) {
                             try {
@@ -582,8 +688,11 @@ export async function POST(request: NextRequest) {
                     year: student.year,
                     semester: student.semester,
                     istTime: istTime,
+                    checkOutISTTime: mainPassCheckOutISTTime,
+                    checkOutTime: mainPassCheckOutTime,
                     checkInISTTime: istTime,
-                    checkInTime: now.toISOString()
+                    checkInTime: now.toISOString(),
+                    durationMinutes: mainPassDurationMinutes
                 });
                 lastNewStatus = "in";
                 lastStudentName = student.name;

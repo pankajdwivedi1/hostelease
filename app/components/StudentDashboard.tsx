@@ -21,6 +21,7 @@ import StudentAttendanceActionSection from "./StudentAttendanceActionSection";
 import StudentDesktopSidebar from "./StudentDesktopSidebar";
 import StudentLatestStatusCard from "./StudentLatestStatusCard";
 import StudentHomeInfoSection from "./StudentHomeInfoSection";
+import BirthdayCelebration from "./BirthdayCelebration";
 import { useStudentHistory } from "@/lib/useStudentHistory";
 import { registerPushNotifications } from "@/lib/pushRegister";
 import { validateShortLeaveDuration } from "@/lib/leaveRules";
@@ -5275,6 +5276,15 @@ export default function StudentDashboard({ initialData, isParentView = false, ha
                                     )}
                                 </button>
                             </div>
+
+                            {/* Glossy Birthday Celebration (renders only on student's birthday in IST) */}
+                            <BirthdayCelebration
+                                studentId={studentProfile?._id || (studentProfile as any)?.id}
+                                studentName={studentProfile?.name}
+                                dob={(studentProfile as any)?.dob}
+                                hostelName={studentProfile?.hostelName}
+                                isParentView={isParentView}
+                            />
 
                             {/* Overdue Student Alert Banner & Active Leave Info */}
                             {isOverdue && toDate && (
