@@ -35,7 +35,7 @@ if (!g.__serverArcFace) {
 function scheduleCleanup() {
   const state = g.__serverArcFace!;
   if (state.cleanupTimer) clearTimeout(state.cleanupTimer);
-  const TWO_HOURS = 2 * 60 * 60 * 1000;
+  const THIRTY_MINUTES = 30 * 60 * 1000;
   state.cleanupTimer = setTimeout(() => {
     if (state.session) {
       Promise.resolve(state.session.release?.()).catch(() => {});
@@ -44,7 +44,7 @@ function scheduleCleanup() {
       state.lastUsedAt = 0;
       state.cleanupTimer = null;
     }
-  }, TWO_HOURS);
+  }, THIRTY_MINUTES);
   if (typeof state.cleanupTimer?.unref === "function") {
     state.cleanupTimer.unref();
   }

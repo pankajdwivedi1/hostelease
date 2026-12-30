@@ -267,10 +267,10 @@ function scheduleBiometricCleanup() {
         clearTimeout(state.cleanupTimer);
         state.cleanupTimer = null;
     }
-    const TWO_HOURS = 2 * 60 * 60 * 1000;
+    const THIRTY_MINUTES = 30 * 60 * 1000;
     state.cleanupTimer = setTimeout(() => {
         if (state.modelsLoaded) {
-            console.log("[Server Biometrics] 2 hours idle reached - auto-unloading ONNX models from RAM to save memory.");
+            console.log("[Server Biometrics] 30 minutes idle reached - auto-unloading ONNX models from RAM to save memory.");
             releaseOnnxSession(state.miniFASNetSession);
             state.miniFASNetSession = null;
             state.modelsLoaded = false;
@@ -278,7 +278,7 @@ function scheduleBiometricCleanup() {
             state.lastUsedAt = 0;
             state.cleanupTimer = null;
         }
-    }, TWO_HOURS);
+    }, THIRTY_MINUTES);
     if (state.cleanupTimer && typeof state.cleanupTimer.unref === "function") {
         state.cleanupTimer.unref();
     }
@@ -290,15 +290,15 @@ export async function verifyFaceAndLivenessServer(
 
 ): Promise<ServerBiometricVerificationResult> {
 
-    // Lazy unload: if models were loaded more than 2 hours ago and no request came, unload to free RAM
+    // Lazy unload: if models were loaded more than 30 minutes ago and no request came, unload to free RAM
 
     const state = g.__serverBiometrics!;
 
-    const TWO_HOURS = 2 * 60 * 60 * 1000;
+    const THIRTY_MINUTES = 30 * 60 * 1000;
 
-    if (state.modelsLoaded && state.lastUsedAt > 0 && (Date.now() - state.lastUsedAt) > TWO_HOURS) {
+    if (state.modelsLoaded && state.lastUsedAt > 0 && (Date.now() - state.lastUsedAt) > THIRTY_MINUTES) {
 
-        console.log("[Server Biometrics] 2h idle — unloading ONNX model to free RAM.");
+        console.log("[Server Biometrics] 30m idle — unloading ONNX model to free RAM.");
 
         releaseOnnxSession(state.miniFASNetSession);
 

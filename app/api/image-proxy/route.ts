@@ -4,9 +4,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 // ⚡ Bounded fallback in-memory LRU cache (Edge CDN handles long-term caching; keep RAM footprint small)
 const imageMemoryCache = new Map<string, { buffer: Buffer; contentType: string; ts: number }>();
-const MAX_CACHE_ENTRIES = 40;
-const MAX_CACHEABLE_BYTES = 2 * 1024 * 1024; // 2 MB cap per image in RAM
-const CACHE_TTL_MS = 60 * 60 * 1000; // 1 Hour
+const MAX_CACHE_ENTRIES = 5;
+const MAX_CACHEABLE_BYTES = 256 * 1024; // 256 KB cap per image in RAM (~1.25 MB total max)
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 Minutes (Cloudflare Edge CDN handles 30-day caching)
 
 export async function OPTIONS() {
   return new NextResponse(null, {

@@ -180,14 +180,14 @@ function scheduleBossFaceCleanup() {
         clearTimeout(faceState.cleanupTimer);
         faceState.cleanupTimer = null;
     }
-    const TWO_HOURS = 2 * 60 * 60 * 1000;
+    const THIRTY_MINUTES = 30 * 60 * 1000;
     faceState.cleanupTimer = setTimeout(() => {
         if (faceState.isInitialized) {
-            console.log("[Server Boss Face Auth] 2 hours idle reached - auto-unloading face models from RAM to save memory.");
+            console.log("[Server Boss Face Auth] 30 minutes idle reached - auto-unloading face models from RAM to save memory.");
             unloadBossFaceModels(faceState);
             faceState.cleanupTimer = null;
         }
-    }, TWO_HOURS);
+    }, THIRTY_MINUTES);
     if (faceState.cleanupTimer && typeof faceState.cleanupTimer.unref === "function") {
         faceState.cleanupTimer.unref();
     }
@@ -201,15 +201,15 @@ export async function extractFaceDescriptorServer(
 
     try {
 
-        // Lazy unload: free RAM if models unused for more than 2 hours
+        // Lazy unload: free RAM if models unused for more than 30 minutes
 
         const faceState = g.__serverFaceAuthState!;
 
-        const TWO_HOURS = 2 * 60 * 60 * 1000;
+        const THIRTY_MINUTES = 30 * 60 * 1000;
 
-        if (faceState.isInitialized && faceState.lastUsedAt > 0 && (Date.now() - faceState.lastUsedAt) > TWO_HOURS) {
+        if (faceState.isInitialized && faceState.lastUsedAt > 0 && (Date.now() - faceState.lastUsedAt) > THIRTY_MINUTES) {
 
-            console.log("[Server Boss Face Auth] 2h idle — unloading face models to free RAM.");
+            console.log("[Server Boss Face Auth] 30m idle — unloading face models to free RAM.");
 
             unloadBossFaceModels(faceState);
 
